@@ -555,7 +555,7 @@ private struct PhotoUploadStatusBadge: View {
 
     private var presentation: (symbol: String, color: Color, label: String) {
         switch state {
-        case "uploaded": return ("cloud.fill", .cyan, "Photo uploaded to cloud")
+        case "uploaded": return ("cloud.fill", .blue, "Photo uploaded to cloud")
         case "uploading": return ("arrow.up.circle.fill", .blue, "Photo uploading")
         case "failed": return ("exclamationmark.triangle.fill", .orange, "Photo upload failed")
         default: return ("clock", .gray, "Photo waiting to upload")
@@ -563,12 +563,19 @@ private struct PhotoUploadStatusBadge: View {
     }
 
     var body: some View {
-        Image(systemName: presentation.symbol)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(presentation.color)
-            .frame(width: 22, height: 22)
-            .background(Color.black.opacity(0.3), in: Circle())
-            .accessibilityLabel(presentation.label)
+        ZStack {
+            Image(systemName: presentation.symbol)
+                .font(.system(size: state == "uploaded" ? 18 : 15, weight: .semibold))
+                .foregroundColor(presentation.color)
+            if state == "uploaded" {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 7, weight: .heavy))
+                    .foregroundColor(.white)
+                    .offset(y: 1)
+            }
+        }
+        .frame(width: 22, height: 22)
+        .accessibilityLabel(presentation.label)
     }
 }
 
