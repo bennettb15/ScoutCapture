@@ -1019,6 +1019,23 @@ final class Phase2C14B3SessionDeletedAtReadSupportTests: XCTestCase {
         XCTAssertFalse(attempted)
     }
 
+    func testLocalPropertyProfileUpdatesKeepTheLatestValue() throws {
+        let fixture = try makeFixture()
+        defer { tearDownFixture(fixture) }
+        let orgID = UUID()
+        let propertyID = UUID()
+        try seedProperty(fixture, orgID: orgID, propertyID: propertyID)
+
+        var property = try XCTUnwrap(fixture.localStore.fetchProperties().first(where: { $0.id == propertyID }))
+        property.captureProfile = .residential
+        _ = try fixture.localStore.updateProperty(property)
+        property.captureProfile = .commercial
+        _ = try fixture.localStore.updateProperty(property)
+
+        let stored = try XCTUnwrap(fixture.localStore.fetchProperties().first(where: { $0.id == propertyID }))
+        XCTAssertEqual(stored.captureProfile, .commercial)
+    }
+
     func testNewSessionInheritsPropertyCaptureProfileDefault() async throws {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
@@ -1035,9 +1052,10 @@ final class Phase2C14B3SessionDeletedAtReadSupportTests: XCTestCase {
         }
 
         let session = await MainActor.run {
-            fixture.appState.startSession()
+            fixture.appState.startSession(skipPropertyStatusPreflight: true)
         }
 
+        XCTAssertNotNil(session)
         XCTAssertEqual(session?.captureProfile, .commercial)
     }
 

@@ -5966,10 +5966,9 @@ final class LocalStore {
                 if existing.occurredAt > event.occurredAt {
                     continue
                 }
-                if existing.occurredAt == event.occurredAt,
-                   existing.eventID.uuidString > event.eventID.uuidString {
-                    continue
-                }
+                // ISO-8601 event dates are stored at whole-second precision.
+                // Files are read in their microsecond timestamp order, so the
+                // later file wins when decoded dates share the same second.
             }
             latestByPropertyID[event.propertyID] = event
         }
@@ -6203,6 +6202,7 @@ final class LocalStore {
             let id: UUID
             let orgId: UUID?
             let folderId: String?
+            let captureProfile: CaptureProfile?
             let clientName: String?
             let clientPhone: String?
             let clientEmail: String?
@@ -6223,6 +6223,7 @@ final class LocalStore {
                     id: id,
                     orgId: orgId,
                     folderId: folderId,
+                    captureProfile: captureProfile,
                     clientName: clientName,
                     clientPhone: clientPhone,
                     clientEmail: clientEmail,
@@ -6330,6 +6331,7 @@ final class LocalStore {
                     id: property.id,
                     orgId: property.orgId,
                     folderId: property.folderId,
+                    captureProfile: property.captureProfile,
                     clientName: property.clientName,
                     clientPhone: property.clientPhone,
                     clientEmail: property.clientEmail,

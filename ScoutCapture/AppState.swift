@@ -10440,6 +10440,7 @@ final class AppState: ObservableObject {
         sessionID: UUID?
     ) -> String {
         let actor = activityActorDisplayName(actorUserID: actorUserID, payload: payload)
+        let memberActor = actor.isEmpty ? "Someone" : actor
         let subject = activityTargetDisplayName(payload: payload)
         let payloadPropertyName = activityPayloadString(
             payload,
@@ -10465,7 +10466,7 @@ final class AppState: ObservableObject {
             if !actor.isEmpty {
                 return actor
             }
-            return resolvedPropertyName ?? (resolvedSessionName ?? fallbackSession ?? "Organization activity")
+            return resolvedPropertyName.map { "For \($0)" } ?? (resolvedSessionName ?? fallbackSession ?? "Organization activity")
         case "session.locked":
             if !actor.isEmpty, let resolvedPropertyName {
                 return "\(actor) locked \(resolvedPropertyName)"
@@ -10518,47 +10519,47 @@ final class AppState: ObservableObject {
             return resolvedSessionName ?? fallbackSession ?? fallbackScope
         case "member.invited":
             if let subject, let resolvedRole {
-                return "\(actor) invited \(subject) as \(resolvedRole)"
+                return "\(memberActor) invited \(subject) as \(resolvedRole)"
             }
             if let subject {
-                return "\(actor) invited \(subject)"
+                return "\(memberActor) invited \(subject)"
             }
             if let resolvedRole {
-                return "\(actor) invited a member as \(resolvedRole)"
+                return "\(memberActor) invited a member as \(resolvedRole)"
             }
-            return "\(actor) invited a member"
+            return "\(memberActor) invited a member"
         case "member.accepted":
             if let subject {
                 return "\(subject) accepted the invite"
             }
-            return "\(actor) accepted the invite"
+            return "\(memberActor) accepted the invite"
         case "member.revoked":
             if let subject {
-                return "\(actor) revoked access for \(subject)"
+                return "\(memberActor) revoked access for \(subject)"
             }
-            return "\(actor) revoked member access"
+            return "\(memberActor) revoked member access"
         case "property.access.granted":
             if let resolvedPropertyName, let subject {
-                return "\(actor) granted \(resolvedPropertyName) access to \(subject)"
+                return "\(memberActor) granted \(resolvedPropertyName) access to \(subject)"
             }
             if let resolvedPropertyName {
-                return "\(actor) granted access to \(resolvedPropertyName)"
+                return "\(memberActor) granted access to \(resolvedPropertyName)"
             }
             if let subject {
-                return "\(actor) granted property access to \(subject)"
+                return "\(memberActor) granted property access to \(subject)"
             }
-            return "\(actor) granted property access"
+            return "\(memberActor) granted property access"
         case "property.access.revoked":
             if let resolvedPropertyName, let subject {
-                return "\(actor) revoked \(resolvedPropertyName) access from \(subject)"
+                return "\(memberActor) revoked \(resolvedPropertyName) access from \(subject)"
             }
             if let resolvedPropertyName {
-                return "\(actor) revoked access from \(resolvedPropertyName)"
+                return "\(memberActor) revoked access from \(resolvedPropertyName)"
             }
             if let subject {
-                return "\(actor) revoked property access from \(subject)"
+                return "\(memberActor) revoked property access from \(subject)"
             }
-            return "\(actor) revoked property access"
+            return "\(memberActor) revoked property access"
         case "property.archived":
             if !actor.isEmpty, let resolvedPropertyName {
                 return "\(actor) archived \(resolvedPropertyName)"
@@ -10618,7 +10619,7 @@ final class AppState: ObservableObject {
         if let resolvedActor = activityUserDisplayName(for: actorUserID) {
             return resolvedActor
         }
-        return "Someone"
+        return ""
     }
 
     private func activityTargetDisplayName(payload: [String: AnyJSON]) -> String? {
@@ -11324,7 +11325,9 @@ final class AppState: ObservableObject {
 
     private func ensureLocalOrganizationExists(for organizationID: UUID) throws {
         guard !allOrganizations.contains(where: { $0.id == organizationID }) else { return }
-        guard let organization = organizationSelectionOptions.first(where: { $0.id == organizationID }) else {
+        let membershipOrganization = accessibleOrganizations.first(where: { $0.id == organizationID })
+            .map { Organization(id: $0.id, name: $0.name) }
+        guard let organization = organizationSelectionOptions.first(where: { $0.id == organizationID }) ?? membershipOrganization else {
             throw PropertyCreationError.missingOrganization
         }
 
@@ -12351,15 +12354,6 @@ final class AppState: ObservableObject {
         var mutatedPropertyIDs = Set<UUID>()
 
         for record in records where record.orgID == orgID {
-            if record.deletedAt != nil {
-                skipped += 1
-                print(
-                    "[SyncApply] action=session_skipped " +
-                    "sessionID=\(record.id.uuidString) " +
-                    "reason=deleted_remote_row"
-                )
-                continue
-            }
             guard allProperties.contains(where: { $0.id == record.propertyID }) else {
                 skipped += 1
                 print(
@@ -35324,7 +35318,7 @@ final class AppState: ObservableObject {
             issueStatus: normalizedSupabaseText(shot.issueStatus),
             trade: normalizedSupabaseText(shot.trade),
             reason: normalizedSupabaseText(shot.noteText),
-            priority: normalizedSupabaseText(shot.priority),
+            priority: normalizedSupabaseText(shot.priority)?.lowercased(),
             captureMode: normalizedSupabaseText(shot.captureMode),
             lens: normalizedSupabaseText(shot.lens),
             latitude: shot.latitude,
@@ -54176,6 +54170,7 @@ final class AppState: ObservableObject {
     private func propertyMatchesForNoOpDecision(_ lhs: Property, _ rhs: Property) -> Bool {
         lhs.id == rhs.id &&
         lhs.orgId == rhs.orgId &&
+        lhs.captureProfile == rhs.captureProfile &&
         lhs.name == rhs.name &&
         lhs.address == rhs.address &&
         lhs.street == rhs.street &&
@@ -57616,9 +57611,13 @@ final class AppState: ObservableObject {
 
     @discardableResult
     func setPropertyCaptureProfileDefault(propertyID: UUID, profile: CaptureProfile) -> Bool {
-        guard canAccessProperty(propertyID) || selectedPropertyID == propertyID else { return false }
         guard let source = properties.first(where: { $0.id == propertyID }) ??
                 allProperties.first(where: { $0.id == propertyID }) else { return false }
+        guard canAccessProperty(propertyID) || selectedPropertyID == propertyID else { return false }
+        if let activeOrganizationID, source.orgId != activeOrganizationID,
+           !isCaptureProfileActivePropertyContext(propertyID: propertyID) {
+            return false
+        }
         var updated = source
         let resolvedOrgID = resolveCaptureProfileOrgID(property: updated, propertyID: propertyID)
         let selectedContext = selectedPropertyID == propertyID
@@ -57634,21 +57633,29 @@ final class AppState: ObservableObject {
             "oldCaptureProfile=\(updated.captureProfile?.rawValue ?? "nil") " +
             "newCaptureProfile=\(profile.rawValue)"
         )
-        if let resolvedOrgID {
+        if let resolvedOrgID, updated.orgId != resolvedOrgID {
             do {
-                try ensureLocalOrganizationExists(for: resolvedOrgID)
+                let organizationName = accessibleOrganizations.first(where: { $0.id == resolvedOrgID })?.name ??
+                    organizationSelectionOptions.first(where: { $0.id == resolvedOrgID })?.name ??
+                    "Remote Organization"
+                updated = try localStore.repairPropertyOrgIDForSessionSnapshotValidation(
+                    propertyID: propertyID,
+                    canonicalOrgID: resolvedOrgID,
+                    organizationName: organizationName
+                )
+                allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
             } catch {
                 print(
-                    "[CaptureProfileSync] event=property_local_org_ensure_failed " +
+                    "[CaptureProfileSync] event=property_local_org_repair_failed " +
                     "propertyID=\(propertyID.uuidString) " +
                     "resolvedOrgID=\(resolvedOrgID.uuidString) " +
                     "error=\(error.localizedDescription)"
                 )
+                return false
             }
-            ensureCaptureProfilePropertyVisibility(propertyID: propertyID, orgID: resolvedOrgID)
         }
-        if updated.orgId != resolvedOrgID {
-            updated.orgId = resolvedOrgID
+        if let resolvedOrgID {
+            ensureCaptureProfilePropertyVisibility(propertyID: propertyID, orgID: resolvedOrgID)
         }
         updated.captureProfile = profile
 

@@ -1680,7 +1680,7 @@ struct RemoteShotMetadataRecord: Decodable, Equatable {
             capturedAtLocal: local.capturedAtLocal,
             updatedAt: updatedAt ?? local.updatedAt,
             building: Self.trimmedNonEmpty(building) ?? local.building,
-            elevation: Self.trimmedNonEmpty(elevation) ?? local.elevation,
+            elevation: CanonicalElevation.normalize(elevation) ?? local.elevation,
             detailType: Self.trimmedNonEmpty(detailType) ?? local.detailType,
             angleIndex: angleIndex ?? local.angleIndex,
             trade: Self.trimmedNonEmpty(trade) ?? local.trade,
