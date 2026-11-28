@@ -555,8 +555,8 @@ private struct PhotoUploadStatusBadge: View {
 
     private var presentation: (symbol: String, color: Color, label: String) {
         switch state {
-        case "uploaded": return ("icloud.fill", .cyan, "Photo uploaded to cloud")
-        case "uploading": return ("icloud.and.arrow.up", .blue, "Photo uploading")
+        case "uploaded": return ("cloud.fill", .cyan, "Photo uploaded to cloud")
+        case "uploading": return ("arrow.up.circle.fill", .blue, "Photo uploading")
         case "failed": return ("exclamationmark.triangle.fill", .orange, "Photo upload failed")
         default: return ("clock", .gray, "Photo waiting to upload")
         }
@@ -564,9 +564,10 @@ private struct PhotoUploadStatusBadge: View {
 
     var body: some View {
         Image(systemName: presentation.symbol)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 15, weight: .semibold))
             .foregroundColor(presentation.color)
-            .shadow(color: .black.opacity(0.6), radius: 2)
+            .frame(width: 22, height: 22)
+            .background(Color.black.opacity(0.3), in: Circle())
             .accessibilityLabel(presentation.label)
     }
 }
@@ -1770,12 +1771,6 @@ struct GuidedChecklistRow: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.white.opacity(0.12), lineWidth: 1)
         )
-        .overlay(alignment: .topLeading) {
-            if status == .captured {
-                PhotoUploadStatusBadge(state: uploadState)
-                    .padding(4)
-            }
-        }
         .overlay(alignment: .topTrailing) {
             if status == .captured {
                 Image(systemName: "checkmark.circle.fill")
@@ -1800,9 +1795,14 @@ struct GuidedChecklistRow: View {
                     .foregroundColor(.white.opacity(0.86))
             }
 
-            Text(statusLabel)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(statusColor)
+            HStack(spacing: 6) {
+                Text(statusLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(statusColor)
+                if status == .captured {
+                    PhotoUploadStatusBadge(state: uploadState)
+                }
+            }
 
             if status == .skipped {
                 Button {
@@ -3054,9 +3054,14 @@ struct ActiveIssuesSheet: View {
                         .lineLimit(1)
 
                     if !statusLabel.isEmpty {
-                        Text(statusLabel)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(statusColor)
+                        HStack(spacing: 6) {
+                            Text(statusLabel)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(statusColor)
+                            if hasCapturedImage && statusLabel.localizedCaseInsensitiveContains("Captured") {
+                                PhotoUploadStatusBadge(state: uploadState)
+                            }
+                        }
                     }
 
                     if !normalizedPriority.isEmpty || !normalizedTrade.isEmpty {
@@ -3281,12 +3286,6 @@ struct ActiveIssuesSheet: View {
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(Color.white.opacity(0.12), lineWidth: 1)
             )
-            .overlay(alignment: .topLeading) {
-                if hasCapturedImage {
-                    PhotoUploadStatusBadge(state: uploadState)
-                        .padding(4)
-                }
-            }
             .overlay(alignment: .topTrailing) {
                 IssueRowCaptureStyle(status: observation.status, isCaptured: hasCapturedImage).thumbnailBadge
             }

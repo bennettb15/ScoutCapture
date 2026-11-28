@@ -34440,6 +34440,27 @@ final class AppState: ObservableObject {
                 shot.updatedAt = Date()
             }
 
+            failurePhase = "sessionPrereq"
+            try await ensureSupabaseSessionPrerequisites(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                metadata: metadata,
+                orgID: orgID
+            )
+
+            // Storage metadata is an update. Create the shot row before uploading
+            // so a draft capture does not turn an upsert into an RLS-blocked insert.
+            failurePhase = "shotRichMetadataWrite"
+            try await persistShotRichMetadataToSupabase(
+                orgID: orgID,
+                propertyID: propertyID,
+                sessionID: sessionID,
+                metadata: metadata,
+                shot: shot,
+                allowInsert: true,
+                prerequisitesEnsured: true
+            )
+
             failurePhase = "blobUpload"
             try await mediaTransferRepository!.uploadFile(
                 bucket: supabaseOperationalMediaBucket,
@@ -34447,13 +34468,6 @@ final class AppState: ObservableObject {
                 fileURL: localFileURL,
                 contentType: contentType(for: localFileURL),
                 upsert: true
-            )
-            failurePhase = "sessionPrereq"
-            try await ensureSupabaseSessionPrerequisites(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                metadata: metadata,
-                orgID: orgID
             )
 
             failurePhase = "shotMetadataWrite"
