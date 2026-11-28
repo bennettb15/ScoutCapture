@@ -1,6 +1,24 @@
 import XCTest
 @testable import ScoutCapture
 
+@MainActor
+private final class RecordingShotWriteRepository: ShotWriteRepository {
+    private(set) var richWrites: [(insert: ShotRichWriteRecord, update: ShotRichWriteRecord, allowInsert: Bool)] = []
+
+    func upsertStorage(_ record: ShotStorageWriteRecord) async throws {}
+    func writeRich(insert: ShotRichWriteRecord, update: ShotRichWriteRecord, allowInsert: Bool) async throws {
+        richWrites.append((insert, update, allowInsert))
+    }
+    func reclassifyGuided(
+        shotID: UUID, linkedShotID: UUID?, organizationID: UUID, propertyID: UUID,
+        fields: ShotReclassificationFields
+    ) async throws {}
+    func reclassifyFlagged(
+        observationID: UUID, linkedShotID: UUID?, organizationID: UUID, propertyID: UUID,
+        fields: ShotReclassificationFields
+    ) async throws {}
+}
+
 final class Phase2C1610BShotLifecycleTests: XCTestCase {
     private func makeTempStorageRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory
@@ -866,6 +884,74 @@ final class Phase2C1610BShotLifecycleTests: XCTestCase {
         XCTAssertEqual(storedShot.lifecycleUpdatedAt, restoredAt)
         XCTAssertTrue(storedShot.shouldAppearInDefaultGallery)
         XCTAssertEqual(metadata.guidedShots.first?.status, .active)
+    }
+
+    @MainActor
+    func testShotMetadataWriteUsesInjectedRepositoryWithoutSupabaseClient() async throws {
+        let fixture = try makeLocalStoreFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.storageRoot) }
+        let orgID = try XCTUnwrap(
+            fixture.localStore.fetchProperties().first { $0.id == fixture.propertyID }?.orgId
+        )
+        let shotID = UUID()
+        try fixture.localStore.upsertShot(
+            propertyID: fixture.propertyID,
+            sessionID: fixture.sessionID,
+            shot: makeShot(
+                shotID: shotID,
+                propertyID: fixture.propertyID,
+                sessionID: fixture.sessionID,
+                isGuided: true
+            ),
+            matchMode: .append
+        )
+        let defaultsFixture = makeLifecycleWriteDefaults()
+        defer { defaultsFixture.defaults.removePersistentDomain(forName: defaultsFixture.suiteName) }
+        defaultsFixture.defaults.set(false, forKey: "supabase_read_enabled")
+        defaultsFixture.defaults.set(false, forKey: "supabase_property_read_enabled")
+        let writer = RecordingShotWriteRepository()
+        let appState = AppState(
+            localStore: fixture.localStore,
+            userDefaults: defaultsFixture.defaults,
+            environment: [
+                "SCOUTCAPTURE_SUPABASE_URL": "invalid-url",
+                "SCOUTCAPTURE_SUPABASE_ANON_KEY": "test-key"
+            ],
+            shotWriteRepository: writer,
+            disableCloudBackupForTests: true
+        )
+        defer { appState.shutdown() }
+        appState.refreshProperties()
+        appState._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(id: orgID, name: "Org", role: "owner")],
+            activeOrganizationID: orgID,
+            ready: true
+        )
+
+        XCTAssertEqual(appState.cutoverPhase, .phaseB)
+        XCTAssertTrue(appState.properties.contains { $0.id == fixture.propertyID })
+        XCTAssertTrue(try fixture.localStore.loadSessionMetadata(
+            propertyID: fixture.propertyID, sessionID: fixture.sessionID
+        ).shots.contains { $0.shotID == shotID })
+
+        appState.scheduleShotMetadataSupabaseWriteIfNeeded(
+            propertyID: fixture.propertyID,
+            sessionID: fixture.sessionID,
+            shotID: shotID,
+            reason: "injected_writer_test",
+            allowInsert: true
+        )
+        for _ in 0..<100 where writer.richWrites.isEmpty {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let write = try XCTUnwrap(writer.richWrites.first)
+        XCTAssertTrue(write.allowInsert)
+        XCTAssertEqual(write.insert.id, shotID)
+        XCTAssertEqual(write.insert.orgID, orgID)
+        XCTAssertEqual(write.insert.sessionID, fixture.sessionID)
+        XCTAssertEqual(write.insert.uploadState, "pending")
+        XCTAssertNil(write.update.uploadState)
+        XCTAssertNil(write.update.shotType)
     }
 
     @MainActor

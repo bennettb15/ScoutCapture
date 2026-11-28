@@ -6012,171 +6012,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct SupabaseShotStoragePayload: Encodable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID?
-        let sessionID: UUID
-        let storageBucket: String?
-        let storagePath: String?
-        let checksumSHA256: String?
-        let byteSize: Int?
-        let uploadState: String
-        let uploadAttempts: Int
-        let lastUploadError: String?
-        let updatedBy: UUID?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case sessionID = "session_id"
-            case storageBucket = "storage_bucket"
-            case storagePath = "storage_path"
-            case checksumSHA256 = "checksum_sha256"
-            case byteSize = "byte_size"
-            case uploadState = "upload_state"
-            case uploadAttempts = "upload_attempts"
-            case lastUploadError = "last_upload_error"
-            case updatedBy = "updated_by"
-        }
-    }
-
-    struct SupabaseShotRichMetadataPayload: Encodable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID
-        let sessionID: UUID
-        let shotType: String?
-        let position: Int?
-        let capturedAt: String?
-        let building: String?
-        let elevation: String?
-        let detailType: String?
-        let angleIndex: Int?
-        let shotKey: String?
-        let logicalShotIdentity: String?
-        let captureKind: String?
-        let firstCaptureKind: String?
-        let isGuided: Bool
-        let isFlagged: Bool
-        let issueID: UUID?
-        let issueStatus: String?
-        let trade: String?
-        let reason: String?
-        let priority: String?
-        let captureMode: String?
-        let lens: String?
-        let latitude: Double?
-        let longitude: Double?
-        let accuracyMeters: Double?
-        let imageWidth: Int?
-        let imageHeight: Int?
-        let lifecycleState: String?
-        let retiredAt: String?
-        let retiredReason: String?
-        let retiredBy: UUID?
-        let supersededByShotID: UUID?
-        let supersedesShotID: UUID?
-        let replacementReason: String?
-        let hiddenFromReports: Bool?
-        let hiddenFromGallery: Bool?
-        let lifecycleUpdatedAt: String?
-        let uploadState: String?
-        let uploadAttempts: Int?
-        let updatedBy: UUID?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case sessionID = "session_id"
-            case shotType = "shot_type"
-            case position
-            case capturedAt = "captured_at"
-            case building
-            case elevation
-            case detailType = "detail_type"
-            case angleIndex = "angle_index"
-            case shotKey = "shot_key"
-            case logicalShotIdentity = "logical_shot_identity"
-            case captureKind = "capture_kind"
-            case firstCaptureKind = "first_capture_kind"
-            case isGuided = "is_guided"
-            case isFlagged = "is_flagged"
-            case issueID = "issue_id"
-            case issueStatus = "issue_status"
-            case trade
-            case reason
-            case priority
-            case captureMode = "capture_mode"
-            case lens
-            case latitude
-            case longitude
-            case accuracyMeters = "accuracy_meters"
-            case imageWidth = "image_width"
-            case imageHeight = "image_height"
-            case lifecycleState = "lifecycle_state"
-            case retiredAt = "retired_at"
-            case retiredReason = "retired_reason"
-            case retiredBy = "retired_by"
-            case supersededByShotID = "superseded_by_shot_id"
-            case supersedesShotID = "supersedes_shot_id"
-            case replacementReason = "replacement_reason"
-            case hiddenFromReports = "hidden_from_reports"
-            case hiddenFromGallery = "hidden_from_gallery"
-            case lifecycleUpdatedAt = "lifecycle_updated_at"
-            case uploadState = "upload_state"
-            case uploadAttempts = "upload_attempts"
-            case updatedBy = "updated_by"
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var c = encoder.container(keyedBy: CodingKeys.self)
-            try c.encode(id, forKey: .id)
-            try c.encode(orgID, forKey: .orgID)
-            try c.encode(propertyID, forKey: .propertyID)
-            try c.encode(sessionID, forKey: .sessionID)
-            try c.encodeIfPresent(shotType, forKey: .shotType)
-            try c.encodeIfPresent(position, forKey: .position)
-            try c.encodeIfPresent(capturedAt, forKey: .capturedAt)
-            try c.encodeIfPresent(building, forKey: .building)
-            try c.encodeIfPresent(elevation, forKey: .elevation)
-            try c.encodeIfPresent(detailType, forKey: .detailType)
-            try c.encodeIfPresent(angleIndex, forKey: .angleIndex)
-            try c.encodeIfPresent(shotKey, forKey: .shotKey)
-            try c.encodeIfPresent(logicalShotIdentity, forKey: .logicalShotIdentity)
-            try c.encodeIfPresent(captureKind, forKey: .captureKind)
-            try c.encodeIfPresent(firstCaptureKind, forKey: .firstCaptureKind)
-            try c.encode(isGuided, forKey: .isGuided)
-            try c.encode(isFlagged, forKey: .isFlagged)
-            try c.encodeIfPresent(issueID, forKey: .issueID)
-            try c.encodeIfPresent(issueStatus, forKey: .issueStatus)
-            try c.encodeIfPresent(trade, forKey: .trade)
-            try c.encodeIfPresent(reason, forKey: .reason)
-            try c.encodeIfPresent(priority, forKey: .priority)
-            try c.encodeIfPresent(captureMode, forKey: .captureMode)
-            try c.encodeIfPresent(lens, forKey: .lens)
-            try c.encodeIfPresent(latitude, forKey: .latitude)
-            try c.encodeIfPresent(longitude, forKey: .longitude)
-            try c.encodeIfPresent(accuracyMeters, forKey: .accuracyMeters)
-            try c.encodeIfPresent(imageWidth, forKey: .imageWidth)
-            try c.encodeIfPresent(imageHeight, forKey: .imageHeight)
-            try c.encodeIfPresent(lifecycleState, forKey: .lifecycleState)
-            try c.encodeIfPresent(retiredAt, forKey: .retiredAt)
-            try c.encodeIfPresent(retiredReason, forKey: .retiredReason)
-            try c.encodeIfPresent(retiredBy, forKey: .retiredBy)
-            try c.encodeIfPresent(supersededByShotID, forKey: .supersededByShotID)
-            try c.encodeIfPresent(supersedesShotID, forKey: .supersedesShotID)
-            try c.encodeIfPresent(replacementReason, forKey: .replacementReason)
-            try c.encodeIfPresent(hiddenFromReports, forKey: .hiddenFromReports)
-            try c.encodeIfPresent(hiddenFromGallery, forKey: .hiddenFromGallery)
-            try c.encodeIfPresent(lifecycleUpdatedAt, forKey: .lifecycleUpdatedAt)
-            try c.encodeIfPresent(uploadState, forKey: .uploadState)
-            try c.encodeIfPresent(uploadAttempts, forKey: .uploadAttempts)
-            try c.encodeIfPresent(updatedBy, forKey: .updatedBy)
-        }
-    }
+    private typealias SupabaseShotStoragePayload = ShotStorageWriteRecord
+    typealias SupabaseShotRichMetadataPayload = ShotRichWriteRecord
 
     private struct SupabaseOrgPayload: Encodable {
         let id: UUID
@@ -8221,6 +8058,11 @@ final class AppState: ObservableObject {
         if let sessionWriteRepositoryOverride { return sessionWriteRepositoryOverride }
         return supabaseClient.map { SupabaseSessionWriteRepository(client: $0) }
     }
+    private let shotWriteRepositoryOverride: (any ShotWriteRepository)?
+    private var shotWriteRepository: (any ShotWriteRepository)? {
+        if let shotWriteRepositoryOverride { return shotWriteRepositoryOverride }
+        return supabaseClient.map { SupabaseShotWriteRepository(client: $0) }
+    }
     private let propertyWriteRepositoryOverride: (any PropertyWriteRepository)?
     private var propertyWriteRepository: (any PropertyWriteRepository)? {
         if let propertyWriteRepositoryOverride { return propertyWriteRepositoryOverride }
@@ -8640,6 +8482,7 @@ final class AppState: ObservableObject {
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
+        shotWriteRepository: (any ShotWriteRepository)? = nil,
         propertyShadowWriteOverride: PropertyShadowWriteOverride? = nil,
         propertyRemoteInsertOverride: PropertyRemoteInsertOverride? = nil,
         propertyStatusBootstrapOverride: PropertyStatusBootstrapOverride? = nil,
@@ -8679,6 +8522,7 @@ final class AppState: ObservableObject {
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
+        self.shotWriteRepositoryOverride = shotWriteRepository
         self.propertyShadowWriteOverride = propertyShadowWriteOverride
         self.propertyRemoteInsertOverride = propertyRemoteInsertOverride
         self.propertyStatusBootstrapOverride = propertyStatusBootstrapOverride
@@ -35260,7 +35104,7 @@ final class AppState: ObservableObject {
         uploadAttempts: Int,
         lastUploadError: String?
     ) async throws {
-        guard let client = supabaseClient else { return }
+        guard let repository = shotWriteRepository else { return }
         guard canAccessOrganization(orgID) else {
             throw NSError(domain: "ScoutCapture.SupabaseMedia", code: 4, userInfo: [
                 NSLocalizedDescriptionKey: "Blocked Supabase shot metadata write outside the active organization."
@@ -35282,10 +35126,7 @@ final class AppState: ObservableObject {
             updatedBy: authenticatedSupabaseUser?.id
         )
 
-        try await client
-            .from("shots")
-            .upsert(payload, onConflict: "id", returning: .minimal)
-            .execute()
+        try await repository.upsertStorage(payload)
     }
 
     private func makeSupabaseShotRichMetadataPayload(
@@ -35537,7 +35378,7 @@ final class AppState: ObservableObject {
             return
         }
 #endif
-        guard let client = supabaseClient else { return }
+        guard let repository = shotWriteRepository else { return }
         guard canAccessOrganization(orgID) else {
             throw NSError(domain: "ScoutCapture.SupabaseShotMetadata", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Blocked Supabase rich shot metadata write outside the active organization."
@@ -35553,123 +35394,25 @@ final class AppState: ObservableObject {
             )
         }
 
-        var remoteRows: [SessionIDOnlyRecord] = []
-        if allowInsert {
-            do {
-                remoteRows = try await client
-                    .from("shots")
-                    .select("id")
-                    .eq("id", value: shot.shotID.uuidString.lowercased())
-                    .eq("org_id", value: orgID.uuidString.lowercased())
-                    .eq("session_id", value: sessionID.uuidString.lowercased())
-                    .limit(1)
-                    .execute()
-                    .value as [SessionIDOnlyRecord]
-            } catch {
-                print(
-                    "[ShotMetadataWrite] event=select_failed_continuing_to_insert " +
-                    "shotID=\(shot.shotID.uuidString) " +
-                    "sessionID=\(sessionID.uuidString) " +
-                    "orgID=\(orgID.uuidString) " +
-                    "error=\(error.localizedDescription)"
-                )
-            }
-        }
-
-        if allowInsert, remoteRows.isEmpty {
-            let insertPayload = makeSupabaseShotRichMetadataPayload(
-                orgID: orgID,
-                propertyID: propertyID,
-                sessionID: sessionID,
-                shot: shot,
-                includeInsertDefaults: true
-            )
-            let authDiagnostic = await supabaseClientAuthDiagnostic(client)
-            print(
-                "[ShotMetadataWrite] event=insert_attempt " +
-                "shotID=\(shot.shotID.uuidString) " +
-                "sessionID=\(sessionID.uuidString) " +
-                "propertyID=\(propertyID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "updatedBy=\(authenticatedSupabaseUser?.id.uuidString ?? "nil") " +
-                "appAuthUserID=\(authenticatedSupabaseUser?.id.uuidString ?? "nil") " +
-                "clientAuthUserID=\(authDiagnostic.userID) " +
-                "clientAuthError=\(authDiagnostic.error)"
-            )
-            do {
-                try await client
-                    .from("shots")
-                    .insert(insertPayload, returning: .minimal)
-                    .execute()
-            } catch {
-                if isDuplicateKeyError(error) {
-                    print(
-                        "[ShotMetadataWrite] event=insert_duplicate_fallback_update " +
-                        "shotID=\(shot.shotID.uuidString) " +
-                        "sessionID=\(sessionID.uuidString) " +
-                        "orgID=\(orgID.uuidString)"
-                    )
-                    try await updateShotRichMetadataRow(
-                        client: client,
-                        orgID: orgID,
-                        propertyID: propertyID,
-                        sessionID: sessionID,
-                        shot: shot
-                    )
-                    return
-                }
-                print(
-                    "[ShotMetadataWrite] event=insert_failed " +
-                    "shotID=\(shot.shotID.uuidString) " +
-                    "sessionID=\(sessionID.uuidString) " +
-                    "propertyID=\(propertyID.uuidString) " +
-                    "orgID=\(orgID.uuidString) " +
-                    "updatedBy=\(authenticatedSupabaseUser?.id.uuidString ?? "nil") " +
-                    "error=\(error.localizedDescription)"
-                )
-                throw error
-            }
-            return
-        }
-
-        try await updateShotRichMetadataRow(
-            client: client,
+        let insertRecord = makeSupabaseShotRichMetadataPayload(
             orgID: orgID,
             propertyID: propertyID,
             sessionID: sessionID,
-            shot: shot
+            shot: shot,
+            includeInsertDefaults: true
         )
-    }
-
-    private func updateShotRichMetadataRow(
-        client: SupabaseClient,
-        orgID: UUID,
-        propertyID: UUID,
-        sessionID: UUID,
-        shot: ShotMetadata
-    ) async throws {
-        let updatePayload = makeSupabaseShotRichMetadataPayload(
+        let updateRecord = makeSupabaseShotRichMetadataPayload(
             orgID: orgID,
             propertyID: propertyID,
             sessionID: sessionID,
             shot: shot,
             includeInsertDefaults: false
         )
-        print(
-            "[ShotMetadataWrite] event=update_attempt " +
-            "shotID=\(shot.shotID.uuidString) " +
-            "sessionID=\(sessionID.uuidString) " +
-            "propertyID=\(propertyID.uuidString) " +
-            "orgID=\(orgID.uuidString) " +
-            "updatedBy=\(authenticatedSupabaseUser?.id.uuidString ?? "nil")"
+        try await repository.writeRich(
+            insert: insertRecord,
+            update: updateRecord,
+            allowInsert: allowInsert
         )
-        try await client
-            .from("shots")
-            .update(updatePayload, returning: .minimal)
-            .eq("id", value: shot.shotID.uuidString.lowercased())
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .eq("session_id", value: sessionID.uuidString.lowercased())
-            .execute()
     }
 
     private func makeSupabasePropertyPayload(
@@ -45289,41 +45032,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct GuidedReclassificationRemoteRow: Decodable {
-        let id: UUID
-        let sessionID: UUID
-        let shotKey: String?
-        let logicalShotIdentity: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case sessionID = "session_id"
-            case shotKey = "shot_key"
-            case logicalShotIdentity = "logical_shot_identity"
-        }
-    }
-
-    private struct GuidedReclassificationPayload: Encodable {
-        let building: String
-        let elevation: String
-        let detailType: String
-        let angleIndex: Int
-        let shotKey: String
-        let logicalShotIdentity: String
-        let updatedAt: String
-        let updatedBy: UUID?
-
-        enum CodingKeys: String, CodingKey {
-            case building, elevation
-            case detailType = "detail_type"
-            case angleIndex = "angle_index"
-            case shotKey = "shot_key"
-            case logicalShotIdentity = "logical_shot_identity"
-            case updatedAt = "updated_at"
-            case updatedBy = "updated_by"
-        }
-    }
-
     private func scheduleGuidedReclassificationSupabaseWrite(
         propertyID: UUID,
         shotID: UUID,
@@ -45337,73 +45045,28 @@ final class AppState: ObservableObject {
         guard isPhaseBMetadataShadowWriteEnabled,
               let orgID = activeOrganizationID,
               canAccessOrganization(orgID),
-              let client = supabaseClient else { return }
+              let repository = shotWriteRepository else { return }
         let operationKey = "guided-reclassification|\(shotID.uuidString.lowercased())"
         guard beginSupabaseMediaOperation(operationKey) else { return }
         Task(priority: .utility) { [weak self] in
             defer { self?.endSupabaseMediaOperation(operationKey) }
             do {
-                let rows: [GuidedReclassificationRemoteRow] = try await client
-                    .from("shots")
-                    .select("id, session_id, shot_key, logical_shot_identity")
-                    .eq("id", value: shotID.uuidString.lowercased())
-                    .eq("org_id", value: orgID.uuidString.lowercased())
-                    .eq("property_id", value: propertyID.uuidString.lowercased())
-                    .limit(1)
-                    .execute()
-                    .value
-                let linkedRows: [GuidedReclassificationRemoteRow]
-                if let linkedShotID, linkedShotID != shotID {
-                    linkedRows = try await client
-                        .from("shots")
-                        .select("id, session_id, shot_key, logical_shot_identity")
-                        .eq("id", value: linkedShotID.uuidString.lowercased())
-                        .eq("org_id", value: orgID.uuidString.lowercased())
-                        .eq("property_id", value: propertyID.uuidString.lowercased())
-                        .limit(1)
-                        .execute()
-                        .value
-                } else {
-                    linkedRows = []
-                }
-                guard let source = rows.first ?? linkedRows.first else {
-                    print("[GuidedReclassification] missing_remote_shot shotID=\(shotID.uuidString)")
-                    return
-                }
-                func slotIdentity(_ row: GuidedReclassificationRemoteRow) -> String {
-                    let originalKey = row.shotKey?.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .lowercased() ?? shotKey.lowercased()
-                    let existingIdentity = row.logicalShotIdentity?
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    return (existingIdentity?.isEmpty == false ? existingIdentity : nil)
-                        ?? "\(row.sessionID.uuidString.lowercased())|normal|\(originalKey)"
-                }
-                // Keep the original slot identity when its visible label changes.
-                // Android uses this identity to pair a later replacement with the
-                // same checkpoint instead of adding a fifth photo.
-                let identity = slotIdentity(source)
-                let payload = GuidedReclassificationPayload(
-                    building: building, elevation: elevation,
-                    detailType: detailType, angleIndex: angleIndex,
-                    shotKey: shotKey, logicalShotIdentity: identity,
+                let fields = ShotReclassificationFields(
+                    building: building,
+                    elevation: elevation,
+                    detailType: detailType,
+                    angleIndex: angleIndex,
+                    shotKey: shotKey,
                     updatedAt: Date().ISO8601Format(),
                     updatedBy: self?.authenticatedSupabaseUser?.id
                 )
-                let matchingLinked = linkedRows.first.flatMap { linked -> GuidedReclassificationRemoteRow? in
-                    linked.id != source.id && slotIdentity(linked) == identity ? linked : nil
-                }
-                for target in [source, matchingLinked].compactMap({ $0 }) {
-                    try await client.from("shots")
-                        .update(payload, returning: .minimal)
-                        .eq("id", value: target.id.uuidString.lowercased())
-                        .eq("org_id", value: orgID.uuidString.lowercased())
-                        .eq("property_id", value: propertyID.uuidString.lowercased())
-                        .execute()
-                    print("[GuidedReclassification] synced shotID=\(target.id.uuidString)")
-                }
-                if let linked = linkedRows.first, matchingLinked == nil {
-                    print("[GuidedReclassification] skipped_unrelated_linked_shot shotID=\(linked.id.uuidString)")
-                }
+                try await repository.reclassifyGuided(
+                    shotID: shotID,
+                    linkedShotID: linkedShotID,
+                    organizationID: orgID,
+                    propertyID: propertyID,
+                    fields: fields
+                )
             } catch {
                 print("[GuidedReclassification] failed shotID=\(shotID.uuidString) error=\(error.localizedDescription)")
             }
@@ -45423,63 +45086,28 @@ final class AppState: ObservableObject {
         guard isPhaseBMetadataShadowWriteEnabled,
               let orgID = activeOrganizationID,
               canAccessOrganization(orgID),
-              let client = supabaseClient else { return }
+              let repository = shotWriteRepository else { return }
         let operationKey = "flagged-reclassification|\(observationID.uuidString.lowercased())"
         guard beginSupabaseMediaOperation(operationKey) else { return }
         Task(priority: .utility) { [weak self] in
             defer { self?.endSupabaseMediaOperation(operationKey) }
             do {
-                let rows: [GuidedReclassificationRemoteRow] = try await client
-                    .from("shots")
-                    .select("id, session_id, shot_key, logical_shot_identity")
-                    .eq("org_id", value: orgID.uuidString.lowercased())
-                    .eq("property_id", value: propertyID.uuidString.lowercased())
-                    .eq("issue_id", value: observationID.uuidString.lowercased())
-                    .is("deleted_at", value: nil)
-                    .order("created_at", ascending: false)
-                    .limit(1)
-                    .execute()
-                    .value
-                var targets = rows
-                if let linkedShotID, rows.first?.id != linkedShotID {
-                    let linked: [GuidedReclassificationRemoteRow] = try await client
-                        .from("shots")
-                        .select("id, session_id, shot_key, logical_shot_identity")
-                        .eq("id", value: linkedShotID.uuidString.lowercased())
-                        .eq("org_id", value: orgID.uuidString.lowercased())
-                        .eq("property_id", value: propertyID.uuidString.lowercased())
-                        .eq("issue_id", value: observationID.uuidString.lowercased())
-                        .limit(1)
-                        .execute()
-                        .value
-                    targets = linked + targets
-                }
-                guard !targets.isEmpty else {
-                    print("[FlaggedReclassification] missing_remote_shot issueID=\(observationID.uuidString)")
-                    return
-                }
-                for source in targets {
-                    let originalKey = source.shotKey?.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .lowercased() ?? shotKey.lowercased()
-                    let existingIdentity = source.logicalShotIdentity?
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let identity = (existingIdentity?.isEmpty == false ? existingIdentity : nil)
-                        ?? "\(source.sessionID.uuidString.lowercased())|flagged|\(observationID.uuidString.lowercased())|\(originalKey)"
-                    let payload = GuidedReclassificationPayload(
-                        building: building, elevation: elevation,
-                        detailType: detailType, angleIndex: angleIndex,
-                        shotKey: shotKey, logicalShotIdentity: identity,
-                        updatedAt: Date().ISO8601Format(),
-                        updatedBy: self?.authenticatedSupabaseUser?.id
-                    )
-                    try await client.from("shots")
-                        .update(payload, returning: .minimal)
-                        .eq("id", value: source.id.uuidString.lowercased())
-                        .eq("org_id", value: orgID.uuidString.lowercased())
-                        .eq("property_id", value: propertyID.uuidString.lowercased())
-                        .execute()
-                }
-                print("[FlaggedReclassification] synced issueID=\(observationID.uuidString)")
+                let fields = ShotReclassificationFields(
+                    building: building,
+                    elevation: elevation,
+                    detailType: detailType,
+                    angleIndex: angleIndex,
+                    shotKey: shotKey,
+                    updatedAt: Date().ISO8601Format(),
+                    updatedBy: self?.authenticatedSupabaseUser?.id
+                )
+                try await repository.reclassifyFlagged(
+                    observationID: observationID,
+                    linkedShotID: linkedShotID,
+                    organizationID: orgID,
+                    propertyID: propertyID,
+                    fields: fields
+                )
             } catch {
                 print("[FlaggedReclassification] failed issueID=\(observationID.uuidString) error=\(error.localizedDescription)")
             }
@@ -48814,7 +48442,6 @@ final class AppState: ObservableObject {
             )
             if let session = sessions.first {
                 let didRepairCaptureKinds = try await repairFastRuntimeReportRemoteShotCaptureKindsIfNeeded(
-                    client: client,
                     session: session,
                     shots: shots,
                     sessionType: sessionType,
@@ -49439,7 +49066,6 @@ final class AppState: ObservableObject {
     }
 
     private func repairFastRuntimeReportRemoteShotCaptureKindsIfNeeded(
-        client: SupabaseClient,
         session: FastRuntimeReportRemoteSessionRecord,
         shots: [SupabaseShotStorageRecord],
         sessionType: SessionType,
@@ -49538,13 +49164,19 @@ final class AppState: ObservableObject {
             if metadata.firstCaptureKind == nil {
                 metadata.firstCaptureKind = "captured"
             }
-            try await updateShotRichMetadataRow(
-                client: client,
+            guard let repository = shotWriteRepository else {
+                throw NSError(domain: "ScoutCapture.ShotWrite", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Missing shot writer for report metadata repair."
+                ])
+            }
+            let record = makeSupabaseShotRichMetadataPayload(
                 orgID: session.orgID,
                 propertyID: session.propertyID,
                 sessionID: session.id,
-                shot: metadata
+                shot: metadata,
+                includeInsertDefaults: false
             )
+            try await repository.writeRich(insert: record, update: record, allowInsert: false)
             repairFastRuntimeLocalSessionShotWorkflowMetadata(
                 propertyID: session.propertyID,
                 sessionID: session.id,
