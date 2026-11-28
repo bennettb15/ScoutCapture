@@ -6803,87 +6803,7 @@ final class AppState: ObservableObject {
         )
     }
 
-    private struct SupabaseShotStorageRecord: Decodable {
-        let id: UUID
-        let orgID: UUID?
-        let propertyID: UUID?
-        let sessionID: UUID?
-        let createdAt: Date?
-        let updatedAt: Date?
-        let updatedBy: UUID?
-        let revision: Int64?
-        let deletedAt: Date?
-        let building: String?
-        let elevation: String?
-        let detailType: String?
-        let angleIndex: Int?
-        let shotKey: String?
-        let logicalShotIdentity: String?
-        let captureKind: String?
-        let firstCaptureKind: String?
-        let isGuided: Bool?
-        let isFlagged: Bool?
-        let issueID: UUID?
-        let issueStatus: String?
-        let trade: String?
-        let reason: String?
-        let priority: String?
-        let captureMode: String?
-        let lens: String?
-        let latitude: Double?
-        let longitude: Double?
-        let accuracyMeters: Double?
-        let imageWidth: Int?
-        let imageHeight: Int?
-        let storageBucket: String?
-        let storagePath: String?
-        let checksumSHA256: String?
-        let byteSize: Int?
-        let uploadState: String
-        let uploadAttempts: Int
-        let lastUploadError: String?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case sessionID = "session_id"
-            case createdAt = "created_at"
-            case updatedAt = "updated_at"
-            case updatedBy = "updated_by"
-            case revision
-            case deletedAt = "deleted_at"
-            case building
-            case elevation
-            case detailType = "detail_type"
-            case angleIndex = "angle_index"
-            case shotKey = "shot_key"
-            case logicalShotIdentity = "logical_shot_identity"
-            case captureKind = "capture_kind"
-            case firstCaptureKind = "first_capture_kind"
-            case isGuided = "is_guided"
-            case isFlagged = "is_flagged"
-            case issueID = "issue_id"
-            case issueStatus = "issue_status"
-            case trade
-            case reason
-            case priority
-            case captureMode = "capture_mode"
-            case lens
-            case latitude
-            case longitude
-            case accuracyMeters = "accuracy_meters"
-            case imageWidth = "image_width"
-            case imageHeight = "image_height"
-            case storageBucket = "storage_bucket"
-            case storagePath = "storage_path"
-            case checksumSHA256 = "checksum_sha256"
-            case byteSize = "byte_size"
-            case uploadState = "upload_state"
-            case uploadAttempts = "upload_attempts"
-            case lastUploadError = "last_upload_error"
-        }
-    }
 
 
 
@@ -6905,35 +6825,7 @@ final class AppState: ObservableObject {
 
 
 
-    private struct DivergenceRemoteShotRecord: Decodable {
-        let id: UUID
-        let orgID: UUID?
-        let propertyID: UUID?
-        let sessionID: UUID?
-        let uploadState: String?
-        let storagePath: String?
-        let uploadAttempts: Int?
-        let lifecycleState: String?
-        let supersededByShotID: UUID?
-        let supersedesShotID: UUID?
-        let replacementReason: String?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case sessionID = "session_id"
-            case uploadState = "upload_state"
-            case storagePath = "storage_path"
-            case uploadAttempts = "upload_attempts"
-            case lifecycleState = "lifecycle_state"
-            case supersededByShotID = "superseded_by_shot_id"
-            case supersedesShotID = "supersedes_shot_id"
-            case replacementReason = "replacement_reason"
-            case deletedAt = "deleted_at"
-        }
-    }
 
     private struct SupabasePropertyIdentityRecord: Decodable {
         let id: UUID
@@ -7071,21 +6963,7 @@ final class AppState: ObservableObject {
 
 
 
-    private struct RemoteOnlySessionDetailShotRecord: Decodable {
-        let id: UUID
-        let sessionID: UUID?
-        let storageBucket: String?
-        let storagePath: String?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case sessionID = "session_id"
-            case storageBucket = "storage_bucket"
-            case storagePath = "storage_path"
-            case deletedAt = "deleted_at"
-        }
-    }
 
     private struct RemoteOnlySessionDetailObservationRecord: Decodable {
         let id: UUID
@@ -7128,17 +7006,7 @@ final class AppState: ObservableObject {
 
 
 
-    private struct CanonicalReadRemoteShotRecord: Decodable {
-        let id: UUID
-        let sessionID: UUID?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case sessionID = "session_id"
-            case deletedAt = "deleted_at"
-        }
-    }
 
     private struct CanonicalReadRemoteObservationRecord: Decodable {
         let id: UUID
@@ -7282,47 +7150,9 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct SupabaseShotIdentityRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let sessionID: UUID
-        let storageBucket: String?
-        let storagePath: String?
-        let checksumSHA256: String?
-        let uploadState: String
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case sessionID = "session_id"
-            case storageBucket = "storage_bucket"
-            case storagePath = "storage_path"
-            case checksumSHA256 = "checksum_sha256"
-            case uploadState = "upload_state"
-        }
-    }
 
-    private struct SupabaseShotFinalizeReadinessRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let sessionID: UUID
-        let storageBucket: String?
-        let storagePath: String?
-        let checksumSHA256: String?
-        let byteSize: Int?
-        let uploadState: String
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case sessionID = "session_id"
-            case storageBucket = "storage_bucket"
-            case storagePath = "storage_path"
-            case checksumSHA256 = "checksum_sha256"
-            case byteSize = "byte_size"
-            case uploadState = "upload_state"
-        }
-    }
 
     struct LegacyMigrationPreflightResult {
         let generatedAt: Date
@@ -8058,6 +7888,11 @@ final class AppState: ObservableObject {
         if let sessionWriteRepositoryOverride { return sessionWriteRepositoryOverride }
         return supabaseClient.map { SupabaseSessionWriteRepository(client: $0) }
     }
+    private let shotReadRepositoryOverride: (any ShotReadRepository)?
+    private var shotReadRepository: (any ShotReadRepository)? {
+        if let shotReadRepositoryOverride { return shotReadRepositoryOverride }
+        return supabaseClient.map { SupabaseShotReadRepository(client: $0) }
+    }
     private let shotWriteRepositoryOverride: (any ShotWriteRepository)?
     private var shotWriteRepository: (any ShotWriteRepository)? {
         if let shotWriteRepositoryOverride { return shotWriteRepositoryOverride }
@@ -8482,6 +8317,7 @@ final class AppState: ObservableObject {
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
+        shotReadRepository: (any ShotReadRepository)? = nil,
         shotWriteRepository: (any ShotWriteRepository)? = nil,
         propertyShadowWriteOverride: PropertyShadowWriteOverride? = nil,
         propertyRemoteInsertOverride: PropertyRemoteInsertOverride? = nil,
@@ -8522,6 +8358,7 @@ final class AppState: ObservableObject {
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
+        self.shotReadRepositoryOverride = shotReadRepository
         self.shotWriteRepositoryOverride = shotWriteRepository
         self.propertyShadowWriteOverride = propertyShadowWriteOverride
         self.propertyRemoteInsertOverride = propertyRemoteInsertOverride
@@ -13495,13 +13332,7 @@ final class AppState: ObservableObject {
 
             async let sessions: [DivergenceRemoteSessionRecord] = sessionReadRepository!.divergence(organizationID: activeOrganizationID)
 
-            async let shots: [DivergenceRemoteShotRecord] = client
-                .from("shots")
-                .select("id, org_id, property_id, session_id, upload_state, storage_path, upload_attempts, lifecycle_state, superseded_by_shot_id, supersedes_shot_id, replacement_reason, deleted_at")
-                .eq("org_id", value: orgValue)
-                .limit(1_000)
-                .execute()
-                .value
+            async let shots: [DivergenceRemoteShotRecord] = shotReadRepository!.divergence(organizationID: activeOrganizationID)
 
             return try await RemoteDivergenceSnapshot(
                 properties: properties,
@@ -13551,13 +13382,7 @@ final class AppState: ObservableObject {
 
             async let sessions: [RemoteOnlySessionDetailSessionRecord] = sessionReadRepository!.remoteOnlyDetails(organizationID: activeOrganizationID)
 
-            async let shots: [RemoteOnlySessionDetailShotRecord] = client
-                .from("shots")
-                .select("id, session_id, storage_bucket, storage_path, deleted_at")
-                .eq("org_id", value: orgValue)
-                .limit(5_000)
-                .execute()
-                .value
+            async let shots: [RemoteOnlySessionDetailShotRecord] = shotReadRepository!.remoteOnlyDetails(organizationID: activeOrganizationID)
 
             return try await RemoteOnlySessionDetailRemoteSnapshot(
                 properties: properties,
@@ -13611,17 +13436,10 @@ final class AppState: ObservableObject {
                 sessionID: sessionID
             )
 
-            async let shots: [CanonicalReadRemoteShotRecord] = {
-                guard let sessionValue else { return [] }
-                return try await client
-                    .from("shots")
-                    .select("id, session_id, deleted_at")
-                    .eq("org_id", value: orgValue)
-                    .eq("session_id", value: sessionValue)
-                    .limit(5_000)
-                    .execute()
-                    .value as [CanonicalReadRemoteShotRecord]
-            }()
+            async let shots: [CanonicalReadRemoteShotRecord] = shotReadRepository!.canonical(
+                organizationID: activeOrganizationID,
+                sessionID: sessionID
+            )
 
             async let legacyObservations: [CanonicalReadRemoteObservationRecord]? = {
                 guard let sessionValue else { return [] }
@@ -34715,7 +34533,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        let remoteFallback: SupabaseShotStorageRecord?
+        let remoteFallback: ShotStorageReadRecord?
         if localShot == nil, allowRelaxedRemoteLookupFallback {
             remoteFallback = try? await fetchShotStorageMetadataFromSupabaseForBackfillRepair(shotID: shotID)
         } else {
@@ -34830,7 +34648,7 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         sessionID: UUID,
         shotID: UUID,
-        remote: SupabaseShotStorageRecord,
+        remote: ShotStorageReadRecord,
         relativePathOverride: String?
     ) -> ShotMetadata {
         let storagePath = remote.storagePath?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38532,7 +38350,7 @@ final class AppState: ObservableObject {
     private struct RemoteLegacyMigrationSnapshot {
         let properties: [SupabasePropertyIdentityRecord]
         let sessions: [SessionIdentityRecord]
-        let shots: [SupabaseShotIdentityRecord]
+        let shots: [ShotIdentityReadRecord]
     }
 
     enum LegacyMigrationPreflightError: LocalizedError {
@@ -38922,12 +38740,7 @@ final class AppState: ObservableObject {
 
         let sessions = try await sessionReadRepository!.identities(organizationID: activeOrganizationID)
 
-        let shots = try await client
-            .from("shots")
-            .select("id, org_id, session_id, storage_bucket, storage_path, checksum_sha256, upload_state")
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .execute()
-            .value as [SupabaseShotIdentityRecord]
+        let shots = try await shotReadRepository!.identities(organizationID: activeOrganizationID, sessionID: nil)
 
         return RemoteLegacyMigrationSnapshot(
             properties: properties,
@@ -40550,17 +40363,11 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         activeOrganizationID: UUID
     ) async throws -> Bool {
-        let rows = try await client
-            .from("shots")
-            .select("id, org_id, session_id, storage_bucket, storage_path, checksum_sha256, upload_state")
-            .eq("id", value: shotID.uuidString.lowercased())
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .eq("session_id", value: sessionID.uuidString.lowercased())
-            .limit(1)
-            .execute()
-            .value as [SupabaseShotIdentityRecord]
-
-        guard let row = rows.first else { return false }
+        guard let row = try await shotReadRepository!.identity(
+            shotID: shotID,
+            sessionID: sessionID,
+            organizationID: activeOrganizationID
+        ) else { return false }
         return row.id == shotID && row.orgID == activeOrganizationID && row.sessionID == sessionID
     }
 
@@ -40713,18 +40520,12 @@ final class AppState: ObservableObject {
         shotID: UUID,
         sessionID: UUID,
         activeOrganizationID: UUID
-    ) async throws -> SupabaseShotFinalizeReadinessRecord? {
-        let rows = try await client
-            .from("shots")
-            .select("id, org_id, session_id, storage_bucket, storage_path, checksum_sha256, byte_size, upload_state")
-            .eq("id", value: shotID.uuidString.lowercased())
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .eq("session_id", value: sessionID.uuidString.lowercased())
-            .limit(1)
-            .execute()
-            .value as [SupabaseShotFinalizeReadinessRecord]
-
-        return rows.first
+    ) async throws -> ShotFinalizeReadinessRecord? {
+        return try await shotReadRepository!.finalizeReadiness(
+            shotID: shotID,
+            sessionID: sessionID,
+            organizationID: activeOrganizationID
+        )
     }
 
     private func markMediaReadyForFinalize(
@@ -40744,22 +40545,16 @@ final class AppState: ObservableObject {
         storageBucket: String,
         storagePath: String,
         activeOrganizationID: UUID
-    ) async throws -> SupabaseShotFinalizeReadinessRecord? {
-        let rows = try await client
-            .from("shots")
-            .select("id, org_id, session_id, storage_bucket, storage_path, checksum_sha256, byte_size, upload_state")
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .eq("storage_bucket", value: storageBucket)
-            .eq("storage_path", value: storagePath)
-            .limit(1)
-            .execute()
-            .value as [SupabaseShotFinalizeReadinessRecord]
-
-        return rows.first
+    ) async throws -> ShotFinalizeReadinessRecord? {
+        return try await shotReadRepository!.finalizeReadiness(
+            storageBucket: storageBucket,
+            storagePath: storagePath,
+            organizationID: activeOrganizationID
+        )
     }
 
     private func shotFinalizeRecord(
-        _ record: SupabaseShotFinalizeReadinessRecord,
+        _ record: ShotFinalizeReadinessRecord,
         matchesShotID shotID: UUID,
         activeOrganizationID: UUID,
         sessionID: UUID,
@@ -41030,144 +40825,27 @@ final class AppState: ObservableObject {
         return category != "transient_transport_failure"
     }
 
-    private func fetchShotStorageMetadataFromSupabase(
+    func fetchShotStorageMetadataFromSupabase(
         sessionID: UUID,
         shotID: UUID
-    ) async throws -> SupabaseShotStorageRecord? {
-        guard let client = supabaseClient else { return nil }
-        guard let activeOrganizationID else { return nil }
-
-        let rows = try await client
-            .from("shots")
-            .select(
-                """
-                id,
-                org_id,
-                property_id,
-                session_id,
-                created_at,
-                updated_at,
-                updated_by,
-                revision,
-                deleted_at,
-                building,
-                elevation,
-                detail_type,
-                angle_index,
-                shot_key,
-                logical_shot_identity,
-                capture_kind,
-                first_capture_kind,
-                is_guided,
-                is_flagged,
-                issue_id,
-                issue_status,
-                trade,
-                reason,
-                priority,
-                capture_mode,
-                lens,
-                latitude,
-                longitude,
-                accuracy_meters,
-                image_width,
-                image_height,
-                lifecycle_state,
-                retired_at,
-                retired_reason,
-                retired_by,
-                superseded_by_shot_id,
-                supersedes_shot_id,
-                replacement_reason,
-                hidden_from_reports,
-                hidden_from_gallery,
-                lifecycle_updated_at,
-                storage_bucket,
-                storage_path,
-                checksum_sha256,
-                byte_size,
-                upload_state,
-                upload_attempts,
-                last_upload_error
-                """
-            )
-            .eq("id", value: shotID.uuidString.lowercased())
-            .eq("session_id", value: sessionID.uuidString.lowercased())
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .limit(1)
-            .execute()
-            .value as [SupabaseShotStorageRecord]
-
-        return rows.first
+    ) async throws -> ShotStorageReadRecord? {
+        guard let shotReadRepository, let activeOrganizationID else { return nil }
+        return try await shotReadRepository.storageMetadata(
+            shotID: shotID,
+            sessionID: sessionID,
+            organizationID: activeOrganizationID
+        )
     }
 
     private func fetchShotStorageMetadataFromSupabaseForBackfillRepair(
         shotID: UUID
-    ) async throws -> SupabaseShotStorageRecord? {
-        guard let client = supabaseClient else { return nil }
-        guard let activeOrganizationID else { return nil }
-
-        let rows = try await client
-            .from("shots")
-            .select(
-                """
-                id,
-                org_id,
-                property_id,
-                session_id,
-                created_at,
-                updated_at,
-                updated_by,
-                revision,
-                deleted_at,
-                building,
-                elevation,
-                detail_type,
-                angle_index,
-                shot_key,
-                logical_shot_identity,
-                capture_kind,
-                first_capture_kind,
-                is_guided,
-                is_flagged,
-                issue_id,
-                issue_status,
-                trade,
-                reason,
-                priority,
-                capture_mode,
-                lens,
-                latitude,
-                longitude,
-                accuracy_meters,
-                image_width,
-                image_height,
-                lifecycle_state,
-                retired_at,
-                retired_reason,
-                retired_by,
-                superseded_by_shot_id,
-                supersedes_shot_id,
-                replacement_reason,
-                hidden_from_reports,
-                hidden_from_gallery,
-                lifecycle_updated_at,
-                storage_bucket,
-                storage_path,
-                checksum_sha256,
-                byte_size,
-                upload_state,
-                upload_attempts,
-                last_upload_error
-                """
-            )
-            .eq("id", value: shotID.uuidString.lowercased())
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .limit(1)
-            .execute()
-            .value as [SupabaseShotStorageRecord]
-
-        return rows.first
+    ) async throws -> ShotStorageReadRecord? {
+        guard let shotReadRepository, let activeOrganizationID else { return nil }
+        return try await shotReadRepository.storageMetadata(
+            shotID: shotID,
+            sessionID: nil,
+            organizationID: activeOrganizationID
+        )
     }
 
     private func resolveShotStorageMetadata(
@@ -41187,7 +40865,7 @@ final class AppState: ObservableObject {
             shotID: shot.shotID
         )
 
-        let remote: SupabaseShotStorageRecord?
+        let remote: ShotStorageReadRecord?
         if let strict = strictRemote {
             remote = strict
         } else if allowRelaxedLookupFallback {
@@ -46463,14 +46141,8 @@ final class AppState: ObservableObject {
 
             // The server row is the acknowledgement. It is written only after
             // Storage accepted the file, so older pending sessions can resume too.
-            let remoteShots: [SupabaseShotIdentityRecord] = try await retryTransientUploadOperation {
-                try await client
-                    .from("shots")
-                    .select("id,org_id,session_id,storage_bucket,storage_path,checksum_sha256,upload_state")
-                    .eq("org_id", value: orgID.uuidString.lowercased())
-                    .eq("session_id", value: context.sessionID.uuidString.lowercased())
-                    .execute()
-                    .value
+            let remoteShots: [ShotIdentityReadRecord] = try await retryTransientUploadOperation {
+                try await shotReadRepository!.identities(organizationID: orgID, sessionID: context.sessionID)
             }
             let remoteByID = Dictionary(uniqueKeysWithValues: remoteShots.map { ($0.id, $0) })
             var confirmed = Set(preparedUploads.compactMap { item -> UUID? in
@@ -48874,7 +48546,7 @@ final class AppState: ObservableObject {
 
     private func makeFastRuntimeReportPackageSessionMetadata(
         session: FastRuntimeReportRemoteSessionRecord,
-        shots: [SupabaseShotStorageRecord],
+        shots: [ShotStorageReadRecord],
         sessionType: SessionType,
         ownerUserID: UUID?,
         ownerEmail: String?
@@ -48927,7 +48599,7 @@ final class AppState: ObservableObject {
 
     private func makeFastRuntimeReportPackageShotMetadata(
         session: FastRuntimeReportRemoteSessionRecord,
-        shot: SupabaseShotStorageRecord,
+        shot: ShotStorageReadRecord,
         sessionType: SessionType,
         position: Int,
         actorUserID: UUID?,
@@ -49003,71 +48675,13 @@ final class AppState: ObservableObject {
         client: SupabaseClient,
         propertyID: UUID,
         sessionID: UUID
-    ) async throws -> [SupabaseShotStorageRecord] {
-        try await client
-            .from("shots")
-            .select(
-                """
-                id,
-                org_id,
-                property_id,
-                session_id,
-                created_at,
-                updated_at,
-                updated_by,
-                revision,
-                deleted_at,
-                building,
-                elevation,
-                detail_type,
-                angle_index,
-                shot_key,
-                logical_shot_identity,
-                capture_kind,
-                first_capture_kind,
-                is_guided,
-                is_flagged,
-                issue_id,
-                issue_status,
-                trade,
-                reason,
-                priority,
-                capture_mode,
-                lens,
-                latitude,
-                longitude,
-                accuracy_meters,
-                image_width,
-                image_height,
-                lifecycle_state,
-                retired_at,
-                retired_reason,
-                retired_by,
-                superseded_by_shot_id,
-                supersedes_shot_id,
-                replacement_reason,
-                hidden_from_reports,
-                hidden_from_gallery,
-                lifecycle_updated_at,
-                storage_bucket,
-                storage_path,
-                checksum_sha256,
-                byte_size,
-                upload_state,
-                upload_attempts,
-                last_upload_error
-                """
-            )
-            .eq("session_id", value: sessionID.uuidString.lowercased())
-            .eq("property_id", value: propertyID.uuidString.lowercased())
-            .is("deleted_at", value: nil)
-            .execute()
-            .value
+    ) async throws -> [ShotStorageReadRecord] {
+        try await shotReadRepository!.reportPackageShots(propertyID: propertyID, sessionID: sessionID)
     }
 
     private func repairFastRuntimeReportRemoteShotCaptureKindsIfNeeded(
         session: FastRuntimeReportRemoteSessionRecord,
-        shots: [SupabaseShotStorageRecord],
+        shots: [ShotStorageReadRecord],
         sessionType: SessionType,
         actorUserID: UUID?,
         actorEmail: String?
@@ -49208,7 +48822,7 @@ final class AppState: ObservableObject {
 
     private func fastRuntimeReportAllowedCaptureKinds(
         sessionType: SessionType,
-        shot: SupabaseShotStorageRecord
+        shot: ShotStorageReadRecord
     ) -> Set<String> {
         let defaultKind = sessionType == .punchlistVisit ? "follow_up_capture" : "captured"
         let issueStatus = normalizedSupabaseText(shot.issueStatus)?.lowercased()
@@ -49229,7 +48843,7 @@ final class AppState: ObservableObject {
 
     private func fastRuntimeReportPreferredCaptureKind(
         sessionType: SessionType,
-        shot: SupabaseShotStorageRecord
+        shot: ShotStorageReadRecord
     ) -> String {
         let issueStatus = normalizedSupabaseText(shot.issueStatus)?.lowercased()
         if issueStatus == Observation.Status.pendingReview.issueStatusValue ||
@@ -49304,8 +48918,8 @@ final class AppState: ObservableObject {
     }
 
     private func fastRuntimeReportShotSort(
-        _ lhs: SupabaseShotStorageRecord,
-        _ rhs: SupabaseShotStorageRecord
+        _ lhs: ShotStorageReadRecord,
+        _ rhs: ShotStorageReadRecord
     ) -> Bool {
         let lhsPosition = lhs.angleIndex ?? lhs.revision.flatMap { Int($0) } ?? 0
         let rhsPosition = rhs.angleIndex ?? rhs.revision.flatMap { Int($0) } ?? 0
@@ -56292,7 +55906,7 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         activeOrganizationID: UUID
     ) async throws -> [RemoteShotMetadataRecord] {
-        guard let client = supabaseClient else {
+        guard let shotReadRepository else {
             throw RemotePropertyFetchError.missingClient
         }
         let pageSize = 500
@@ -56300,17 +55914,12 @@ final class AppState: ObservableObject {
         var rows: [RemoteShotMetadataRecord] = []
         while true {
             try Task.checkCancellation()
-            let page: [RemoteShotMetadataRecord] = try await client
-                .from("shots")
-                .select("id, org_id, property_id, session_id, created_at, updated_at, updated_by, revision, deleted_at, building, elevation, detail_type, angle_index, shot_key, logical_shot_identity, capture_kind, first_capture_kind, is_guided, is_flagged, issue_id, issue_status, trade, reason, priority, capture_mode, lens, latitude, longitude, accuracy_meters, image_width, image_height, lifecycle_state, retired_at, retired_reason, retired_by, superseded_by_shot_id, supersedes_shot_id, replacement_reason, hidden_from_reports, hidden_from_gallery, lifecycle_updated_at, storage_bucket, storage_path, checksum_sha256, byte_size, upload_state, upload_attempts, last_upload_error")
-                .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .order("updated_at", ascending: false)
-                .order("id", ascending: true)
-                .range(from: offset, to: offset + pageSize - 1)
-                .execute()
-                .value
+            let page = try await shotReadRepository.metadataPage(
+                organizationID: activeOrganizationID,
+                propertyID: propertyID,
+                offset: offset,
+                pageSize: pageSize
+            )
             rows.append(contentsOf: page)
             guard page.count == pageSize else {
                 return rows.filter { remoteShotIsAllowedByVerifiedSnapshot($0, scopedSessionID: nil) }
@@ -57127,18 +56736,14 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         activeOrganizationID: UUID
     ) async throws -> [RemoteShotMetadataRecord] {
-        guard let client = supabaseClient else {
+        guard let shotReadRepository else {
             throw RemotePropertyFetchError.missingClient
         }
-        let rows: [RemoteShotMetadataRecord] = try await client
-            .from("shots")
-            .select("id, org_id, property_id, session_id, created_at, updated_at, updated_by, revision, deleted_at, building, elevation, detail_type, angle_index, shot_key, logical_shot_identity, capture_kind, first_capture_kind, is_guided, is_flagged, issue_id, issue_status, trade, reason, priority, capture_mode, lens, latitude, longitude, accuracy_meters, image_width, image_height, lifecycle_state, retired_at, retired_reason, retired_by, superseded_by_shot_id, supersedes_shot_id, replacement_reason, hidden_from_reports, hidden_from_gallery, lifecycle_updated_at, storage_bucket, storage_path, checksum_sha256, byte_size, upload_state, upload_attempts, last_upload_error")
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .eq("property_id", value: propertyID.uuidString.lowercased())
-            .eq("session_id", value: sessionID.uuidString.lowercased())
-            .is("deleted_at", value: nil)
-            .execute()
-            .value
+        let rows = try await shotReadRepository.metadata(
+            organizationID: activeOrganizationID,
+            propertyID: propertyID,
+            sessionID: sessionID
+        )
         return rows.filter { remoteShotIsAllowedByVerifiedSnapshot($0, scopedSessionID: sessionID) }
     }
 
@@ -61257,15 +60862,11 @@ final class AppState: ObservableObject {
 
         for session in targetSessions {
             do {
-                let rows = try await client
-                    .from("shots")
-                    .select("id, org_id, property_id, session_id, created_at, updated_at, updated_by, revision, deleted_at, building, elevation, detail_type, angle_index, shot_key, logical_shot_identity, capture_kind, first_capture_kind, is_guided, is_flagged, issue_id, issue_status, trade, reason, priority, capture_mode, lens, latitude, longitude, accuracy_meters, image_width, image_height, lifecycle_state, retired_at, retired_reason, retired_by, superseded_by_shot_id, supersedes_shot_id, replacement_reason, hidden_from_reports, hidden_from_gallery, lifecycle_updated_at, storage_bucket, storage_path, checksum_sha256, byte_size, upload_state, upload_attempts, last_upload_error")
-                    .eq("org_id", value: orgID.uuidString.lowercased())
-                    .eq("property_id", value: propertyID.uuidString.lowercased())
-                    .eq("session_id", value: session.id.uuidString.lowercased())
-                    .is("deleted_at", value: nil)
-                    .execute()
-                    .value as [RemoteShotMetadataRecord]
+                let rows = try await shotReadRepository!.metadata(
+                    organizationID: orgID,
+                    propertyID: propertyID,
+                    sessionID: session.id
+                )
                 let currentRows = rows.filter {
                     remoteShotIsAllowedByVerifiedSnapshot($0, scopedSessionID: session.id)
                 }
