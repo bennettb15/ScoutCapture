@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import Storage
 @testable import ScoutCapture
 
 @MainActor
@@ -125,6 +126,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         payloadData: ((AppState.SessionSnapshotStorageObject) -> Data)? = nil,
         draftOriginalData: Data? = nil,
         downloadedDraftOriginalData: Data? = nil,
+        draftOriginalDownloadError: Error? = nil,
         ordinaryGuided: Bool = false
     ) throws -> Fixture {
         let orgID = UUID()
@@ -221,6 +223,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             sessionSnapshotMediaDownloadOverride: { bucket, path in
                 XCTAssertEqual(bucket, "scoutcapture-originals")
                 XCTAssertTrue(path.contains(shotID.uuidString.lowercased()))
+                if let draftOriginalDownloadError { throw draftOriginalDownloadError }
                 return downloadedDraftOriginalData ?? draftOriginalData ?? Data()
             },
             disableCloudBackupForTests: true
@@ -629,6 +632,36 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         XCTAssertEqual(restored.guidedShots.first?.shot?.imageLocalIdentifier, path.path)
         XCTAssertEqual(try fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).first?.notes,
                        "Draft session note")
+    }
+
+    func testDraftCheckpointReturnsConfirmedMissingCloudOriginalToPending() async throws {
+        let fixture = try makeFixture(
+            draftOriginalData: Data("was uploaded".utf8),
+            draftOriginalDownloadError: StorageError(statusCode: "404", message: "Object not found")
+        )
+        let result = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id, activeOrganizationID: fixture.orgID
+        )
+        XCTAssertTrue(result.allowed, result.blockedReason ?? "")
+        XCTAssertEqual(result.missingOriginalShotCount, 1)
+        let restored = try fixture.deviceBStore.loadSessionMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        XCTAssertTrue(restored.shots.isEmpty)
+        XCTAssertNil(restored.guidedShots.first?.shot)
+        XCTAssertEqual(restored.guidedShots.first?.isCompleted, false)
+    }
+
+    func testDraftCheckpointKeepsPermissionFailureBlocked() async throws {
+        let fixture = try makeFixture(
+            draftOriginalData: Data("was uploaded".utf8),
+            draftOriginalDownloadError: StorageError(statusCode: "403", message: "Forbidden")
+        )
+        let result = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id, activeOrganizationID: fixture.orgID
+        )
+        XCTAssertFalse(result.allowed)
+        XCTAssertTrue(try fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).isEmpty)
     }
 
     func testDraftCheckpointRejectsCorruptOriginalOnFreshDevice() async throws {

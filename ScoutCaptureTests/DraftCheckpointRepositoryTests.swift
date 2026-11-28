@@ -18,7 +18,8 @@ private final class EmptyDraftCheckpointRepository: DraftCheckpointRepository {
     func count(sessionID: UUID) async throws -> Int { 0 }
 
     func claimRecoveredDraft(
-        propertyID: UUID, sessionID: UUID, snapshotID: UUID, deviceID: String
+        propertyID: UUID, sessionID: UUID, snapshotID: UUID, deviceID: String,
+        missingOriginalShotCount: Int
     ) async throws -> String { "not_claimed" }
 }
 

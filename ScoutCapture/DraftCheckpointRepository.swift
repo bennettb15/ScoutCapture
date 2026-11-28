@@ -12,6 +12,7 @@ protocol DraftCheckpointRepository {
     ) async throws -> [AppState.SessionSnapshotUploadRow]
     func count(sessionID: UUID) async throws -> Int
     func claimRecoveredDraft(
-        propertyID: UUID, sessionID: UUID, snapshotID: UUID, deviceID: String
+        propertyID: UUID, sessionID: UUID, snapshotID: UUID, deviceID: String,
+        missingOriginalShotCount: Int
     ) async throws -> String
 }

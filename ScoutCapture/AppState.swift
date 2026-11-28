@@ -1358,6 +1358,7 @@ final class AppState: ObservableObject {
         var hydratedShotCount: Int
         var hydratedIssueCount: Int
         var hydratedGuidedCount: Int
+        var missingOriginalShotCount: Int = 0
     }
 
     struct SessionSnapshotHydrationPolicyDiagnostics: Equatable {
@@ -19056,11 +19057,12 @@ final class AppState: ObservableObject {
             )
             guard restore.allowed, restore.sessionID == sessionID,
                   restore.sourceSnapshotID == checkpoint.id,
-                  restore.hydratedShotCount == checkpoint.shotCount else { return false }
+                  restore.hydratedShotCount + restore.missingOriginalShotCount == checkpoint.shotCount else { return false }
 
             let outcome = try await draftCheckpointRepository.claimRecoveredDraft(
                 propertyID: propertyID, sessionID: sessionID,
-                snapshotID: checkpoint.id, deviceID: currentDeviceIdentifier()
+                snapshotID: checkpoint.id, deviceID: currentDeviceIdentifier(),
+                missingOriginalShotCount: restore.missingOriginalShotCount
             )
             guard outcome == "claimed" || outcome == "already_owned" else {
                 print("[DraftRecovery] propertyID=\(propertyID) claim=\(outcome)")
@@ -19177,15 +19179,16 @@ final class AppState: ObservableObject {
                     )
                 }
 
-                let restorableCandidate = candidate.row.snapshotKind == SessionSnapshotKind.draft.rawValue
+                let draftRecovery = candidate.row.snapshotKind == SessionSnapshotKind.draft.rawValue
                     ? try await recoverDraftMediaForPropertyOpen(candidate: candidate)
-                    : candidate
-                let result = try applyAutomaticPropertyOpenSnapshotMetadataRecall(
-                    candidate: restorableCandidate,
+                    : (candidate: candidate, missingShotIDs: Set<UUID>())
+                var result = try applyAutomaticPropertyOpenSnapshotMetadataRecall(
+                    candidate: draftRecovery.candidate,
                     propertyID: propertyID,
                     checkedAt: checkedAt,
                     replaceOlderFinalizedLocalMetadata: replaceOlderFinalizedLocalMetadata
                 )
+                result.missingOriginalShotCount = draftRecovery.missingShotIDs.count
                 try await reconcileSnapshotSessionModesThroughCurrentBaseline(
                     rows: sortedRows,
                     firstCandidate: VerifiedSessionSnapshotModeCandidate(
@@ -19501,7 +19504,7 @@ final class AppState: ObservableObject {
 
     private func recoverDraftMediaForPropertyOpen(
         candidate: VerifiedSessionSnapshotMetadataCandidate
-    ) async throws -> VerifiedSessionSnapshotMetadataCandidate {
+    ) async throws -> (candidate: VerifiedSessionSnapshotMetadataCandidate, missingShotIDs: Set<UUID>) {
         guard candidate.metadata.status == .draft,
               candidate.payload.status == .draft,
               !candidate.row.isSealed,
@@ -19516,6 +19519,7 @@ final class AppState: ObservableObject {
             propertyID: propertyID, sessionID: sessionID
         ).standardizedFileURL
         var localPathsByShotID: [UUID: String] = [:]
+        var missingShotIDs = Set<UUID>()
         for shot in candidate.metadata.shots {
             guard shot.uploadState == "uploaded",
                   let bucket = Self.trimmedNonEmpty(shot.storageBucket),
@@ -19537,7 +19541,13 @@ final class AppState: ObservableObject {
             if FileManager.default.fileExists(atPath: target.path) {
                 data = try Data(contentsOf: target, options: [.mappedIfSafe])
             } else {
-                data = try await downloadSessionSnapshotMediaObject(bucket: bucket, path: path)
+                do {
+                    data = try await downloadSessionSnapshotMediaObject(bucket: bucket, path: path)
+                } catch {
+                    guard Self.isConfirmedMissingDraftOriginal(error) else { throw error }
+                    missingShotIDs.insert(shot.shotID)
+                    continue
+                }
             }
             guard sha256Hex(for: data) == checksum else {
                 throw SessionSnapshotUploadError.notPreviewable("draft_original_checksum_mismatch")
@@ -19551,21 +19561,35 @@ final class AppState: ObservableObject {
             localPathsByShotID[shot.shotID] = target.path
         }
         var recoveredMetadata = candidate.metadata
+        recoveredMetadata.shots.removeAll { missingShotIDs.contains($0.shotID) }
         recoveredMetadata.guidedShots = recoveredMetadata.guidedShots.map { guided in
             var row = guided
-            if var captured = row.shot,
-               let path = localPathsByShotID[captured.id] {
+            if let captured = row.shot, missingShotIDs.contains(captured.id) {
+                row.shot = nil
+                row.isCompleted = false
+            } else if var captured = row.shot,
+                      let path = localPathsByShotID[captured.id] {
                 captured.imageLocalIdentifier = path
                 row.shot = captured
             }
             return row
         }
-        return VerifiedSessionSnapshotMetadataCandidate(
-            row: candidate.row,
-            payload: candidate.payload,
-            payloadData: candidate.payloadData,
-            metadata: recoveredMetadata
+        return (
+            candidate: VerifiedSessionSnapshotMetadataCandidate(
+                row: candidate.row,
+                payload: candidate.payload,
+                payloadData: candidate.payloadData,
+                metadata: recoveredMetadata
+            ),
+            missingShotIDs: missingShotIDs
         )
+    }
+
+    private static func isConfirmedMissingDraftOriginal(_ error: Error) -> Bool {
+        guard let storageError = error as? StorageError else { return false }
+        if storageError.statusCode == "404" { return true }
+        return storageError.statusCode == "400" &&
+            storageError.message.localizedCaseInsensitiveContains("not found")
     }
 
     private func applyAutomaticPropertyOpenSnapshotMetadataRecall(
