@@ -7259,6 +7259,8 @@ final class AppState: ObservableObject {
         didSet { refreshPropertyRowLockBadgeCache() }
     }
     @Published private var propertySessionOccupancyByPropertyID: [UUID: PropertySessionOccupancyState] = [:]
+    @Published private(set) var restoringDraftPropertyIDs: Set<UUID> = []
+    private var draftRecoveryTasksByPropertyID: [UUID: Task<Bool, Never>] = [:]
     @Published private(set) var propertyStatusByPropertyID: [UUID: PropertyStatusRecord] = [:] {
         didSet {
             invalidateFastRuntimeVerifiedReferencesForStatusChanges(previous: oldValue)
@@ -11334,12 +11336,6 @@ final class AppState: ObservableObject {
               var metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
               let orgID = metadata.orgID ?? properties.first(where: { $0.id == propertyID })?.orgId,
               canAccessOrganization(orgID) else { return }
-        guard metadata.shots.allSatisfy({ shot in
-            shot.uploadState == "uploaded" &&
-                shot.storageBucket == supabaseOperationalMediaBucket &&
-                Self.trimmedNonEmpty(shot.storagePath) != nil &&
-                Self.trimmedNonEmpty(shot.checksumSHA256) != nil
-        }) else { return }
         guard inFlightDraftCheckpointSessionIDs.insert(sessionID).inserted else {
             pendingDraftCheckpointSessionIDs.insert(sessionID)
             return
@@ -16001,6 +15997,31 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The cloud checkpoint describes the draft that another installation can
+    /// safely resume. A photo still on this phone remains in local metadata,
+    /// while its Guided task returns to pending in the cloud copy.
+    static func cloudRecoverableDraftMetadata(
+        _ metadata: SessionMetadata, expectedBucket: String
+    ) -> SessionMetadata {
+        var recoverable = metadata
+        recoverable.shots = metadata.shots.filter { shot in
+            shot.uploadState == "uploaded" &&
+                shot.storageBucket == expectedBucket &&
+                trimmedNonEmpty(shot.storagePath) != nil &&
+                trimmedNonEmpty(shot.checksumSHA256)?.count == 64
+        }
+        let recoverableIDs = Set(recoverable.shots.map(\.shotID))
+        recoverable.guidedShots = metadata.guidedShots.map { guided in
+            var task = guided
+            if let capturedID = task.shot?.id, !recoverableIDs.contains(capturedID) {
+                task.shot = nil
+                task.isCompleted = false
+            }
+            return task
+        }
+        return recoverable
+    }
+
     private func makeSessionSnapshotBuildResult(
         propertyID: UUID,
         session: Session,
@@ -16024,8 +16045,15 @@ final class AppState: ObservableObject {
         }
 
         let actor = sessionSnapshotActorIdentity(for: metadata)
-        let enrichedMetadata = Self.sessionSnapshotMetadata(metadata, stampedWith: actor)
-        let enrichedRawData = actor == nil ? rawData : try Self.encodeSessionSnapshotRawSessionJSON(enrichedMetadata)
+        var enrichedMetadata = Self.sessionSnapshotMetadata(metadata, stampedWith: actor)
+        let isAutomaticDraftCheckpoint = session.status == .draft && trigger == "auto_draft_checkpoint"
+        if isAutomaticDraftCheckpoint {
+            enrichedMetadata = Self.cloudRecoverableDraftMetadata(
+                enrichedMetadata, expectedBucket: supabaseOperationalMediaBucket
+            )
+        }
+        let enrichedRawData = actor == nil && !isAutomaticDraftCheckpoint
+            ? rawData : try Self.encodeSessionSnapshotRawSessionJSON(enrichedMetadata)
         let rawSessionJSON = String(data: enrichedRawData, encoding: .utf8) ?? enrichedRawData.base64EncodedString()
         let rawChecksum = Self.sessionSnapshotSHA256Hex(for: enrichedRawData)
         let manifest = enrichedMetadata.shots.map { shot in
@@ -18979,6 +19007,22 @@ final class AppState: ObservableObject {
     /// ownership and completeness checks atomically before moving the lock.
     @MainActor
     func tryRecoverVerifiedDraftForPropertyTap(propertyID: UUID) async -> Bool {
+        if let task = draftRecoveryTasksByPropertyID[propertyID] {
+            return await task.value
+        }
+        restoringDraftPropertyIDs.insert(propertyID)
+        let task = Task { @MainActor in
+            await performVerifiedDraftRecovery(propertyID: propertyID)
+        }
+        draftRecoveryTasksByPropertyID[propertyID] = task
+        let recovered = await task.value
+        draftRecoveryTasksByPropertyID.removeValue(forKey: propertyID)
+        restoringDraftPropertyIDs.remove(propertyID)
+        return recovered
+    }
+
+    @MainActor
+    private func performVerifiedDraftRecovery(propertyID: UUID) async -> Bool {
         guard backendFeatureFlags.supabaseEnabled,
               let organizationID = activeOrganizationID,
               let actorID = authenticatedSupabaseUser?.id,
@@ -19000,7 +19044,7 @@ final class AppState: ObservableObject {
                 $0.orgID == organizationID && $0.propertyID == propertyID &&
                 $0.sessionID == sessionID && $0.snapshotKind == "draft" &&
                 $0.sessionStatus == "draft" && !$0.isSealed &&
-                $0.createdBy == actorID && $0.shotCount > 0 &&
+                $0.createdBy == actorID && $0.shotCount >= 0 &&
                 $0.mediaManifestCount == $0.shotCount &&
                 $0.supabaseStorageMetadataCount == $0.shotCount &&
                 $0.missingLocalOriginalsCount == 0
@@ -41908,6 +41952,29 @@ final class AppState: ObservableObject {
         guard !Task.isCancelled else { return }
         guard lastPropertyStatusRefreshAt != previousRefresh else { return }
         await recoverEmptyClaimsOnHome()
+        await recoverVerifiedDraftsOnHome()
+    }
+
+    @MainActor
+    private func recoverVerifiedDraftsOnHome() async {
+        guard let actorID = authenticatedSupabaseUser?.id,
+              let orgID = activeOrganizationID, isNetworkAvailable else { return }
+        let deviceID = currentDeviceIdentifier()
+        let candidates = propertyStatusByPropertyID.values.filter { record in
+            record.orgID == orgID && record.status == .draft &&
+                (record.ownerUserID ?? record.updatedBy) == actorID &&
+                normalizedSupabaseText(record.ownerDeviceID) != nil &&
+                normalizedSupabaseText(record.ownerDeviceID) != deviceID &&
+                Date().timeIntervalSince(max(record.heartbeatAt ?? record.updatedAt, record.updatedAt)) >= 600
+        }
+        for record in candidates {
+            guard !Task.isCancelled else { return }
+            if await tryRecoverVerifiedDraftForPropertyTap(propertyID: record.propertyID) {
+                _ = await evaluateFreshPropertyTapEntryPreflight(
+                    propertyID: record.propertyID, context: "home_verified_draft_recovery"
+                )
+            }
+        }
     }
 
     @MainActor

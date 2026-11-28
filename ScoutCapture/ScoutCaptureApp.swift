@@ -1899,9 +1899,10 @@ struct SessionHubView: View {
         let addressLine = propertyAddressLine(property)
         let hasMapsButton = mapsAddressQuery(for: property) != nil
         let hasPhoneActions = hasValidPhoneNumber(property)
-        let showLock = badgeModel.showLock
+        let isRestoringDraft = appState.restoringDraftPropertyIDs.contains(property.id)
+        let showLock = badgeModel.showLock && !isRestoringDraft
         let isDraftLocked = showLock && appState.propertyStatusByPropertyID[property.id]?.status == .draft
-        let hasStatusRow = hasDraft || showLock || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
+        let hasStatusRow = hasDraft || showLock || isRestoringDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
         Button {
             handlePropertyTap(property)
         } label: {
@@ -1954,6 +1955,9 @@ struct SessionHubView: View {
                             HStack(spacing: 8) {
                                 if hasDraft {
                                     chipLabel("Draft", tint: .orange)
+                                }
+                                if isRestoringDraft {
+                                    chipLabel("Restoring Draft", tint: .blue)
                                 }
                                 if showLock {
                                     chipLabel(isDraftLocked ? "Draft Locked" : "Locked", tint: .red)

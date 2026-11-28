@@ -84,6 +84,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
     }
 
     private struct Fixture {
+        var deviceAStore: LocalStore
+        var deviceAAppState: AppState
         var deviceBStore: LocalStore
         var appState: AppState
         var deviceBDefaults: UserDefaults
@@ -232,6 +234,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         appState._debugRefreshPropertiesLocallyForTests()
 
         return Fixture(
+            deviceAStore: deviceAStore,
+            deviceAAppState: artifactAppState,
             deviceBStore: deviceBStore,
             appState: appState,
             deviceBDefaults: deviceBDefaults,
@@ -436,6 +440,170 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         )
         XCTAssertEqual(Set(originalDraft.guidedShots.map(\.id)), Set([oldShotID, fixture.shotID]))
         XCTAssertEqual(try fixture.deviceBStore.fetchGuidedShots(propertyID: fixture.property.id).count, 2)
+    }
+
+    func testDraftCheckpointKeepsVerifiedPhotoAndReturnsPendingGuidedPhotoToTask() async throws {
+        let fixture = try makeFixture(draftOriginalData: Data("cloud original".utf8))
+        var metadata = try fixture.deviceAStore.loadSessionMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        let secondID = UUID()
+        let secondOriginal = Data("second cloud original".utf8)
+        let secondURL = fixture.deviceAStore.sessionFolderURL(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        ).appendingPathComponent("Originals/second.jpg")
+        try FileManager.default.createDirectory(
+            at: secondURL.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try secondOriginal.write(to: secondURL, options: [.atomic])
+        let secondChecksum = SHA256.hash(data: secondOriginal)
+            .map { String(format: "%02x", $0) }.joined()
+        metadata.shots.append(ShotMetadata(
+            shotID: secondID, propertyID: fixture.property.id, sessionID: fixture.session.id,
+            createdAt: Date(), updatedAt: Date(), building: "A", elevation: "East",
+            detailType: "Overview", angleIndex: 2, shotKey: "a-east-overview-2",
+            isGuided: true, isFlagged: false, issueID: nil, issueStatus: nil,
+            noteText: nil, noteCategory: nil, originalFilename: "second.jpg",
+            originalRelativePath: "Originals/second.jpg", originalByteSize: secondOriginal.count,
+            storageBucket: "scoutcapture-originals",
+            storagePath: "sessions/\(fixture.session.id.uuidString.lowercased())/shots/\(secondID.uuidString.lowercased())/second.jpg",
+            checksumSHA256: secondChecksum, byteSize: secondOriginal.count,
+            uploadState: "uploaded", stampedFilename: nil, stampedRelativePath: nil,
+            captureMode: nil, lens: nil, exifOrientation: nil, latitude: nil,
+            longitude: nil, accuracyMeters: nil, imageWidth: nil, imageHeight: nil
+        ))
+        metadata.guidedShots.append(GuidedShot(
+            title: "East overview", shot: Shot(id: secondID), isCompleted: true
+        ))
+        let pendingID = UUID()
+        metadata.shots.append(ShotMetadata(
+            shotID: pendingID, propertyID: fixture.property.id, sessionID: fixture.session.id,
+            createdAt: Date(), updatedAt: Date(), building: "A", elevation: "West",
+            detailType: "Overview", angleIndex: 3, shotKey: "a-west-overview-3",
+            isGuided: true, isFlagged: false, issueID: nil, issueStatus: nil,
+            noteText: nil, noteCategory: nil, originalFilename: "pending.jpg",
+            originalRelativePath: "Originals/pending.jpg", originalByteSize: 120,
+            stampedFilename: nil, stampedRelativePath: nil, captureMode: nil,
+            lens: nil, exifOrientation: nil, latitude: nil, longitude: nil,
+            accuracyMeters: nil, imageWidth: nil, imageHeight: nil
+        ))
+        let pendingTaskID = UUID()
+        metadata.guidedShots.append(GuidedShot(
+            id: pendingTaskID, title: "West overview", shot: Shot(id: pendingID),
+            isCompleted: true
+        ))
+        try fixture.deviceAStore.saveSessionMetadataAtomically(
+            propertyID: fixture.property.id, sessionID: fixture.session.id, metadata: metadata
+        )
+
+        let artifacts = try fixture.deviceAAppState._debugMakeSessionSnapshotUploadArtifactsForTests(
+            propertyID: fixture.property.id, sessionID: fixture.session.id,
+            kind: .draft, trigger: "auto_draft_checkpoint"
+        )
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: artifacts.object.payloadData
+        ) as? [String: Any])
+        let raw = try XCTUnwrap(json["rawSessionJSON"] as? String)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let cloud = try decoder.decode(SessionMetadata.self, from: Data(raw.utf8))
+        XCTAssertEqual(artifacts.row.shotCount, 2)
+        XCTAssertEqual(artifacts.row.supabaseStorageMetadataCount, 2)
+        XCTAssertEqual(cloud.shots.map(\.shotID), [fixture.shotID, secondID])
+        XCTAssertNil(cloud.guidedShots.first(where: { $0.id == pendingTaskID })?.shot)
+        XCTAssertEqual(cloud.guidedShots.first(where: { $0.id == pendingTaskID })?.isCompleted, false)
+        XCTAssertEqual(metadata.shots.count, 3, "The phone keeps its pending original for retry")
+
+        let newStore = LocalStore(testStorageRootURL: try makeTempStorageRoot("partial-restore"))
+        _ = try newStore.createOrganization(Organization(id: fixture.orgID, name: "2C28 Org"))
+        _ = try newStore.createProperty(Property(
+            id: fixture.property.id, orgId: fixture.orgID, name: fixture.property.name
+        ))
+        let restoredApp = AppState(
+            localStore: newStore, userDefaults: makeDefaults(), environment: environment(),
+            sessionSnapshotRowsFetchOverride: { _, propertyID, sessionID in
+                XCTAssertEqual(propertyID, fixture.property.id)
+                XCTAssertNil(sessionID)
+                return [artifacts.row]
+            },
+            sessionSnapshotStorageDownloadOverride: { _, _ in artifacts.object.payloadData },
+            sessionSnapshotMediaDownloadOverride: { _, path in
+                path.contains(secondID.uuidString.lowercased())
+                    ? secondOriginal : Data("cloud original".utf8)
+            },
+            disableCloudBackupForTests: true
+        )
+        defer { restoredApp.shutdown() }
+        restoredApp._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(
+                id: fixture.orgID, name: "2C28 Org", role: "admin"
+            )], activeOrganizationID: fixture.orgID, ready: true
+        )
+        restoredApp._debugRefreshPropertiesLocallyForTests()
+        let outcome = await restoredApp.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id, activeOrganizationID: fixture.orgID
+        )
+        XCTAssertTrue(outcome.allowed, outcome.blockedReason ?? "")
+        let restored = try newStore.loadSessionMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        XCTAssertEqual(restored.shots.map(\.shotID), [fixture.shotID, secondID])
+        XCTAssertNil(restored.guidedShots.first(where: { $0.id == pendingTaskID })?.shot)
+        XCTAssertEqual(restored.guidedShots.first(where: { $0.id == pendingTaskID })?.isCompleted, false)
+    }
+
+    func testDraftCheckpointPreservesPendingTaskWhenNoPhotoUploaded() async throws {
+        let fixture = try makeFixture(draftOriginalData: Data("local only".utf8))
+        try fixture.deviceAStore.updateShotStorageMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id, shotID: fixture.shotID
+        ) { shot in
+            shot.uploadState = "failed"
+            shot.storageBucket = nil
+            shot.storagePath = nil
+            shot.checksumSHA256 = nil
+        }
+        let artifacts = try fixture.deviceAAppState._debugMakeSessionSnapshotUploadArtifactsForTests(
+            propertyID: fixture.property.id, sessionID: fixture.session.id,
+            kind: .draft, trigger: "auto_draft_checkpoint"
+        )
+        XCTAssertEqual(artifacts.row.shotCount, 0)
+        XCTAssertEqual(artifacts.row.mediaManifestCount, 0)
+        XCTAssertEqual(artifacts.row.guidedCount, 1)
+
+        let newStore = LocalStore(testStorageRootURL: try makeTempStorageRoot("zero-photo"))
+        _ = try newStore.createOrganization(Organization(id: fixture.orgID, name: "2C28 Org"))
+        _ = try newStore.createProperty(Property(
+            id: fixture.property.id, orgId: fixture.orgID, name: fixture.property.name
+        ))
+        let restoredApp = AppState(
+            localStore: newStore, userDefaults: makeDefaults(), environment: environment(),
+            sessionSnapshotRowsFetchOverride: { _, _, _ in [artifacts.row] },
+            sessionSnapshotStorageDownloadOverride: { _, _ in artifacts.object.payloadData },
+            sessionSnapshotMediaDownloadOverride: { _, _ in
+                XCTFail("No original is cloud verified")
+                return Data()
+            },
+            disableCloudBackupForTests: true
+        )
+        defer { restoredApp.shutdown() }
+        restoredApp._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(
+                id: fixture.orgID, name: "2C28 Org", role: "admin"
+            )], activeOrganizationID: fixture.orgID, ready: true
+        )
+        restoredApp._debugRefreshPropertiesLocallyForTests()
+        let outcome = await restoredApp.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id, activeOrganizationID: fixture.orgID
+        )
+        XCTAssertTrue(outcome.allowed, outcome.blockedReason ?? "")
+        let restored = try newStore.loadSessionMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        XCTAssertTrue(restored.shots.isEmpty)
+        XCTAssertNil(restored.guidedShots.first?.shot)
+        XCTAssertEqual(restored.guidedShots.first?.isCompleted, false)
+        XCTAssertEqual(try newStore.fetchSessions(propertyID: fixture.property.id).first?.notes,
+                       "Draft session note")
     }
 
     func testDraftCheckpointRestoresPhotoAndProgressOnFreshDevice() async throws {
