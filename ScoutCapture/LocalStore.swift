@@ -1913,6 +1913,7 @@ final class LocalStore {
                 records.append(record)
             }
             try writeSessionSnapshotUploadStatusRecords(records)
+            NotificationCenter.default.post(name: .scoutSessionSnapshotStatusDidChange, object: self)
             NotificationCenter.default.post(name: .scoutPersistentDataDidChange, object: nil)
             return record
         }
@@ -3180,6 +3181,11 @@ final class LocalStore {
         sessions.sort { $0.startedAt < $1.startedAt }
         try upsertSessionMetadataLifecycle(for: session)
         try writeSessions(sessions, propertyID: session.propertyID)
+        NotificationCenter.default.post(
+            name: .scoutSessionMetadataDidChange,
+            object: self,
+            userInfo: ["propertyID": session.propertyID, "sessionID": session.id]
+        )
         NotificationCenter.default.post(name: .scoutPersistentDataDidChange, object: nil)
         return session
     }
@@ -3243,6 +3249,11 @@ final class LocalStore {
         }
         updated = normalizeSessionMetadata(updated, propertyID: propertyID, sessionID: sessionID)
         try writeSessionMetadata(updated)
+        NotificationCenter.default.post(
+            name: .scoutSessionMetadataDidChange,
+            object: self,
+            userInfo: ["propertyID": propertyID, "sessionID": sessionID]
+        )
         NotificationCenter.default.post(name: .scoutPersistentDataDidChange, object: nil)
     }
 

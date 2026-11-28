@@ -7899,6 +7899,11 @@ final class AppState: ObservableObject {
         if let mediaTransferRepositoryOverride { return mediaTransferRepositoryOverride }
         return supabaseClient.map { SupabaseMediaTransferRepository(client: $0, configuration: supabaseConfiguration) }
     }
+    private let draftCheckpointRepositoryOverride: (any DraftCheckpointRepository)?
+    private var draftCheckpointRepository: (any DraftCheckpointRepository)? {
+        if let draftCheckpointRepositoryOverride { return draftCheckpointRepositoryOverride }
+        return supabaseClient.map { SupabaseDraftCheckpointRepository(client: $0) }
+    }
     private let shotWriteRepositoryOverride: (any ShotWriteRepository)?
     private var shotWriteRepository: (any ShotWriteRepository)? {
         if let shotWriteRepositoryOverride { return shotWriteRepositoryOverride }
@@ -7988,6 +7993,10 @@ final class AppState: ObservableObject {
     private let maximumSupabaseMediaUploadAttempts = 5
     private let failedSupabaseMediaRetryCooldown: TimeInterval = 30
     private var inFlightSupabaseMediaOperations: Set<String> = []
+    private var draftCheckpointTasksBySessionID: [UUID: Task<Void, Never>] = [:]
+    private var inFlightDraftCheckpointSessionIDs: Set<UUID> = []
+    private var pendingDraftCheckpointSessionIDs: Set<UUID> = []
+    private var draftCheckpointRetryCountBySessionID: [UUID: Int] = [:]
     private var isSupabaseMediaBackfillInProgress: Bool = false
     private var lastSupabaseMediaBackfillTriggerAt: Date?
     private var lastSupabaseMediaBackfillTriggerReason: String?
@@ -8326,6 +8335,7 @@ final class AppState: ObservableObject {
         shotReadRepository: (any ShotReadRepository)? = nil,
         shotWriteRepository: (any ShotWriteRepository)? = nil,
         mediaTransferRepository: (any MediaTransferRepository)? = nil,
+        draftCheckpointRepository: (any DraftCheckpointRepository)? = nil,
         propertyShadowWriteOverride: PropertyShadowWriteOverride? = nil,
         propertyRemoteInsertOverride: PropertyRemoteInsertOverride? = nil,
         propertyStatusBootstrapOverride: PropertyStatusBootstrapOverride? = nil,
@@ -8368,6 +8378,7 @@ final class AppState: ObservableObject {
         self.shotReadRepositoryOverride = shotReadRepository
         self.shotWriteRepositoryOverride = shotWriteRepository
         self.mediaTransferRepositoryOverride = mediaTransferRepository
+        self.draftCheckpointRepositoryOverride = draftCheckpointRepository
         self.propertyShadowWriteOverride = propertyShadowWriteOverride
         self.propertyRemoteInsertOverride = propertyRemoteInsertOverride
         self.propertyStatusBootstrapOverride = propertyStatusBootstrapOverride
@@ -8429,6 +8440,28 @@ final class AppState: ObservableObject {
                 .store(in: &cancellables)
         }
 
+        NotificationCenter.default.publisher(for: .scoutSessionMetadataDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self,
+                      let sourceStore = notification.object as? LocalStore,
+                      sourceStore === self.localStore,
+                      let propertyID = notification.userInfo?["propertyID"] as? UUID,
+                      let sessionID = notification.userInfo?["sessionID"] as? UUID else { return }
+                self.scheduleDraftCheckpoint(propertyID: propertyID, sessionID: sessionID)
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .scoutSessionSnapshotStatusDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self,
+                      let sourceStore = notification.object as? LocalStore,
+                      sourceStore === self.localStore else { return }
+                self.refreshSessionSnapshotCloudStatusCache()
+            }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: .scoutPersistentDataDidChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -8472,6 +8505,7 @@ final class AppState: ObservableObject {
                 }
                 if isAvailable && !wasAvailable {
                     self.scheduleAutomaticFastRuntimeCompletionRecoveryAfterReconnect()
+                    self.scheduleAllDraftCheckpoints()
                 }
             }
         }
@@ -8947,6 +8981,7 @@ final class AppState: ObservableObject {
                 previousActiveOrganizationID == activeOrganizationID &&
                 previousActiveOrganizationAccessScope != currentActiveOrganizationAccessScope
             queuePendingSupabaseMediaBackfillIfNeeded(reason: "org_context_ready")
+            scheduleAllDraftCheckpoints()
             if !previousReady {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -11253,6 +11288,110 @@ final class AppState: ObservableObject {
             return (shot.shotID, verifiedUploaded ? "uploaded" :
                 (shot.uploadState == "uploaded" ? "failed" : shot.uploadState))
         })
+    }
+
+    @MainActor
+    private func scheduleDraftCheckpoint(
+        propertyID: UUID,
+        sessionID: UUID,
+        delay: TimeInterval = 2
+    ) {
+        guard backendFeatureFlags.supabaseEnabled,
+              backendFeatureFlags.sessionSnapshotShadowWriteEnabled,
+              supabaseConfiguration.isApprovedV2BackendTarget else { return }
+        draftCheckpointTasksBySessionID[sessionID]?.cancel()
+        draftCheckpointTasksBySessionID[sessionID] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.draftCheckpointTasksBySessionID.removeValue(forKey: sessionID)
+            await self.checkpointDraftIfNeeded(propertyID: propertyID, sessionID: sessionID)
+        }
+    }
+
+    @MainActor
+    private func scheduleAllDraftCheckpoints() {
+        guard backendFeatureFlags.supabaseEnabled,
+              backendFeatureFlags.sessionSnapshotShadowWriteEnabled,
+              supabaseConfiguration.isApprovedV2BackendTarget,
+              isNetworkAvailable,
+              !requiresAuthentication || (isAuthenticationReady && isOrganizationContextReady) else { return }
+        for property in (try? localStore.fetchProperties()) ?? [] {
+            guard canAccessOrganization(property.orgId) else { continue }
+            for session in (try? localStore.fetchSessions(propertyID: property.id)) ?? []
+                where session.status == .draft && session.deletedAt == nil {
+                scheduleDraftCheckpoint(propertyID: property.id, sessionID: session.id, delay: 3)
+            }
+        }
+    }
+
+    @MainActor
+    private func checkpointDraftIfNeeded(propertyID: UUID, sessionID: UUID) async {
+        guard isNetworkAvailable,
+              !requiresAuthentication || (isAuthenticationReady && isOrganizationContextReady),
+              canAccessProperty(propertyID),
+              let session = (try? localStore.fetchSessions(propertyID: propertyID))?
+                .first(where: { $0.id == sessionID && $0.status == .draft && $0.deletedAt == nil }),
+              var metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
+              let orgID = metadata.orgID ?? properties.first(where: { $0.id == propertyID })?.orgId,
+              canAccessOrganization(orgID) else { return }
+        guard metadata.shots.allSatisfy({ shot in
+            shot.uploadState == "uploaded" &&
+                shot.storageBucket == supabaseOperationalMediaBucket &&
+                Self.trimmedNonEmpty(shot.storagePath) != nil &&
+                Self.trimmedNonEmpty(shot.checksumSHA256) != nil
+        }) else { return }
+        guard inFlightDraftCheckpointSessionIDs.insert(sessionID).inserted else {
+            pendingDraftCheckpointSessionIDs.insert(sessionID)
+            return
+        }
+        defer {
+            inFlightDraftCheckpointSessionIDs.remove(sessionID)
+            if pendingDraftCheckpointSessionIDs.remove(sessionID) != nil {
+                scheduleDraftCheckpoint(propertyID: propertyID, sessionID: sessionID)
+            }
+        }
+        do {
+            if metadata.orgID != orgID {
+                metadata.orgID = orgID
+                try localStore.saveSessionMetadataAtomically(
+                    propertyID: propertyID, sessionID: sessionID, metadata: metadata
+                )
+            }
+            let build = try makeSessionSnapshotBuildResult(
+                propertyID: propertyID, session: session,
+                generatedAt: Date(), trigger: "auto_draft_checkpoint"
+            )
+            let fingerprint = Self.sessionSnapshotSHA256Hex(for: Data(
+                "\(build.envelope.rawSessionJSONSHA256)|\(session.notes ?? "")".utf8
+            ))
+            let key = "scout.draftCheckpoint.v1.\(sessionID.uuidString)"
+            guard userDefaults.string(forKey: key) != fingerprint else { return }
+            try await ensureSupabaseSessionPrerequisites(
+                propertyID: propertyID, sessionID: sessionID,
+                metadata: metadata, orgID: orgID
+            )
+            let result = await uploadSessionSnapshotShadowWrite(
+                propertyID: propertyID, sessionID: sessionID,
+                kind: .draft, trigger: "auto_draft_checkpoint",
+                requiredDraftFingerprint: fingerprint
+            )
+            guard result.outcome == .succeeded else {
+                throw SessionSnapshotUploadError.notPreviewable(result.message ?? "draft_checkpoint_upload_failed")
+            }
+            userDefaults.set(fingerprint, forKey: key)
+            draftCheckpointRetryCountBySessionID.removeValue(forKey: sessionID)
+            print("[DraftCheckpoint] result=uploaded sessionID=\(sessionID.uuidString) snapshotID=\(result.snapshotID?.uuidString ?? "nil")")
+        } catch {
+            let attempts = (draftCheckpointRetryCountBySessionID[sessionID] ?? 0) + 1
+            draftCheckpointRetryCountBySessionID[sessionID] = attempts
+            print("[DraftCheckpoint] result=retry sessionID=\(sessionID.uuidString) attempt=\(attempts) error=\(error.localizedDescription)")
+            if attempts < 5, isNetworkAvailable {
+                scheduleDraftCheckpoint(
+                    propertyID: propertyID, sessionID: sessionID,
+                    delay: min(120, Double(15 * attempts))
+                )
+            }
+        }
     }
 
     private func queuePendingSupabaseMediaBackfillIfNeeded(reason: String) {
@@ -15782,6 +15921,7 @@ final class AppState: ObservableObject {
         let missingLocalOriginalsCount: Int
         let supabaseStorageMetadataCount: Int
         let rawSessionJSON: String
+        let sessionNotes: String?
         let rawSessionJSONSHA256: String
         let rawSessionJSONByteCount: Int
         let mediaManifest: [SessionSnapshotMediaManifestItem]
@@ -15924,6 +16064,7 @@ final class AppState: ObservableObject {
             missingLocalOriginalsCount: missingOriginals,
             supabaseStorageMetadataCount: storageMetadataCount,
             rawSessionJSON: rawSessionJSON,
+            sessionNotes: session.notes,
             rawSessionJSONSHA256: rawChecksum,
             rawSessionJSONByteCount: enrichedRawData.count,
             mediaManifest: manifest
@@ -16039,6 +16180,7 @@ final class AppState: ObservableObject {
             missingLocalOriginalsCount: missingOriginals,
             supabaseStorageMetadataCount: storageMetadataCount,
             rawSessionJSON: rawSessionJSON,
+            sessionNotes: nil,
             rawSessionJSONSHA256: rawChecksum,
             rawSessionJSONByteCount: enrichedRawData.count,
             mediaManifest: manifest
@@ -16710,7 +16852,8 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         kind: SessionSnapshotKind = .manual,
         trigger: String = "manual_diagnostic",
-        generatedAt: Date = Date()
+        generatedAt: Date = Date(),
+        requiredDraftFingerprint: String? = nil
     ) async -> SessionSnapshotUploadResult {
         guard backendFeatureFlags.sessionSnapshotShadowWriteEnabled else {
             mutateLocalDiagnostics { diagnostics in
@@ -16793,6 +16936,14 @@ final class AppState: ObservableObject {
                 trigger: trigger
             )
             let envelope = buildResult.envelope
+            if let requiredDraftFingerprint {
+                guard kind == .draft, session.status == .draft,
+                      Self.sessionSnapshotSHA256Hex(for: Data(
+                        "\(envelope.rawSessionJSONSHA256)|\(session.notes ?? "")".utf8
+                      )) == requiredDraftFingerprint else {
+                    throw SessionSnapshotUploadError.notPreviewable("draft_changed_during_checkpoint")
+                }
+            }
             guard let orgID = envelope.orgID else {
                 throw SessionSnapshotUploadError.missingOrgID
             }
@@ -18474,14 +18625,11 @@ final class AppState: ObservableObject {
             try await sessionSnapshotRowInsertOverride(row)
             return
         }
-        guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+        guard backendFeatureFlags.supabaseEnabled || draftCheckpointRepositoryOverride != nil,
+              let draftCheckpointRepository else {
             throw SessionSnapshotUploadError.missingSupabaseClient
         }
-        try await client
-            .from("session_snapshots")
-            .insert(row, returning: .minimal)
-            .execute()
+        try await draftCheckpointRepository.insert(row)
     }
 
     @discardableResult
@@ -18928,8 +19076,11 @@ final class AppState: ObservableObject {
                     )
                 }
 
+                let restorableCandidate = candidate.row.snapshotKind == SessionSnapshotKind.draft.rawValue
+                    ? try await recoverDraftMediaForPropertyOpen(candidate: candidate)
+                    : candidate
                 let result = try applyAutomaticPropertyOpenSnapshotMetadataRecall(
-                    candidate: candidate,
+                    candidate: restorableCandidate,
                     propertyID: propertyID,
                     checkedAt: checkedAt,
                     replaceOlderFinalizedLocalMetadata: replaceOlderFinalizedLocalMetadata
@@ -19247,6 +19398,75 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func recoverDraftMediaForPropertyOpen(
+        candidate: VerifiedSessionSnapshotMetadataCandidate
+    ) async throws -> VerifiedSessionSnapshotMetadataCandidate {
+        guard candidate.metadata.status == .draft,
+              candidate.payload.status == .draft,
+              !candidate.row.isSealed,
+              candidate.payload.mediaManifestCount == candidate.metadata.shots.count,
+              Set(candidate.payload.mediaManifest.map(\.id)) ==
+                Set(candidate.metadata.shots.map(\.shotID)) else {
+            throw SessionSnapshotUploadError.notPreviewable("draft_checkpoint_media_manifest_mismatch")
+        }
+        let propertyID = candidate.row.propertyID
+        let sessionID = candidate.row.sessionID
+        let originalsFolder = localStore.originalsFolderURL(
+            propertyID: propertyID, sessionID: sessionID
+        ).standardizedFileURL
+        var localPathsByShotID: [UUID: String] = [:]
+        for shot in candidate.metadata.shots {
+            guard shot.uploadState == "uploaded",
+                  let bucket = Self.trimmedNonEmpty(shot.storageBucket),
+                  bucket == supabaseOperationalMediaBucket,
+                  let path = Self.trimmedNonEmpty(shot.storagePath),
+                  let checksum = Self.trimmedNonEmpty(shot.checksumSHA256)?.lowercased(),
+                  checksum.count == 64,
+                  shot.originalRelativePath.hasPrefix("Originals/"),
+                  !shot.originalRelativePath.contains("..") else {
+                throw SessionSnapshotUploadError.notPreviewable("draft_original_not_cloud_verified")
+            }
+            let filename = URL(fileURLWithPath: shot.originalRelativePath).lastPathComponent
+            guard !filename.isEmpty,
+                  shot.originalRelativePath == "Originals/\(filename)" else {
+                throw SessionSnapshotUploadError.notPreviewable("draft_original_path_invalid")
+            }
+            let target = originalsFolder.appendingPathComponent(filename).standardizedFileURL
+            let data: Data
+            if FileManager.default.fileExists(atPath: target.path) {
+                data = try Data(contentsOf: target, options: [.mappedIfSafe])
+            } else {
+                data = try await downloadSessionSnapshotMediaObject(bucket: bucket, path: path)
+            }
+            guard sha256Hex(for: data) == checksum else {
+                throw SessionSnapshotUploadError.notPreviewable("draft_original_checksum_mismatch")
+            }
+            if !FileManager.default.fileExists(atPath: target.path) {
+                try FileManager.default.createDirectory(
+                    at: originalsFolder, withIntermediateDirectories: true
+                )
+                try data.write(to: target, options: [.atomic])
+            }
+            localPathsByShotID[shot.shotID] = target.path
+        }
+        var recoveredMetadata = candidate.metadata
+        recoveredMetadata.guidedShots = recoveredMetadata.guidedShots.map { guided in
+            var row = guided
+            if var captured = row.shot,
+               let path = localPathsByShotID[captured.id] {
+                captured.imageLocalIdentifier = path
+                row.shot = captured
+            }
+            return row
+        }
+        return VerifiedSessionSnapshotMetadataCandidate(
+            row: candidate.row,
+            payload: candidate.payload,
+            payloadData: candidate.payloadData,
+            metadata: recoveredMetadata
+        )
+    }
+
     private func applyAutomaticPropertyOpenSnapshotMetadataRecall(
         candidate: VerifiedSessionSnapshotMetadataCandidate,
         propertyID: UUID,
@@ -19302,7 +19522,9 @@ final class AppState: ObservableObject {
             isSealed: mergedMetadata.isSealed,
             firstDeliveredAt: mergedMetadata.firstDeliveredAt,
             reExportExpiresAt: mergedMetadata.reExportExpiresAt,
-            notes: existingSession?.notes,
+            notes: candidate.row.snapshotKind == SessionSnapshotKind.draft.rawValue
+                ? (candidate.payload.sessionNotes ?? existingSession?.notes)
+                : existingSession?.notes,
             captureProfile: existingSession?.captureProfile,
             deletedAt: existingSession?.deletedAt
         )
@@ -19329,13 +19551,15 @@ final class AppState: ObservableObject {
             metadata: mergedMetadata
         )
         reloadSessionCache(for: propertyID)
-        let verifiedShotSet = VerifiedSnapshotShotSet(
-            generatedAt: candidate.payload.generatedAt,
-            shotIDs: Set(snapshotMetadata.shots.map(\.shotID))
-        )
-        verifiedSnapshotShotIDsBySessionID[sessionID] = verifiedShotSet
-        if let encoded = try? JSONEncoder().encode(verifiedShotSet) {
-            userDefaults.set(encoded, forKey: "verified_snapshot_shot_set_\(sessionID.uuidString)")
+        if candidate.row.snapshotKind != SessionSnapshotKind.draft.rawValue {
+            let verifiedShotSet = VerifiedSnapshotShotSet(
+                generatedAt: candidate.payload.generatedAt,
+                shotIDs: Set(snapshotMetadata.shots.map(\.shotID))
+            )
+            verifiedSnapshotShotIDsBySessionID[sessionID] = verifiedShotSet
+            if let encoded = try? JSONEncoder().encode(verifiedShotSet) {
+                userDefaults.set(encoded, forKey: "verified_snapshot_shot_set_\(sessionID.uuidString)")
+            }
         }
 
         return SessionSnapshotHydrationResult(
@@ -20122,62 +20346,14 @@ final class AppState: ObservableObject {
         if let sessionSnapshotRowsFetchOverride {
             return try await sessionSnapshotRowsFetchOverride(snapshotID, propertyID, sessionID)
         }
-        guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+        guard backendFeatureFlags.supabaseEnabled || draftCheckpointRepositoryOverride != nil,
+              let draftCheckpointRepository else {
             throw SessionSnapshotUploadError.missingSupabaseClient
         }
-
-        var query = client
-            .from("session_snapshots")
-            .select("""
-                id,
-                org_id,
-                property_id,
-                session_id,
-                snapshot_kind,
-                snapshot_schema_version,
-                session_metadata_schema_version,
-                trigger,
-                session_status,
-                is_sealed,
-                exported_at,
-                first_delivered_at,
-                re_export_expires_at,
-                payload_storage_bucket,
-                payload_storage_path,
-                payload_byte_size,
-                raw_session_json_sha256,
-                snapshot_payload_sha256,
-                manifest,
-                shot_count,
-                issue_count,
-                guided_count,
-                media_manifest_count,
-                missing_local_originals_count,
-                supabase_storage_metadata_count,
-                created_by,
-                updated_by,
-                created_at
-                """)
-            .is("deleted_at", value: nil)
-
-        if let snapshotID {
-            query = query.eq("id", value: snapshotID.uuidString.lowercased())
-        } else {
-            if let propertyID {
-                query = query.eq("property_id", value: propertyID.uuidString.lowercased())
-            }
-            if let sessionID {
-                query = query.eq("session_id", value: sessionID.uuidString.lowercased())
-            }
-        }
-
-        return try await query
-            .order("created_at", ascending: false)
-            .order("id", ascending: true)
-            .range(from: offset, to: offset + limit - 1)
-            .execute()
-            .value as [SessionSnapshotUploadRow]
+        return try await draftCheckpointRepository.fetch(
+            snapshotID: snapshotID, propertyID: propertyID, sessionID: sessionID,
+            limit: limit, offset: offset
+        )
     }
 
     func downloadSessionSnapshotPayload(bucket: String, path: String) async throws -> Data {
@@ -48197,14 +48373,9 @@ final class AppState: ObservableObject {
                 }
             }
             do {
-                let snapshotRows: [SessionIDOnlyRecord] = try await client
-                    .from("session_snapshots")
-                    .select("id")
-                    .eq("session_id", value: sessionID.uuidString.lowercased())
-                    .is("deleted_at", value: nil)
-                    .execute()
-                    .value
-                sideEffectCounts["session_snapshots"] = snapshotRows.count
+                sideEffectCounts["session_snapshots"] = try await draftCheckpointRepository?.count(
+                    sessionID: sessionID
+                ) ?? 0
             } catch {
                 warnings.append("session_snapshots=server_owned_not_read_by_mobile")
             }
@@ -48567,6 +48738,7 @@ final class AppState: ObservableObject {
             missingLocalOriginalsCount: 0,
             supabaseStorageMetadataCount: manifest.filter { $0.storageBucketPresent && $0.storagePathPresent }.count,
             rawSessionJSON: rawSessionJSON,
+            sessionNotes: nil,
             rawSessionJSONSHA256: rawChecksum,
             rawSessionJSONByteCount: rawData.count,
             mediaManifest: manifest
@@ -61770,6 +61942,7 @@ final class AppState: ObservableObject {
 
     private func performSceneDidBecomeActiveWork() {
         queuePendingSupabaseMediaBackfillIfNeeded(reason: "scene_active")
+        scheduleAllDraftCheckpoints()
         if isNetworkAvailable, isAuthenticated {
             scheduleAutomaticFastRuntimeCompletionRecoveryAfterReconnect()
         }

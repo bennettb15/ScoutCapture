@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import ScoutCapture
 
 @MainActor
@@ -119,7 +120,10 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
     private func makeFixture(
         generatedAt: Date = Date(timeIntervalSinceReferenceDate: 1_000),
         rows: ((AppState.SessionSnapshotUploadRow) -> [AppState.SessionSnapshotUploadRow])? = nil,
-        payloadData: ((AppState.SessionSnapshotStorageObject) -> Data)? = nil
+        payloadData: ((AppState.SessionSnapshotStorageObject) -> Data)? = nil,
+        draftOriginalData: Data? = nil,
+        downloadedDraftOriginalData: Data? = nil,
+        ordinaryGuided: Bool = false
     ) throws -> Fixture {
         let orgID = UUID()
         let propertyID = UUID()
@@ -136,12 +140,13 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
                 id: sessionID,
                 propertyID: propertyID,
                 startedAt: Date(timeIntervalSinceReferenceDate: 100),
-                status: .completed,
-                endedAt: Date(timeIntervalSinceReferenceDate: 200),
+                status: draftOriginalData == nil ? .completed : .draft,
+                endedAt: draftOriginalData == nil ? Date(timeIntervalSinceReferenceDate: 200) : nil,
                 exportedAt: nil,
-                isSealed: true,
+                isSealed: draftOriginalData == nil,
                 firstDeliveredAt: nil,
-                reExportExpiresAt: nil
+                reExportExpiresAt: nil,
+                notes: draftOriginalData == nil ? nil : "Draft session note"
             )
         )
         try saveMetadata(
@@ -156,8 +161,29 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             issueLastSeenAt: Date(timeIntervalSinceReferenceDate: 130),
             guidedShotCapturedAt: Date(timeIntervalSinceReferenceDate: 120),
             note: "snapshot metadata hydration test",
-            guidedTitle: "North overview"
+            guidedTitle: "North overview",
+            ordinaryGuided: ordinaryGuided
         )
+        if let draftOriginalData {
+            let original = deviceAStore.sessionFolderURL(
+                propertyID: propertyID, sessionID: sessionID
+            ).appendingPathComponent("Originals/missing-original.jpg")
+            try FileManager.default.createDirectory(
+                at: original.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try draftOriginalData.write(to: original, options: [.atomic])
+            let checksum = SHA256.hash(data: draftOriginalData)
+                .map { String(format: "%02x", $0) }.joined()
+            try deviceAStore.updateShotStorageMetadata(
+                propertyID: propertyID, sessionID: sessionID, shotID: shotID
+            ) { shot in
+                shot.storageBucket = "scoutcapture-originals"
+                shot.storagePath = "sessions/\(sessionID.uuidString.lowercased())/shots/\(shotID.uuidString.lowercased())/missing-original.jpg"
+                shot.checksumSHA256 = checksum
+                shot.byteSize = draftOriginalData.count
+                shot.uploadState = "uploaded"
+            }
+        }
 
         let artifactAppState = AppState(
             localStore: deviceAStore,
@@ -170,6 +196,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         let artifacts = try artifactAppState._debugMakeSessionSnapshotUploadArtifactsForTests(
             propertyID: propertyID,
             sessionID: sessionID,
+            kind: draftOriginalData == nil ? .manual : .draft,
             generatedAt: generatedAt
         )
 
@@ -188,6 +215,11 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             },
             sessionSnapshotStorageDownloadOverride: { _, _ in
                 payloadData?(artifacts.object) ?? artifacts.object.payloadData
+            },
+            sessionSnapshotMediaDownloadOverride: { bucket, path in
+                XCTAssertEqual(bucket, "scoutcapture-originals")
+                XCTAssertTrue(path.contains(shotID.uuidString.lowercased()))
+                return downloadedDraftOriginalData ?? draftOriginalData ?? Data()
             },
             disableCloudBackupForTests: true
         )
@@ -226,7 +258,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         issueLastSeenAt: Date,
         guidedShotCapturedAt: Date,
         note: String,
-        guidedTitle: String
+        guidedTitle: String,
+        ordinaryGuided: Bool = false
     ) throws {
         let shot = ShotMetadata(
             shotID: shotID,
@@ -240,9 +273,9 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             angleIndex: 1,
             shotKey: "a-north-overview-1",
             isGuided: true,
-            isFlagged: true,
-            issueID: issueID,
-            issueStatus: "active",
+            isFlagged: !ordinaryGuided,
+            issueID: ordinaryGuided ? nil : issueID,
+            issueStatus: ordinaryGuided ? nil : "active",
             noteText: note,
             noteCategory: "general",
             originalFilename: "missing-original.jpg",
@@ -315,7 +348,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         issueLastSeenAt: Date,
         guidedShotCapturedAt: Date,
         note: String,
-        guidedTitle: String
+        guidedTitle: String,
+        ordinaryGuided: Bool = false
     ) throws {
         _ = try fixture.deviceBStore.upsertSession(fixture.session)
         try saveMetadata(
@@ -330,7 +364,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             issueLastSeenAt: issueLastSeenAt,
             guidedShotCapturedAt: guidedShotCapturedAt,
             note: note,
-            guidedTitle: guidedTitle
+            guidedTitle: guidedTitle,
+            ordinaryGuided: ordinaryGuided
         )
     }
 
@@ -403,6 +438,44 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         XCTAssertEqual(try fixture.deviceBStore.fetchGuidedShots(propertyID: fixture.property.id).count, 2)
     }
 
+    func testDraftCheckpointRestoresPhotoAndProgressOnFreshDevice() async throws {
+        let original = Data("verified draft original".utf8)
+        let fixture = try makeFixture(draftOriginalData: original)
+
+        let result = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id,
+            activeOrganizationID: fixture.orgID
+        )
+
+        XCTAssertTrue(result.allowed, result.blockedReason ?? "")
+        let restored = try fixture.deviceBStore.loadSessionMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        let path = fixture.deviceBStore.sessionFolderURL(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        ).appendingPathComponent("Originals/missing-original.jpg")
+        XCTAssertEqual(try Data(contentsOf: path), original)
+        XCTAssertEqual(restored.status, .draft)
+        XCTAssertEqual(restored.shots.first?.noteText, "snapshot metadata hydration test")
+        XCTAssertEqual(restored.issues.first?.currentReason, "snapshot metadata hydration test")
+        XCTAssertEqual(restored.guidedShots.first?.shot?.imageLocalIdentifier, path.path)
+        XCTAssertEqual(try fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).first?.notes,
+                       "Draft session note")
+    }
+
+    func testDraftCheckpointRejectsCorruptOriginalOnFreshDevice() async throws {
+        let fixture = try makeFixture(
+            draftOriginalData: Data("verified draft original".utf8),
+            downloadedDraftOriginalData: Data("corrupt original".utf8)
+        )
+        let result = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id,
+            activeOrganizationID: fixture.orgID
+        )
+        XCTAssertFalse(result.allowed)
+        XCTAssertTrue(try fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).isEmpty)
+    }
+
     func testPropertyOpenSnapshotRecallHydratesMissingSessionFlaggedAndGuidedMetadata() async throws {
         let fixture = try makeFixture()
 
@@ -425,21 +498,22 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         XCTAssertEqual(sessions.map(\.id), [fixture.session.id])
         XCTAssertEqual(metadata.shots.count, 1)
         XCTAssertEqual(observations.map(\.id), [fixture.issueID])
-        XCTAssertEqual(guided.map(\.id), [fixture.guidedID])
-        XCTAssertEqual(guided.first?.title, "North overview")
+        XCTAssertEqual(metadata.guidedShots.map(\.id), [fixture.guidedID])
+        XCTAssertTrue(guided.isEmpty) // The issue-linked photo belongs in Active, not Guided.
         XCTAssertNil(diagnostics.lastHydrationAt)
         XCTAssertNil(diagnostics.lastRestoreDiagnosticsAt)
     }
 
     func testNewerLocalMetadataIsPreserved() async throws {
-        let fixture = try makeFixture()
+        let fixture = try makeFixture(ordinaryGuided: true)
         try seedDeviceBMetadata(
             fixture: fixture,
             shotUpdatedAt: Date(timeIntervalSinceReferenceDate: 2_000),
             issueLastSeenAt: Date(timeIntervalSinceReferenceDate: 2_000),
             guidedShotCapturedAt: Date(timeIntervalSinceReferenceDate: 2_000),
             note: "newer local note",
-            guidedTitle: "Newer local guided"
+            guidedTitle: "Newer local guided",
+            ordinaryGuided: true
         )
 
         _ = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
@@ -451,23 +525,22 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             propertyID: fixture.property.id,
             sessionID: fixture.session.id
         )
-        let guided = try fixture.deviceBStore.fetchGuidedShots(propertyID: fixture.property.id)
 
         XCTAssertEqual(metadata.shots.first?.noteText, "newer local note")
         XCTAssertEqual(metadata.issues.first?.detailNote, "newer local note")
         XCTAssertEqual(metadata.guidedShots.first?.title, "Newer local guided")
-        XCTAssertEqual(guided.first?.title, "Newer local guided")
     }
 
     func testOlderLocalMetadataUpdatesFromSnapshot() async throws {
-        let fixture = try makeFixture()
+        let fixture = try makeFixture(ordinaryGuided: true)
         try seedDeviceBMetadata(
             fixture: fixture,
             shotUpdatedAt: Date(timeIntervalSinceReferenceDate: 10),
             issueLastSeenAt: Date(timeIntervalSinceReferenceDate: 10),
             guidedShotCapturedAt: Date(timeIntervalSinceReferenceDate: 10),
             note: "older local note",
-            guidedTitle: "Older local guided"
+            guidedTitle: "Older local guided",
+            ordinaryGuided: true
         )
 
         _ = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
@@ -700,7 +773,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
     }
 
     func testDuplicateHydrationDoesNotDuplicateSessions() async throws {
-        let fixture = try makeFixture()
+        let fixture = try makeFixture(ordinaryGuided: true)
 
         _ = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
             propertyID: fixture.property.id,
@@ -713,7 +786,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
 
         XCTAssertEqual(try fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).count, 1)
         XCTAssertEqual(try fixture.deviceBStore.fetchGuidedShots(propertyID: fixture.property.id).count, 1)
-        XCTAssertEqual(try fixture.deviceBStore.fetchObservations(propertyID: fixture.property.id).count, 1)
+        XCTAssertEqual(try fixture.deviceBStore.fetchObservations(propertyID: fixture.property.id).count, 0)
     }
 
     func testGuidedMetadataRestoresWithoutMedia() async throws {
@@ -752,7 +825,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             issueLastSeenAt: Date(timeIntervalSinceReferenceDate: 130),
             guidedShotCapturedAt: Date(timeIntervalSinceReferenceDate: 120),
             note: "current remote metadata",
-            guidedTitle: "stale snapshot guided"
+            guidedTitle: "stale snapshot guided",
+            ordinaryGuided: true
         )
         var metadata = try fixture.deviceBStore.loadSessionMetadata(
             propertyID: fixture.property.id,
@@ -795,7 +869,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             issueLastSeenAt: Date(timeIntervalSinceReferenceDate: 130),
             guidedShotCapturedAt: Date(timeIntervalSinceReferenceDate: 120),
             note: "missing current guided original",
-            guidedTitle: "North overview"
+            guidedTitle: "North overview",
+            ordinaryGuided: true
         )
         let metadata = try fixture.deviceBStore.loadSessionMetadata(
             propertyID: fixture.property.id,
@@ -838,7 +913,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             issueLastSeenAt: Date(timeIntervalSinceReferenceDate: 130),
             guidedShotCapturedAt: Date(timeIntervalSinceReferenceDate: 120),
             note: "relaunch convergence",
-            guidedTitle: "North overview"
+            guidedTitle: "North overview",
+            ordinaryGuided: true
         )
         var metadata = try fixture.deviceBStore.loadSessionMetadata(
             propertyID: fixture.property.id,
@@ -2009,7 +2085,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
     }
 
     func testRelaunchRetryRemainsIdempotent() async throws {
-        let fixture = try makeFixture()
+        let fixture = try makeFixture(ordinaryGuided: true)
 
         _ = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
             propertyID: fixture.property.id,
@@ -2038,7 +2114,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
 
         XCTAssertEqual(try fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).count, 1)
         XCTAssertEqual(try fixture.deviceBStore.fetchGuidedShots(propertyID: fixture.property.id).count, 1)
-        XCTAssertEqual(try fixture.deviceBStore.fetchObservations(propertyID: fixture.property.id).count, 1)
+        XCTAssertEqual(try fixture.deviceBStore.fetchObservations(propertyID: fixture.property.id).count, 0)
     }
 
     func testAutomaticRecallDoesNotChangeCanonicalActivationOrReadDiagnostics() async throws {

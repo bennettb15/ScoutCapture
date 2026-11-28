@@ -4,6 +4,8 @@ import CryptoKit
 
 extension Notification.Name {
     static let scoutPersistentDataDidChange = Notification.Name("scout.persistentDataDidChange")
+    static let scoutSessionMetadataDidChange = Notification.Name("scout.sessionMetadataDidChange")
+    static let scoutSessionSnapshotStatusDidChange = Notification.Name("scout.sessionSnapshotStatusDidChange")
 }
 
 struct CloudBackupManifest: Codable {
