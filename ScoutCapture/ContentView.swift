@@ -3787,6 +3787,7 @@ struct ContentView: View {
     @State private var activeObservations: [Observation] = []
     @State private var resolutionRequiredObservations: [Observation] = []
     @State private var activeSessionShotIDs: Set<UUID> = []
+    @State private var activeSessionMediaUploadStatesByShotID: [UUID: String] = [:]
     @State private var carryoverIssueBadgeCount: Int = 0
     @State private var flaggedPendingCaptureCount: Int = 0
     @State private var isFinalizingCapturePersistence: Bool = false
@@ -6858,6 +6859,10 @@ struct ContentView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .scoutPersistentDataDidChange)) { _ in
                 refreshVisibleIssueStateAfterPersistentDataChange()
+                refreshActiveSessionMediaUploadStates()
+            }
+            .onChange(of: appState.selectedCaptureRuntimeContext?.sessionID) { _, _ in
+                refreshActiveSessionMediaUploadStates()
             }
             .onChange(of: showMetadataFilterSheet) { wasShown, isShown in
                 guard wasShown, !isShown else { return }
@@ -7177,6 +7182,17 @@ struct ContentView: View {
         }
     }
 
+    private func refreshActiveSessionMediaUploadStates() {
+        guard let context = appState.selectedCaptureRuntimeContext else {
+            activeSessionMediaUploadStatesByShotID = [:]
+            return
+        }
+        activeSessionMediaUploadStatesByShotID = appState.operationalMediaUploadStates(
+            propertyID: context.propertyID,
+            sessionID: context.sessionID
+        )
+    }
+
     private var activeIssuesSheetView: some View {
         ActiveIssuesSheet(
             mode: .activeIssues,
@@ -7184,6 +7200,7 @@ struct ContentView: View {
             isHydrating: activeIssuesSheetHydrating,
             currentSessionID: appState.selectedCaptureRuntimeContext?.sessionID,
             sessionShotIDs: activeSessionShotIDs,
+            uploadStatesByShotID: activeSessionMediaUploadStatesByShotID,
             resolvedThumbnailPathByID: flaggedResolvedThumbnailPathByID,
             referencePathByID: flaggedReferencePathByID,
             angleIndexByIssueID: flaggedAngleIndexByID,
@@ -7237,6 +7254,7 @@ struct ContentView: View {
             isHydrating: resolutionRequiredSheetHydrating,
             currentSessionID: appState.selectedCaptureRuntimeContext?.sessionID,
             sessionShotIDs: activeSessionShotIDs,
+            uploadStatesByShotID: activeSessionMediaUploadStatesByShotID,
             resolvedThumbnailPathByID: flaggedResolvedThumbnailPathByID,
             referencePathByID: flaggedReferencePathByID,
             angleIndexByIssueID: flaggedAngleIndexByID,
@@ -7296,6 +7314,7 @@ struct ContentView: View {
             currentSessionStartedAt: appState.selectedCaptureRuntimeContext?.startedAt,
             currentSessionEndedAt: appState.selectedCaptureRuntimeContext?.endedAt,
             currentSessionShotIDs: activeSessionShotIDs,
+            uploadStatesByShotID: activeSessionMediaUploadStatesByShotID,
             canChangeShotLifecycle: appState.selectedCaptureRuntimeContext?.canCapture == true,
             isBaselineSession: isCurrentSessionBaselineFromPersisted,
             allowReferenceFallback: shouldAllowChecklistReferenceFallback,

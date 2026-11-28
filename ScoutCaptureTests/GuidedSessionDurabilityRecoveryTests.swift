@@ -83,6 +83,15 @@ final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
             .appendingPathComponent("Metadata/fast-lane-shots.json"))
         XCTAssertFalse(draftRecords.isEmpty)
         appState.projectFastRuntimeCaptureToLocalCameraState(context: context, shot: shot)
+        // The draft folder moved after capture; preparation must resolve the stable
+        // source and finish the durable original before the upload is scheduled.
+        await appState.uploadFastRuntimeOriginalIfNeeded(context: context, shot: shot)
+        let durableOriginal = store.originalsDirectoryURL(
+            propertyID: property.id, sessionID: context.sessionID
+        ).appendingPathComponent("\(shot.id.uuidString).jpg")
+        XCTAssertTrue(FastRuntimeOriginalMetadata.containsScoutShotID(
+            try Data(contentsOf: durableOriginal), shotID: shot.id
+        ))
         let indexed = try store.fetchSessions(propertyID: property.id)
         XCTAssertEqual(indexed.map(\.id), [context.sessionID])
         let sessionMetadata = try store.loadSessionMetadata(propertyID: property.id, sessionID: context.sessionID)

@@ -7709,9 +7709,10 @@ final class AppState: ObservableObject {
 
     func diagnosticsPendingMediaItems() -> [MediaDiagnosticItem] {
         diagnosticsMediaItems { shot in
-            shot.uploadState == "pending" ||
-                shot.uploadState == "uploading" ||
-                (shot.uploadState == "failed" && shot.uploadAttempts < maximumSupabaseMediaUploadAttempts)
+            shot.uploadAttempts < maximumSupabaseMediaUploadAttempts &&
+                (shot.uploadState == "pending" ||
+                    shot.uploadState == "uploading" ||
+                    shot.uploadState == "failed")
         }
     }
 
@@ -7892,6 +7893,11 @@ final class AppState: ObservableObject {
     private var shotReadRepository: (any ShotReadRepository)? {
         if let shotReadRepositoryOverride { return shotReadRepositoryOverride }
         return supabaseClient.map { SupabaseShotReadRepository(client: $0) }
+    }
+    private let mediaTransferRepositoryOverride: (any MediaTransferRepository)?
+    private var mediaTransferRepository: (any MediaTransferRepository)? {
+        if let mediaTransferRepositoryOverride { return mediaTransferRepositoryOverride }
+        return supabaseClient.map { SupabaseMediaTransferRepository(client: $0, configuration: supabaseConfiguration) }
     }
     private let shotWriteRepositoryOverride: (any ShotWriteRepository)?
     private var shotWriteRepository: (any ShotWriteRepository)? {
@@ -8319,6 +8325,7 @@ final class AppState: ObservableObject {
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
         shotWriteRepository: (any ShotWriteRepository)? = nil,
+        mediaTransferRepository: (any MediaTransferRepository)? = nil,
         propertyShadowWriteOverride: PropertyShadowWriteOverride? = nil,
         propertyRemoteInsertOverride: PropertyRemoteInsertOverride? = nil,
         propertyStatusBootstrapOverride: PropertyStatusBootstrapOverride? = nil,
@@ -8360,6 +8367,7 @@ final class AppState: ObservableObject {
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
         self.shotWriteRepositoryOverride = shotWriteRepository
+        self.mediaTransferRepositoryOverride = mediaTransferRepository
         self.propertyShadowWriteOverride = propertyShadowWriteOverride
         self.propertyRemoteInsertOverride = propertyRemoteInsertOverride
         self.propertyStatusBootstrapOverride = propertyStatusBootstrapOverride
@@ -8436,13 +8444,13 @@ final class AppState: ObservableObject {
             }
             .store(in: &cancellables)
 
-        FastRuntimeBackgroundOriginalUploader.shared.setBackgroundEventsProcessor { [weak self] in
-            await self?.processBackgroundOriginalUploadEvents()
-        }
         print("[AppStateDiag] init")
         startNetworkMonitoring()
         logCutoverConfiguration()
         prepareCollaborativeBackendBootstrap()
+        mediaTransferRepository?.setBackgroundEventsProcessor { [weak self] in
+            await self?.processBackgroundOriginalUploadEvents()
+        }
     }
 
     deinit {
@@ -11205,6 +11213,48 @@ final class AppState: ObservableObject {
         }
     }
 
+    func uploadFastRuntimeOriginalIfNeeded(
+        context: ActiveCaptureContext,
+        shot record: FastRuntimePrototypeShotRecord
+    ) async {
+        guard record.propertyID == context.propertyID,
+              record.sessionID == context.sessionID else { return }
+        let originalName = URL(fileURLWithPath: record.originalRelativePath).lastPathComponent
+        let durableURL = localStore.originalsFolderURL(
+            propertyID: context.propertyID,
+            sessionID: context.sessionID
+        ).appendingPathComponent(originalName, isDirectory: false)
+        guard let sourcePath = fastRuntimeResolvedLocalPath(for: record) else { return }
+        do {
+            try await FastRuntimeOriginalMetadata.prepareForUpload(
+                [record],
+                durableURLsByShotID: [record.id: durableURL],
+                sourceURLsByShotID: [record.id: URL(fileURLWithPath: sourcePath)]
+            )
+        } catch {
+            print("[FastLaneMedia] original_preparation_failed shotID=\(record.id.uuidString) error=\(error.localizedDescription)")
+            return
+        }
+        uploadOperationalMediaIfNeeded(
+            propertyID: context.propertyID,
+            sessionID: context.sessionID,
+            shotID: record.id
+        )
+    }
+
+    func operationalMediaUploadStates(propertyID: UUID, sessionID: UUID) -> [UUID: String] {
+        guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+            return [:]
+        }
+        return Dictionary(uniqueKeysWithValues: metadata.shots.map { shot in
+            let verifiedUploaded = shot.uploadState == "uploaded" &&
+                shot.storageBucket == supabaseOperationalMediaBucket &&
+                normalizedSupabaseText(shot.storagePath) != nil
+            return (shot.shotID, verifiedUploaded ? "uploaded" :
+                (shot.uploadState == "uploaded" ? "failed" : shot.uploadState))
+        })
+    }
+
     private func queuePendingSupabaseMediaBackfillIfNeeded(reason: String) {
         guard backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.mediaSupabaseUploadEnabled,
@@ -13914,14 +13964,12 @@ final class AppState: ObservableObject {
             shot: shot,
             allowInsert: true
         )
-        _ = try await client.storage.from(supabaseOperationalMediaBucket).upload(
-            storagePath,
+        try await mediaTransferRepository!.uploadFile(
+            bucket: supabaseOperationalMediaBucket,
+            path: storagePath,
             fileURL: localFileURL,
-            options: FileOptions(
-                cacheControl: "31536000",
-                contentType: contentType(for: localFileURL),
-                upsert: true
-            )
+            contentType: contentType(for: localFileURL),
+            upsert: true
         )
         try await persistShotStorageMetadataToSupabase(
             orgID: orgID,
@@ -18408,18 +18456,16 @@ final class AppState: ObservableObject {
             try await sessionSnapshotStorageUploadOverride(object)
             return
         }
-        guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+        guard backendFeatureFlags.supabaseEnabled || mediaTransferRepositoryOverride != nil,
+              let mediaTransferRepository else {
             throw SessionSnapshotUploadError.missingSupabaseClient
         }
-        _ = try await client.storage.from(object.bucket).upload(
-            object.path,
+        try await mediaTransferRepository.uploadData(
+            bucket: object.bucket,
+            path: object.path,
             data: object.payloadData,
-            options: FileOptions(
-                cacheControl: "31536000",
-                contentType: object.contentType,
-                upsert: false
-            )
+            contentType: object.contentType,
+            upsert: false
         )
     }
 
@@ -20134,26 +20180,26 @@ final class AppState: ObservableObject {
             .value as [SessionSnapshotUploadRow]
     }
 
-    private func downloadSessionSnapshotPayload(bucket: String, path: String) async throws -> Data {
+    func downloadSessionSnapshotPayload(bucket: String, path: String) async throws -> Data {
         if let sessionSnapshotStorageDownloadOverride {
             return try await sessionSnapshotStorageDownloadOverride(bucket, path)
         }
-        guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+        guard backendFeatureFlags.supabaseEnabled || mediaTransferRepositoryOverride != nil,
+              let mediaTransferRepository else {
             throw SessionSnapshotUploadError.missingSupabaseClient
         }
-        return try await client.storage.from(bucket).download(path: path)
+        return try await mediaTransferRepository.download(bucket: bucket, path: path)
     }
 
     private func downloadSessionSnapshotMediaObject(bucket: String, path: String) async throws -> Data {
         if let sessionSnapshotMediaDownloadOverride {
             return try await sessionSnapshotMediaDownloadOverride(bucket, path)
         }
-        guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+        guard backendFeatureFlags.supabaseEnabled || mediaTransferRepositoryOverride != nil,
+              let mediaTransferRepository else {
             throw SessionSnapshotUploadError.missingSupabaseClient
         }
-        return try await client.storage.from(bucket).download(path: path)
+        return try await mediaTransferRepository.download(bucket: bucket, path: path)
     }
 
     private struct SessionSnapshotRestoreLocalComparison {
@@ -34395,14 +34441,12 @@ final class AppState: ObservableObject {
             }
 
             failurePhase = "blobUpload"
-            _ = try await client.storage.from(supabaseOperationalMediaBucket).upload(
-                storagePath,
+            try await mediaTransferRepository!.uploadFile(
+                bucket: supabaseOperationalMediaBucket,
+                path: storagePath,
                 fileURL: localFileURL,
-                options: FileOptions(
-                    cacheControl: "31536000",
-                    contentType: contentType(for: localFileURL),
-                    upsert: true
-                )
+                contentType: contentType(for: localFileURL),
+                upsert: true
             )
             failurePhase = "sessionPrereq"
             try await ensureSupabaseSessionPrerequisites(
@@ -34427,7 +34471,23 @@ final class AppState: ObservableObject {
                 lastUploadError: nil
             )
 
-            try? localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
+            failurePhase = "remoteVerification"
+            guard let remote = try await shotReadRepository!.identity(
+                shotID: shotID,
+                sessionID: sessionID,
+                organizationID: orgID
+            ), remote.orgID == orgID,
+               remote.sessionID == sessionID,
+               remote.storageBucket == supabaseOperationalMediaBucket,
+               remote.storagePath == storagePath,
+               remote.checksumSHA256 == checksum,
+               remote.uploadState == "uploaded" else {
+                throw NSError(domain: "ScoutCapture.MediaTransfer", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Uploaded original could not be verified against its shot record."
+                ])
+            }
+
+            try localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
                 shot.storageBucket = self.supabaseOperationalMediaBucket
                 shot.storagePath = storagePath
                 shot.checksumSHA256 = checksum
@@ -34524,7 +34584,7 @@ final class AppState: ObservableObject {
         relativePathOverride: String? = nil,
         destinationURLOverride: URL? = nil
     ) async {
-        guard let client = supabaseClient else { return }
+        guard let mediaTransferRepository else { return }
         let localShot = (try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID))?
             .shots
             .first(where: { $0.shotID == shotID })
@@ -34585,7 +34645,7 @@ final class AppState: ObservableObject {
         }
 
         do {
-            let data = try await client.storage.from(bucket).download(path: path)
+            let data = try await mediaTransferRepository.download(bucket: bucket, path: path)
 
             if let expectedChecksum = resolvedShot.checksumSHA256?.trimmingCharacters(in: .whitespacesAndNewlines),
                !expectedChecksum.isEmpty,
@@ -39626,14 +39686,12 @@ final class AppState: ObservableObject {
                     )
 
                     do {
-                        _ = try await client.storage.from(supabaseOperationalMediaBucket).upload(
-                            storagePath,
+                        try await mediaTransferRepository!.uploadFile(
+                            bucket: supabaseOperationalMediaBucket,
+                            path: storagePath,
                             fileURL: localFileURL,
-                            options: FileOptions(
-                                cacheControl: "31536000",
-                                contentType: contentType(for: localFileURL),
-                                upsert: true
-                            )
+                            contentType: contentType(for: localFileURL),
+                            upsert: true
                         )
                     } catch {
                         let category = legacyMigrationStep2AErrorCategory(for: error, fallback: "media_upload_failed")
@@ -46201,42 +46259,37 @@ final class AppState: ObservableObject {
                 }
             }
 
-            let uploader = FastRuntimeBackgroundOriginalUploader.shared
-            guard supabaseConfiguration.isApprovedV2BackendTarget,
-                  let baseURL = supabaseConfiguration.url,
-                  let anonKey = supabaseConfiguration.anonKey else {
-                throw NSError(domain: "ScoutCapture.FastRuntimeCompleteUpload", code: 26, userInfo: [
-                    NSLocalizedDescriptionKey: "Upload service configuration is unavailable."
-                ])
-            }
+            let transferRepository = mediaTransferRepository!
             var retryDelay: UInt64 = 2
             var authorizationFailures = 0
             while confirmed.count < preparedUploads.count {
                 let pending = preparedUploads.filter { !confirmed.contains($0.shotID) }
-                let authSession = try await retryTransientUploadOperation { try await client.auth.session }
-                let uploadRequests = pending.map { item in
-                    FastRuntimeBackgroundOriginalUploader.Upload(
-                        sessionID: context.sessionID,
-                        shotID: item.shotID,
-                        checksumSHA256: item.checksumSHA256,
-                        endpoint: baseURL.appendingPathComponent(
-                            "storage/v1/object/\(supabaseOperationalMediaBucket)/\(item.storagePath)"
-                        ),
-                        fileURL: item.fileURL,
-                        contentType: item.contentType,
-                        accessToken: authSession.accessToken,
-                        anonKey: anonKey
-                    )
+                let uploadRequestKeys = try await retryTransientUploadOperation {
+                    try await transferRepository.enqueueBackgroundOriginals(pending.map { item in
+                        BackgroundOriginalTransfer(
+                            sessionID: context.sessionID,
+                            shotID: item.shotID,
+                            checksumSHA256: item.checksumSHA256,
+                            bucket: supabaseOperationalMediaBucket,
+                            path: item.storagePath,
+                            fileURL: item.fileURL,
+                            contentType: item.contentType
+                        )
+                    })
                 }
-                await uploader.enqueue(uploadRequests)
+                guard uploadRequestKeys.count == pending.count else {
+                    throw NSError(domain: "ScoutCapture.FastRuntimeCompleteUpload", code: 27, userInfo: [
+                        NSLocalizedDescriptionKey: "The upload service did not schedule every original."
+                    ])
+                }
                 preparationTask.end()
                 var retryableFailure = false
                 var failedRequestKeys: Set<String> = []
                 var batchHadAuthorizationFailure = false
                 var blockingError: String?
-                await withTaskGroup(of: (FastRuntimePreparedOriginalUpload, String, FastRuntimeBackgroundOriginalUploader.Outcome).self) { group in
-                    for (item, request) in zip(pending, uploadRequests) {
-                        group.addTask { (item, request.key, await uploader.outcome(for: request.key)) }
+                await withTaskGroup(of: (FastRuntimePreparedOriginalUpload, String, BackgroundOriginalTransferOutcome).self) { group in
+                    for (item, key) in zip(pending, uploadRequestKeys) {
+                        group.addTask { (item, key, await transferRepository.backgroundOutcome(for: key)) }
                     }
                     for await (item, requestKey, outcome) in group {
                         if outcome.succeeded {
@@ -46300,7 +46353,7 @@ final class AppState: ObservableObject {
                 try? await Task.sleep(nanoseconds: retryDelay * 1_000_000_000)
                 retryDelay = min(retryDelay * 2, 60)
                 for key in failedRequestKeys {
-                    uploader.clearOutcome(for: key)
+                    transferRepository.clearBackgroundOutcome(for: key)
                 }
             }
             guard confirmed.count == dryRun.shots.count else {
@@ -48230,7 +48283,7 @@ final class AppState: ObservableObject {
                 }
                 if let bucket, let path {
                     do {
-                        let data = try await client.storage.from(bucket).download(path: path)
+                        let data = try await mediaTransferRepository!.download(bucket: bucket, path: path)
                         storageObjectExists = true
                         storageByteSize = data.count
                         storageObjectCount += 1

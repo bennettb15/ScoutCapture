@@ -550,6 +550,27 @@ struct ChecklistReclassifySheet: View {
 }
 
 
+private struct PhotoUploadStatusBadge: View {
+    let state: String?
+
+    private var presentation: (symbol: String, color: Color, label: String) {
+        switch state {
+        case "uploaded": return ("icloud.fill", .cyan, "Photo uploaded to cloud")
+        case "uploading": return ("icloud.and.arrow.up", .blue, "Photo uploading")
+        case "failed": return ("exclamationmark.triangle.fill", .orange, "Photo upload failed")
+        default: return ("clock", .gray, "Photo waiting to upload")
+        }
+    }
+
+    var body: some View {
+        Image(systemName: presentation.symbol)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(presentation.color)
+            .shadow(color: .black.opacity(0.6), radius: 2)
+            .accessibilityLabel(presentation.label)
+    }
+}
+
 struct GuidedChecklistOverlay: View {
     let guidedShots: [GuidedShot]
     let retiredGuidedShots: [GuidedShot]
@@ -559,6 +580,7 @@ struct GuidedChecklistOverlay: View {
     let currentSessionStartedAt: Date?
     let currentSessionEndedAt: Date?
     let currentSessionShotIDs: Set<UUID>
+    let uploadStatesByShotID: [UUID: String]
     let canChangeShotLifecycle: Bool
     let isBaselineSession: Bool
     let allowReferenceFallback: Bool
@@ -702,6 +724,7 @@ struct GuidedChecklistOverlay: View {
                                     isBaselineSession: isBaselineSession,
                                     allowReferenceFallback: allowReferenceFallback,
                                     isCapturedInCurrentSession: ordered.captured,
+                                    uploadState: item.shot.flatMap { uploadStatesByShotID[$0.id] },
                                     canRetire: canChangeShotLifecycle,
                                     isInteractionEnabled: !isHydrating,
                                     onTapRow: {
@@ -1502,6 +1525,7 @@ struct GuidedChecklistRow: View {
     let isBaselineSession: Bool
     let allowReferenceFallback: Bool
     let isCapturedInCurrentSession: Bool
+    let uploadState: String?
     let canRetire: Bool
     let isInteractionEnabled: Bool
     let onTapRow: () -> Void
@@ -1746,6 +1770,12 @@ struct GuidedChecklistRow: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.white.opacity(0.12), lineWidth: 1)
         )
+        .overlay(alignment: .topLeading) {
+            if status == .captured {
+                PhotoUploadStatusBadge(state: uploadState)
+                    .padding(4)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if status == .captured {
                 Image(systemName: "checkmark.circle.fill")
@@ -1954,6 +1984,7 @@ struct ActiveIssuesSheet: View {
     let isHydrating: Bool
     let currentSessionID: UUID?
     let sessionShotIDs: Set<UUID>
+    let uploadStatesByShotID: [UUID: String]
     let resolvedThumbnailPathByID: [UUID: String]
     let referencePathByID: [UUID: String]
     let angleIndexByIssueID: [UUID: Int]
@@ -2109,6 +2140,7 @@ struct ActiveIssuesSheet: View {
                                 portalNoteCount: portalNoteCountByIssueID[observation.id, default: 0],
                                 hasReferenceImage: referenceImageLocalID(for: observation) != nil,
                                 hasCapturedImage: capturedImageLocalID(for: observation) != nil,
+                                uploadState: observation.linkedShotID.flatMap { uploadStatesByShotID[$0] },
                                 canRetake: canRetakeObservation(observation),
                                 isSelectionDisabled: selectionDisabledIssueIDs.contains(observation.id),
                                 compactContextAngle: compactContextAngle,
@@ -2873,6 +2905,7 @@ struct ActiveIssuesSheet: View {
         let portalNoteCount: Int
         let hasReferenceImage: Bool
         let hasCapturedImage: Bool
+        let uploadState: String?
         let canRetake: Bool
         let isSelectionDisabled: Bool
         let compactContextAngle: Bool
@@ -3248,6 +3281,12 @@ struct ActiveIssuesSheet: View {
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(Color.white.opacity(0.12), lineWidth: 1)
             )
+            .overlay(alignment: .topLeading) {
+                if hasCapturedImage {
+                    PhotoUploadStatusBadge(state: uploadState)
+                        .padding(4)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 IssueRowCaptureStyle(status: observation.status, isCaptured: hasCapturedImage).thumbnailBadge
             }

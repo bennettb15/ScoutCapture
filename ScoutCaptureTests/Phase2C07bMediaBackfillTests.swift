@@ -24,13 +24,14 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         uploadAttempts: Int,
         angleIndex: Int,
         shotKey: String,
+        createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) -> ShotMetadata {
         ShotMetadata(
             shotID: shotID,
             propertyID: propertyID,
             sessionID: sessionID,
-            createdAt: Date(),
+            createdAt: createdAt,
             capturedAtLocal: nil,
             updatedAt: updatedAt,
             building: "Building",
@@ -117,6 +118,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
 
         var metadata = try localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
         metadata.orgID = metadataOrganizationID ?? organizationID
+        let earliestUpdate = uploadStates.map { $0.updatedAt }.min() ?? Date()
         metadata.shots = uploadStates.enumerated().map { index, state in
             let shotNumber = index + 1
             return makeShot(
@@ -126,6 +128,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
                 uploadAttempts: state.attempts,
                 angleIndex: shotNumber,
                 shotKey: "building|front|overview|\(shotNumber)",
+                createdAt: earliestUpdate.addingTimeInterval(-Double(uploadStates.count - index)),
                 updatedAt: state.updatedAt
             )
         }
@@ -151,6 +154,48 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             .appendingPathComponent("SCOUT/Properties/\(propertyID.uuidString)/Sessions/\(sessionID.uuidString)/Originals", isDirectory: true)
         try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
         try Data("media".utf8).write(to: originals.appendingPathComponent(shot.originalFilename))
+    }
+
+    func testOperationalMediaBadgeStatesRequireVerifiedStorageIdentity() throws {
+        let now = Date()
+        let fixture = try makeAppStateWithSingleSession(uploadStates: [
+            ("pending", 0, now),
+            ("uploading", 1, now),
+            ("failed", 2, now),
+            ("uploaded", 1, now)
+        ])
+        defer {
+            fixture.appState.shutdown()
+            try? FileManager.default.removeItem(at: fixture.storageRoot)
+        }
+        let store = fixture.appState.sharedLocalStore
+        let uploadedID = fixture.shots[3].shotID
+        try store.updateShotStorageMetadata(
+            propertyID: fixture.propertyID,
+            sessionID: fixture.sessionID,
+            shotID: uploadedID
+        ) { shot in
+            shot.storageBucket = "scoutcapture-originals"
+            shot.storagePath = "sessions/\(fixture.sessionID.uuidString.lowercased())/shots/\(uploadedID.uuidString.lowercased())/original.heic"
+        }
+        let states = fixture.appState.operationalMediaUploadStates(
+            propertyID: fixture.propertyID,
+            sessionID: fixture.sessionID
+        )
+        XCTAssertEqual(states[fixture.shots[0].shotID], "pending")
+        XCTAssertEqual(states[fixture.shots[1].shotID], "uploading")
+        XCTAssertEqual(states[fixture.shots[2].shotID], "failed")
+        XCTAssertEqual(states[uploadedID], "uploaded")
+
+        try store.updateShotStorageMetadata(
+            propertyID: fixture.propertyID,
+            sessionID: fixture.sessionID,
+            shotID: uploadedID
+        ) { $0.storagePath = nil }
+        XCTAssertEqual(fixture.appState.operationalMediaUploadStates(
+            propertyID: fixture.propertyID,
+            sessionID: fixture.sessionID
+        )[uploadedID], "failed")
     }
 
     func testBackfillDiscoveryIncludesPendingAndUploadingStates() throws {
@@ -246,10 +291,17 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         metadata.shots[0].originalFilename = "/private/tmp/hidden/\(fixture.shots[0].shotID.uuidString).heic"
         metadata.shots[0].originalRelativePath = "/private/tmp/hidden/\(fixture.shots[0].shotID.uuidString).heic"
         metadata.shots[0].lastUploadError = "upload failed at /private/tmp/hidden/original.heic"
+        metadata.shots[0].storageBucket = "scoutcapture-originals"
         metadata.shots[0].storagePath = "sessions/\(fixture.sessionID.uuidString.lowercased())/shots/\(fixture.shots[0].shotID.uuidString.lowercased())/original.heic"
         try localStore.saveSessionMetadataAtomically(propertyID: fixture.propertyID, sessionID: fixture.sessionID, metadata: metadata)
 
+        let persisted = try localStore.loadSessionMetadata(propertyID: fixture.propertyID, sessionID: fixture.sessionID)
+        XCTAssertEqual(persisted.shots[0].storagePath, metadata.shots[0].storagePath)
+        XCTAssertEqual(persisted.shots[0].lastUploadError, metadata.shots[0].lastUploadError)
         let items = fixture.appState.diagnosticsRetryCappedMediaItems()
+        let afterDiagnostics = try localStore.loadSessionMetadata(propertyID: fixture.propertyID, sessionID: fixture.sessionID)
+        XCTAssertEqual(afterDiagnostics.shots[0].storagePath, metadata.shots[0].storagePath)
+        XCTAssertEqual(afterDiagnostics.shots[0].lastUploadError, metadata.shots[0].lastUploadError)
 
         XCTAssertEqual(items.count, 1)
         XCTAssertEqual(items[0].shotID, fixture.shots[0].shotID)
@@ -310,11 +362,17 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
 
         let localStore = fixture.appState.sharedLocalStore
         var metadata = try localStore.loadSessionMetadata(propertyID: fixture.propertyID, sessionID: fixture.sessionID)
+        metadata.shots[0].storageBucket = "scoutcapture-originals"
         metadata.shots[0].storagePath = "sessions/\(fixture.sessionID.uuidString.lowercased())/shots/\(fixture.shots[0].shotID.uuidString.lowercased())/original.heic"
         metadata.shots[1].storagePath = nil
         metadata.shots[2].storagePath = nil
         try localStore.saveSessionMetadataAtomically(propertyID: fixture.propertyID, sessionID: fixture.sessionID, metadata: metadata)
 
+        let persisted = try localStore.loadSessionMetadata(propertyID: fixture.propertyID, sessionID: fixture.sessionID)
+        XCTAssertEqual(persisted.shots[0].storagePath, metadata.shots[0].storagePath)
+        XCTAssertNil(persisted.shots[1].storagePath)
+        XCTAssertEqual(persisted.shots[2].uploadAttempts, 5)
+        XCTAssertEqual(persisted.shots[2].uploadState, "pending")
         let summary = fixture.appState._debugDivergenceAuditWithEmptyRemoteForTests(activeOrganizationID: organizationID)
         let categories = Set(summary.items.map(\.category))
         let reasons = summary.items.map(\.reason)
@@ -322,11 +380,11 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         XCTAssertTrue(categories.contains(.localOnlyProperty))
         XCTAssertTrue(categories.contains(.localOnlySession))
         XCTAssertTrue(categories.contains(.localOnlyShot))
-        XCTAssertTrue(categories.contains(.captureProfile))
+        XCTAssertTrue(categories.contains(.legacyCaptureProfile))
         XCTAssertTrue(categories.contains(.mediaDrift))
         XCTAssertTrue(reasons.contains("Local upload_state is pending but storage path exists."))
         XCTAssertTrue(reasons.contains("Local upload_state is uploaded but storage path is missing."))
-        XCTAssertTrue(reasons.contains("Local media upload is retry-capped."))
+        XCTAssertTrue(reasons.contains("Local media upload is retry-capped."), "Reasons: \(reasons)")
     }
 
     func testDivergenceAuditDetectsMissingParentAndStaleOrg() throws {
@@ -367,8 +425,8 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             shots: [
                 AppState.DebugDivergenceLocalShotInput(
                     shot: orphanShot,
-                    propertyID: fixture.propertyID,
-                    sessionID: fixture.sessionID,
+                    propertyID: missingPropertyID,
+                    sessionID: missingSessionID,
                     metadataOrgID: staleOrganizationID,
                     metadataCaptureProfile: nil
                 )
@@ -1251,6 +1309,12 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             fixture.appState.shutdown()
             try? FileManager.default.removeItem(at: fixture.storageRoot)
         }
+        let localOrganizationID = try XCTUnwrap(try fixture.appState.sharedLocalStore.fetchProperties().first?.orgId)
+        fixture.appState._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: localOrganizationID,
+            clientConfigured: false
+        )
+        fixture.appState._debugRefreshPropertiesLocallyForTests()
 
         let remoteSessionFolder = fixture.storageRoot
             .appendingPathComponent("SCOUT/Properties/\(propertyID.uuidString)/Sessions/\(remoteSessionID.uuidString)", isDirectory: true)
@@ -1630,6 +1694,11 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             shot: shot
         )
 
+        let organizationID = try XCTUnwrap(try fixture.appState.sharedLocalStore.fetchProperties().first?.orgId)
+        await fixture.appState._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: organizationID,
+            clientConfigured: false
+        )
         let summary = await fixture.appState.inspectMediaRecoveryCandidates()
 
         XCTAssertEqual(summary.candidatesFound, 1)
@@ -1788,6 +1857,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             try? FileManager.default.removeItem(at: fixture.storageRoot)
         }
 
+        let organizationID = try XCTUnwrap(try fixture.appState.sharedLocalStore.fetchProperties().first?.orgId)
         let shotID = UUID()
         var shot = makeShot(
             propertyID: fixture.propertyID,
@@ -1805,6 +1875,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             properties: [
                 Property(
                     id: fixture.propertyID,
+                    orgId: organizationID,
                     name: "Property",
                     address: "123 Main Street"
                 )
@@ -1823,10 +1894,11 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
                     shot: shot,
                     propertyID: fixture.propertyID,
                     sessionID: fixture.sessionID,
-                    metadataOrgID: nil,
+                    metadataOrgID: organizationID,
                     metadataCaptureProfile: nil
                 )
             ],
+            activeOrganizationID: organizationID,
             inspectedAt: now
         )
 
@@ -1849,6 +1921,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             try? FileManager.default.removeItem(at: fixture.storageRoot)
         }
 
+        let organizationID = try XCTUnwrap(try fixture.appState.sharedLocalStore.fetchProperties().first?.orgId)
         let shotID = UUID()
         var shot = makeShot(
             propertyID: fixture.propertyID,
@@ -1866,6 +1939,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             properties: [
                 Property(
                     id: fixture.propertyID,
+                    orgId: organizationID,
                     name: "Property",
                     address: "123 Main Street"
                 )
@@ -1878,10 +1952,11 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
                     shot: shot,
                     propertyID: fixture.propertyID,
                     sessionID: fixture.sessionID,
-                    metadataOrgID: nil,
+                    metadataOrgID: organizationID,
                     metadataCaptureProfile: nil
                 )
-            ]
+            ],
+            activeOrganizationID: organizationID
         )
 
         let candidate = try XCTUnwrap(summary.candidates.first)
@@ -2012,7 +2087,8 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             uploadStates: [("failed", 5, now)],
             propertyOrganizationID: staleOrganizationID,
             metadataOrganizationID: staleOrganizationID,
-            extraOrganizationIDs: [activeOrganizationID]
+            extraOrganizationIDs: [activeOrganizationID],
+            supabaseEnabled: true
         )
         defer {
             fixture.appState.shutdown()
@@ -2027,7 +2103,12 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         )
         await fixture.appState._debugSetOfflineReplayEnvironmentForTests(
             activeOrganizationID: activeOrganizationID,
-            clientConfigured: false
+            clientConfigured: true
+        )
+        await fixture.appState._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(id: activeOrganizationID, name: "Active Org", role: "owner")],
+            activeOrganizationID: activeOrganizationID,
+            ready: true
         )
         fixture.appState._debugSetMediaRecoveryRemoteSnapshotForTests(
             AppState.DebugDivergenceRemoteInput(
@@ -2231,7 +2312,8 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             uploadStates: [("failed", 5, now)],
             propertyOrganizationID: wrongOrganizationID,
             metadataOrganizationID: wrongOrganizationID,
-            extraOrganizationIDs: [activeOrganizationID]
+            extraOrganizationIDs: [activeOrganizationID],
+            supabaseEnabled: true
         )
         defer {
             fixture.appState.shutdown()
@@ -2246,7 +2328,12 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         )
         await fixture.appState._debugSetOfflineReplayEnvironmentForTests(
             activeOrganizationID: activeOrganizationID,
-            clientConfigured: false
+            clientConfigured: true
+        )
+        await fixture.appState._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(id: activeOrganizationID, name: "Active Org", role: "owner")],
+            activeOrganizationID: activeOrganizationID,
+            ready: true
         )
         fixture.appState._debugSetMediaRecoveryRemoteSnapshotForTests(
             AppState.DebugDivergenceRemoteInput(
@@ -2263,7 +2350,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         )
 
         XCTAssertEqual(result.status, .blocked)
-        XCTAssertTrue(result.message.localizedCaseInsensitiveContains("remote property"))
+        XCTAssertTrue(result.message.localizedCaseInsensitiveContains("remote property"), result.message)
     }
 
     func testBackfillRunIsSingletonGuarded() async throws {
@@ -2338,7 +2425,6 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         }
 
         await MainActor.run {
-            fixture.appState.selectedPropertyID = fixture.propertyID
             fixture.appState._debugSetOfflineReplayEnvironmentForTests(
                 activeOrganizationID: activeOrganizationID,
                 ready: true,
@@ -2351,6 +2437,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
                 activeOrganizationID: activeOrganizationID,
                 ready: true
             )
+            fixture.appState.selectedPropertyID = fixture.propertyID
         }
 
         let candidates = fixture.appState._debugDiscoverPendingSupabaseMediaBackfillCandidates()

@@ -14502,6 +14502,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @State private var fastLaneSessionActionsSummaryGeneration: UInt64 = 0
     @State private var fastLaneSideControlCounts: AppState.FastRuntimePreviewSideControlCounts = .empty
     @State private var fastLaneSideControlPayload: AppState.FastRuntimePreviewSideControlPayload = .empty
+    @State private var fastLaneMediaUploadStatesByShotID: [UUID: String] = [:]
     @State private var fastLaneDeferredReferencePayload = FastLaneDeferredReferencePayload()
     @State private var fastLaneMissingIssueAngleByID: [UUID: Int] = [:]
     @State private var isLoadingFastLaneSideControlSheet: Bool = false
@@ -14699,6 +14700,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 .zIndex(600)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .scoutPersistentDataDidChange)) { _ in
+            fastLaneMediaUploadStatesByShotID = appState.operationalMediaUploadStates(
+                propertyID: context.propertyID,
+                sessionID: context.sessionID
+            )
+        }
         .onChange(of: appState.isNetworkAvailable) { _, isAvailable in
             if isAvailable, !isFastLaneExiting, !isFastLaneInitialReferenceSyncPending {
                 refreshFastLaneSideControlCounts(force: true)
@@ -14725,6 +14732,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         }
         .onAppear {
             cameraViewAppearedAt = Date()
+            fastLaneMediaUploadStatesByShotID = appState.operationalMediaUploadStates(
+                propertyID: context.propertyID,
+                sessionID: context.sessionID
+            )
             indexFastLanePropertyLocalImages()
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             refreshCameraChromeGlyphRotation()
@@ -14956,6 +14967,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 isHydrating: isLoadingFastLaneSideControlSheet || isFastLaneInitialReferenceSyncPending,
                 currentSessionID: context.sessionID,
                 sessionShotIDs: fastLaneCurrentSessionShotIDs(),
+                uploadStatesByShotID: fastLaneMediaUploadStatesByShotID,
                 resolvedThumbnailPathByID: fastLaneIssueThumbnailPathByID,
                 referencePathByID: fastLaneIssueReferencePathByID,
                 angleIndexByIssueID: fastLaneIssueAngleIndexByID(
@@ -15012,6 +15024,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 currentSessionStartedAt: context.createdAt,
                 currentSessionEndedAt: nil,
                 currentSessionShotIDs: fastLaneCurrentSessionShotIDs(),
+                uploadStatesByShotID: fastLaneMediaUploadStatesByShotID,
                 canChangeShotLifecycle: context.canCapture,
                 isBaselineSession: false,
                 allowReferenceFallback: true,
@@ -16579,6 +16592,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                             )
                         }
                         pruningFinishedAt = Date()
+                        Task(priority: .utility) {
+                            await appState.uploadFastRuntimeOriginalIfNeeded(
+                                context: context,
+                                shot: savedShot
+                            )
+                        }
                     }
                     await MainActor.run {
                         var uiPhases: FastRuntimePreviewUIPhases?
