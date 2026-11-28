@@ -18974,10 +18974,67 @@ final class AppState: ObservableObject {
         let metadata: SnapshotSessionModeMetadata
     }
 
+    /// Reclaim an old installation's draft only after its checkpoint and media
+    /// have passed the normal verified restore path. The server repeats the
+    /// ownership and completeness checks atomically before moving the lock.
+    @MainActor
+    func tryRecoverVerifiedDraftForPropertyTap(propertyID: UUID) async -> Bool {
+        guard backendFeatureFlags.supabaseEnabled,
+              let organizationID = activeOrganizationID,
+              let actorID = authenticatedSupabaseUser?.id,
+              let record = propertyStatusByPropertyID[propertyID],
+              record.orgID == organizationID,
+              record.status == .draft,
+              let sessionID = record.draftSessionID,
+              (record.ownerUserID ?? record.updatedBy) == actorID,
+              let oldDeviceID = normalizedSupabaseText(record.ownerDeviceID),
+              oldDeviceID != currentDeviceIdentifier(),
+              Date().timeIntervalSince(max(record.heartbeatAt ?? record.updatedAt, record.updatedAt)) >= 600,
+              let draftCheckpointRepository else { return false }
+
+        do {
+            let rows = try await fetchSessionSnapshotRows(
+                snapshotID: nil, propertyID: propertyID, sessionID: sessionID
+            )
+            guard let checkpoint = rows.first(where: {
+                $0.orgID == organizationID && $0.propertyID == propertyID &&
+                $0.sessionID == sessionID && $0.snapshotKind == "draft" &&
+                $0.sessionStatus == "draft" && !$0.isSealed &&
+                $0.createdBy == actorID && $0.shotCount > 0 &&
+                $0.mediaManifestCount == $0.shotCount &&
+                $0.supabaseStorageMetadataCount == $0.shotCount &&
+                $0.missingLocalOriginalsCount == 0
+            }) else { return false }
+
+            let restore = await hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+                propertyID: propertyID, activeOrganizationID: organizationID,
+                targetSessionID: sessionID
+            )
+            guard restore.allowed, restore.sessionID == sessionID,
+                  restore.sourceSnapshotID == checkpoint.id,
+                  restore.hydratedShotCount == checkpoint.shotCount else { return false }
+
+            let outcome = try await draftCheckpointRepository.claimRecoveredDraft(
+                propertyID: propertyID, sessionID: sessionID,
+                snapshotID: checkpoint.id, deviceID: currentDeviceIdentifier()
+            )
+            guard outcome == "claimed" || outcome == "already_owned" else {
+                print("[DraftRecovery] propertyID=\(propertyID) claim=\(outcome)")
+                return false
+            }
+            print("[DraftRecovery] propertyID=\(propertyID) claim=\(outcome) shots=\(restore.hydratedShotCount)")
+            return true
+        } catch {
+            print("[DraftRecovery] propertyID=\(propertyID) error=\(error)")
+            return false
+        }
+    }
+
     @discardableResult
     func hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
         propertyID: UUID,
         activeOrganizationID: UUID,
+        targetSessionID: UUID? = nil,
         checkedAt: Date = Date()
     ) async -> SessionSnapshotHydrationResult {
         guard backendFeatureFlags.supabaseEnabled,
@@ -19004,7 +19061,7 @@ final class AppState: ObservableObject {
             let rows = try await fetchSessionSnapshotRows(
                 snapshotID: nil,
                 propertyID: propertyID,
-                sessionID: nil
+                sessionID: targetSessionID
             )
             let sortedRows = rows
                 .filter { $0.propertyID == propertyID && $0.orgID == activeOrganizationID }

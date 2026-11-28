@@ -4203,6 +4203,21 @@ struct SessionHubView: View {
                 guard tapToken == propertyTapToken else { return }
 
                 if let block = decision?.block {
+                    if await appState.tryRecoverVerifiedDraftForPropertyTap(propertyID: property.id) {
+                        guard tapToken == propertyTapToken else { return }
+                        let retryDecision = await appState.evaluateFreshPropertyTapEntryPreflight(
+                            propertyID: property.id, context: "home_property_tap_recovered_draft"
+                        )
+                        guard tapToken == propertyTapToken else { return }
+                        if retryDecision?.block == nil {
+                            _ = await baselineCheck.value
+                            guard tapToken == propertyTapToken else { return }
+                            continueAcceptedPropertyTap(
+                                property, tapToken: tapToken, didFreshEntryPreflight: true
+                            )
+                            return
+                        }
+                    }
                     baselineCheck.cancel()
                     isOpeningProperty = false
                     fastLaneOpeningProperty = nil

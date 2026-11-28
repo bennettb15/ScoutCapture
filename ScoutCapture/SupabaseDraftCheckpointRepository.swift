@@ -45,6 +45,18 @@ struct SupabaseDraftCheckpointRepository: DraftCheckpointRepository {
             .value
     }
 
+    func claimRecoveredDraft(
+        propertyID: UUID, sessionID: UUID, snapshotID: UUID, deviceID: String
+    ) async throws -> String {
+        try await (try client.rpc(
+            "claim_verified_draft_recovery",
+            params: RecoveredDraftClaimPayload(
+                targetPropertyID: propertyID, targetSessionID: sessionID,
+                targetSnapshotID: snapshotID, targetDeviceID: deviceID
+            )
+        )).execute().value
+    }
+
     func count(sessionID: UUID) async throws -> Int {
         let rows: [SnapshotID] = try await client.from("session_snapshots")
             .select("id")
@@ -58,4 +70,18 @@ struct SupabaseDraftCheckpointRepository: DraftCheckpointRepository {
 
 private struct SnapshotID: Decodable {
     let id: UUID
+}
+
+private struct RecoveredDraftClaimPayload: Encodable {
+    let targetPropertyID: UUID
+    let targetSessionID: UUID
+    let targetSnapshotID: UUID
+    let targetDeviceID: String
+
+    enum CodingKeys: String, CodingKey {
+        case targetPropertyID = "target_property_id"
+        case targetSessionID = "target_session_id"
+        case targetSnapshotID = "target_snapshot_id"
+        case targetDeviceID = "target_device_id"
+    }
 }
