@@ -136,6 +136,50 @@ final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
         XCTAssertEqual(selectedDraft.summary?.photoCount, 1)
     }
 
+    func testFastDraftResumeUsesSavedCaptureTimeWhenIndexStartWasReset() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FastDraftResetStart-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalStore(testStorageRootURL: root)
+        let org = try store.createOrganization(Organization(name: "Test Organization"))
+        let property = try store.createProperty(Property(orgId: org.id, name: "Recovered Property"))
+        let suiteName = "FastDraftResetStart-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(false, forKey: "supabase_enabled")
+        defaults.set(false, forKey: "supabase_read_enabled")
+        defaults.set(false, forKey: "shadow_write_enabled")
+        let appState = AppState(localStore: store, userDefaults: defaults)
+        defer { appState.shutdown() }
+        appState._debugRefreshPropertiesLocallyForTests()
+        let resetStart = Date()
+        let capturedAt = resetStart.addingTimeInterval(-3_600)
+        let context = ActiveCaptureContext(
+            sessionID: UUID(), propertyID: property.id, orgID: org.id,
+            sessionType: .fullDocumentation, ownerUserID: nil, ownerEmail: nil,
+            ownerDeviceID: try XCTUnwrap(defaults.string(forKey: "scoutcapture.deviceIdentifier.v1")),
+            createdAt: resetStart, status: .draft, statusReason: "recovered_reset_start"
+        )
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { renderer in
+            UIColor.blue.setFill()
+            renderer.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        let save = await appState.saveFastRuntimePrototypeCapture(
+            data: try XCTUnwrap(image.jpegData(compressionQuality: 0.8)),
+            context: context,
+            capturedAt: capturedAt,
+            metadataContext: AppState.FastRuntimeCaptureMetadataContext(
+                locationMode: "Exterior", building: "B1", elevation: "North",
+                detailType: "Overview", angleIndex: 1, isGuided: true
+            )
+        )
+        XCTAssertTrue(save.success, save.errorMessage ?? "")
+        let resumed = try XCTUnwrap(appState.fastRuntimeDraftResumeState(for: property.id))
+        let resumedStart = try XCTUnwrap(resumed.context?.createdAt)
+        XCTAssertLessThanOrEqual(resumedStart.timeIntervalSince1970,
+                                 capturedAt.timeIntervalSince1970)
+    }
+
     func testFlaggedGuidedCaptureKeepsOnePhotoAndCreatesAnActiveIssue() async throws {
         let externalRoot = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
         let root = externalRoot.appendingPathComponent("FlaggedGuidedCapture-\(UUID().uuidString)", isDirectory: true)

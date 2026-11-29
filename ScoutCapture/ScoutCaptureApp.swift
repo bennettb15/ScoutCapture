@@ -934,7 +934,7 @@ struct SessionHubView: View {
     @State private var hubTransientStatusToastToken: Int = 0
     @State private var isSearchExpanded: Bool = false
     @State private var searchQuery: String = ""
-    @State private var manualRefreshRotation: Double = 0
+    @State private var manualRefreshInFlight = false
     @FocusState private var isSearchFieldFocused: Bool
     @State private var propertyListFilter: PropertyListFilter = .all
     @State private var showCalendarComingSoonPopup: Bool = false
@@ -1549,10 +1549,12 @@ struct SessionHubView: View {
     }
 
     private func runManualPropertyRefresh() {
-        withAnimation(.linear(duration: 0.9)) {
-            manualRefreshRotation += 360
-        }
+        guard !manualRefreshInFlight else { return }
+        manualRefreshInFlight = true
         Task {
+            defer { manualRefreshInFlight = false }
+            // Foreground refresh already updates property status and schedules
+            // entry-lock checks. Avoid repeating the lock call from this button.
             await appState.refreshPropertiesAwaitingForegroundRefresh()
             if let propertyID = appState.selectedPropertyID,
                let orgID = appState.activeOrganizationID {
@@ -1561,10 +1563,6 @@ struct SessionHubView: View {
                     activeOrganizationID: orgID
                 )
             }
-            await appState.refreshLightweightPropertyEntryLocks(
-                propertyIDs: filteredActiveProperties.map(\.id),
-                reason: "manual_home_refresh"
-            )
         }
     }
 
@@ -2258,10 +2256,16 @@ struct SessionHubView: View {
                         Button {
                             runManualPropertyRefresh()
                         } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 20, weight: .medium))
-                                .rotationEffect(.degrees(manualRefreshRotation))
-                                .foregroundColor(buttonLabel)
+                            Group {
+                                if manualRefreshInFlight {
+                                    ProgressView()
+                                        .tint(buttonLabel)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 20, weight: .medium))
+                                        .foregroundColor(buttonLabel)
+                                }
+                            }
                                 .frame(width: 42, height: 42)
                                 .background(buttonFill)
                                 .clipShape(Circle())
@@ -2271,7 +2275,8 @@ struct SessionHubView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Refresh properties")
+                        .disabled(manualRefreshInFlight)
+                        .accessibilityLabel(manualRefreshInFlight ? "Refreshing properties" : "Refresh properties")
 
                         Spacer(minLength: 0)
                         Button {
@@ -4181,6 +4186,17 @@ struct SessionHubView: View {
         }
     }
 
+    @MainActor
+    private func repairFastDraftStartBeforeEntry(propertyID: UUID) async {
+        let draftSessionID = appState.fastRuntimeDraftsByPropertyID[propertyID]?.sessionID
+            ?? appState.propertyStatusRecord(for: propertyID)?.draftSessionID
+        guard let draftSessionID else { return }
+        await appState.repairRecoveredDraftStartIfNeeded(
+            propertyID: propertyID,
+            sessionID: draftSessionID
+        )
+    }
+
     private func continueAcceptedPropertyTap(
         _ property: Property,
         tapToken: Int,
@@ -4216,6 +4232,8 @@ struct SessionHubView: View {
                         if retryDecision?.block == nil {
                             _ = await baselineCheck.value
                             guard tapToken == propertyTapToken else { return }
+                            await repairFastDraftStartBeforeEntry(propertyID: property.id)
+                            guard tapToken == propertyTapToken else { return }
                             continueAcceptedPropertyTap(
                                 property, tapToken: tapToken, didFreshEntryPreflight: true
                             )
@@ -4237,6 +4255,8 @@ struct SessionHubView: View {
                 }
 
                 _ = await baselineCheck.value
+                guard tapToken == propertyTapToken else { return }
+                await repairFastDraftStartBeforeEntry(propertyID: property.id)
                 guard tapToken == propertyTapToken else { return }
 
                 continueAcceptedPropertyTap(
@@ -17747,9 +17767,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             guidedShot.shot?.imageLocalIdentifier
         ]
         .compactMap(fastLaneTrimmedNonEmpty)
-        // Keep the historical session/shot identity even when its local file
-        // has been offloaded, so the reference can be fetched again.
-        return candidates.first(where: { fastLaneExistingLocalPath($0) != nil }) ?? candidates.first
+        // Keep historical references eligible for later download, but do not
+        // turn a confirmed missing photo from this session into a reference.
+        return candidates.first(where: { fastLaneExistingLocalPath($0) != nil }) ??
+            candidates.first(where: { !fastLanePathBelongsToCurrentSession($0) })
     }
 
     private func fastLaneLocalShotRecords() -> [AppState.FastRuntimePrototypeShotRecord] {
@@ -18360,11 +18381,20 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let requests = (fastLaneSideControlPayload.guidedShots + fastLaneSideControlPayload.retiredGuidedShots)
             .compactMap { guidedShot -> AppState.OperationalMediaHydrationRequest? in
                 guard fastLaneGuidedDisplayImagePath(for: guidedShot) == nil else { return nil }
+                let storedPath = guidedShot.shot?.imageLocalIdentifier
+                    ?? guidedShot.referenceImagePath
+                    ?? guidedShot.referenceImageLocalIdentifier
+                // A current-session row with no shot has already returned to
+                // Pending after a confirmed missing original. Do not retry its
+                // obsolete photo path as a historical reference.
+                if guidedShot.shot == nil,
+                   let storedPath,
+                   fastLanePathBelongsToCurrentSession(storedPath) {
+                    return nil
+                }
                 return fastLanePanelHydrationRequest(
                     shotID: guidedShot.shot?.id,
-                    storedPath: guidedShot.shot?.imageLocalIdentifier
-                        ?? guidedShot.referenceImagePath
-                        ?? guidedShot.referenceImageLocalIdentifier
+                    storedPath: storedPath
                 )
             }
         scheduleFastLanePanelMediaHydration(requests, kind: .guided)

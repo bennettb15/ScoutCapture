@@ -49916,7 +49916,18 @@ final class AppState: ObservableObject {
 
         let localSessionStart = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
             .first(where: { $0.id == summary.sessionID && $0.status == .draft })?.startedAt
-        let originalStart = localSessionStart.map { min($0, summary.createdAt) } ?? summary.createdAt
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let savedCaptureRecords = (try? Data(contentsOf: metadataURL))
+            .flatMap { try? decoder.decode([FastRuntimePrototypeShotRecord].self, from: $0) } ?? []
+        let firstSavedCapture = savedCaptureRecords
+            .filter { $0.sessionID == summary.sessionID && $0.propertyID == propertyID }
+            .map(\.capturedAt).min()
+        // Fast capture may resume through its draft index before the local
+        // session timestamp is repaired. Saved shot time is a safe lower
+        // bound for the checklist's current-session test.
+        let originalStart = [summary.createdAt, localSessionStart, firstSavedCapture]
+            .compactMap { $0 }.min() ?? summary.createdAt
         return FastRuntimeDraftResumeState(
             propertyID: propertyID,
             propertyName: propertyName,
