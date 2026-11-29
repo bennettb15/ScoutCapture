@@ -105,6 +105,16 @@ final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
         XCTAssertEqual(appState.propertyRowDraftCount, 1)
         XCTAssertEqual(appState.fastRuntimeDraftResumeState(for: property.id)?.context?.sessionID,
                        context.sessionID)
+        // A recovered session can have an older verified start than its fast
+        // draft index. Guided must use the session start for captured status.
+        var restoredSession = try XCTUnwrap(indexed.first)
+        restoredSession.startedAt = context.createdAt.addingTimeInterval(-120)
+        _ = try store.upsertSession(restoredSession)
+        let resumedStart = try XCTUnwrap(
+            appState.fastRuntimeDraftResumeState(for: property.id)?.context?.createdAt
+        )
+        XCTAssertEqual(resumedStart.timeIntervalSince1970,
+                       restoredSession.startedAt.timeIntervalSince1970, accuracy: 1)
         XCTAssertEqual(appState.preferredPropertyEntrySessionID(for: property.id), context.sessionID)
 
         // An older indexed draft must not displace a newer interrupted capture.

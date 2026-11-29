@@ -26095,6 +26095,10 @@ struct PropertySessionView: View {
 
         case .lockedByCurrentUser:
             let desiredSessionID = lightweightStatus.lockSessionID ?? targetSessionID
+            await appState.repairRecoveredDraftStartIfNeeded(
+                propertyID: propertyID,
+                sessionID: desiredSessionID
+            )
             let loadedSession: Session?
             if appState.currentSession?.propertyID == propertyID,
                appState.currentSession?.id == desiredSessionID,

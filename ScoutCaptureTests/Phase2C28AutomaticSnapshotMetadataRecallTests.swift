@@ -4,6 +4,37 @@ import Storage
 @testable import ScoutCapture
 
 @MainActor
+private final class DraftStartSessionReader: SessionReadRepository {
+    let startedAt: Date
+
+    init(startedAt: Date) { self.startedAt = startedAt }
+
+    func ids(organizationID: UUID, propertyID: UUID, sessionID: UUID?) async throws -> [UUID] { [] }
+    func activityLookup(ids: [UUID]) async throws -> [SessionActivityLookupRecord] { [] }
+    func delta(organizationID: UUID, updatedAfter: Date?) async throws -> [RemoteSessionDeltaRecord] { [] }
+    func updatedAt(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> Date? { nil }
+    func divergence(organizationID: UUID) async throws -> [DivergenceRemoteSessionRecord] { [] }
+    func remoteOnlyDetails(organizationID: UUID) async throws -> [RemoteOnlySessionDetailSessionRecord] { [] }
+    func canonical(organizationID: UUID, propertyID: UUID, sessionID: UUID?) async throws -> [CanonicalReadRemoteSessionRecord] { [] }
+    func canonical(ids: [UUID]) async throws -> [CanonicalReadRemoteSessionRecord] { [] }
+    func activeParent(sessionID: UUID) async throws -> SessionSnapshotRemoteSessionPreflightRow? { nil }
+    func lifecycle(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> RemoteSessionLifecycleReplayRecord? { nil }
+    func coordination(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> RemoteSessionCoordinationRecord? { nil }
+    func deletePreflight(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> RemoteSessionDeletePreflightRecord? { nil }
+    func activePropertySessions(propertyID: UUID, organizationID: UUID) async throws -> [RemotePropertySessionLockRecord] { [] }
+    func identities(organizationID: UUID) async throws -> [SessionIdentityRecord] { [] }
+    func identity(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> SessionIdentityRecord? {
+        let date = ISO8601DateFormatter().string(from: startedAt)
+        return SessionIdentityRecord(id: sessionID, orgID: organizationID, propertyID: propertyID,
+                                     title: nil, status: "draft", startedAt: date)
+    }
+    func reportSession(sessionID: UUID, propertyID: UUID) async throws -> FastRuntimeReportRemoteSessionRecord? { nil }
+    func finalizedCandidates(propertyID: UUID, organizationID: UUID) async throws -> [RemoteSessionDeltaRecord] { [] }
+    func captureProfile(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> SessionCaptureProfileWriteResult? { nil }
+    func recentlyDeleted(organizationID: UUID, propertyID: UUID?) async throws -> [SessionRecentlyDeletedRecord] { [] }
+}
+
+@MainActor
 final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
     func testRetakePredecessorUsesPersistedGuidedPhotoAcrossScopedCameraView() throws {
         let fixture = try makeFixture()
@@ -127,7 +158,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         draftOriginalData: Data? = nil,
         downloadedDraftOriginalData: Data? = nil,
         draftOriginalDownloadError: Error? = nil,
-        ordinaryGuided: Bool = false
+        ordinaryGuided: Bool = false,
+        sessionReadRepository: (any SessionReadRepository)? = nil
     ) throws -> Fixture {
         let orgID = UUID()
         let propertyID = UUID()
@@ -212,6 +244,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             localStore: deviceBStore,
             userDefaults: deviceBDefaults,
             environment: environment(),
+            sessionReadRepository: sessionReadRepository,
             sessionSnapshotRowsFetchOverride: { _, requestedPropertyID, requestedSessionID in
                 XCTAssertEqual(requestedPropertyID, propertyID)
                 XCTAssertNil(requestedSessionID)
@@ -630,8 +663,56 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         XCTAssertEqual(restored.shots.first?.noteText, "snapshot metadata hydration test")
         XCTAssertEqual(restored.issues.first?.currentReason, "snapshot metadata hydration test")
         XCTAssertEqual(restored.guidedShots.first?.shot?.imageLocalIdentifier, path.path)
-        XCTAssertEqual(try fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).first?.notes,
-                       "Draft session note")
+        XCTAssertEqual(restored.startedAt, fixture.session.startedAt)
+        let storedSession = try XCTUnwrap(
+            fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).first
+        )
+        XCTAssertEqual(storedSession.startedAt, fixture.session.startedAt)
+        XCTAssertEqual(storedSession.notes, "Draft session note")
+
+        // The lightweight entry fallback must not turn older verified photos
+        // into pending tasks by replacing the original session start with now.
+        let resumed = try XCTUnwrap(fixture.appState.rebuildLightweightCurrentUserSessionShell(
+            propertyID: fixture.property.id,
+            sessionID: fixture.session.id,
+            sessionType: .fullDocumentation
+        ))
+        XCTAssertEqual(resumed.startedAt, fixture.session.startedAt)
+        XCTAssertEqual(fixture.appState.materialDraftCaptureCount(for: resumed), 1)
+    }
+
+    func testRecoveredDraftRepairsResetStartBeforeGuidedEntry() async throws {
+        let originalStart = Date(timeIntervalSinceReferenceDate: 100)
+        let reader = DraftStartSessionReader(startedAt: originalStart)
+        let fixture = try makeFixture(
+            draftOriginalData: Data("verified draft original".utf8),
+            sessionReadRepository: reader
+        )
+        let result = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id,
+            activeOrganizationID: fixture.orgID
+        )
+        XCTAssertTrue(result.allowed)
+        var broken = try XCTUnwrap(
+            fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).first
+        )
+        broken.startedAt = Date(timeIntervalSinceReferenceDate: 5_000)
+        _ = try fixture.deviceBStore.upsertSession(broken)
+        XCTAssertEqual(fixture.appState.materialDraftCaptureCount(for: broken), 0)
+
+        await fixture.appState.repairRecoveredDraftStartIfNeeded(
+            propertyID: fixture.property.id,
+            sessionID: fixture.session.id
+        )
+        let repaired = try XCTUnwrap(
+            fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).first
+        )
+        XCTAssertEqual(repaired.startedAt, originalStart)
+        XCTAssertEqual(fixture.appState.materialDraftCaptureCount(for: repaired), 1)
+        XCTAssertEqual(try fixture.deviceBStore.loadSessionMetadata(
+            propertyID: fixture.property.id,
+            sessionID: fixture.session.id
+        ).startedAt, originalStart)
     }
 
     func testDraftCheckpointReturnsConfirmedMissingCloudOriginalToPending() async throws {

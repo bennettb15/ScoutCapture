@@ -19841,6 +19841,12 @@ final class AppState: ObservableObject {
 
         existing.propertyID = propertyID
         existing.sessionID = sessionID
+        // A fresh-device media download can create placeholder metadata with
+        // today's start before the verified draft snapshot is applied. Keep
+        // the checkpoint's original start for its recovered captures.
+        if snapshot.status == .draft, snapshot.startedAt < existing.startedAt {
+            existing.startedAt = snapshot.startedAt
+        }
         // Capture mode is fixed when the session starts. A local lifecycle
         // update cannot override the mode in its sealed snapshot.
         existing.sessionType = snapshot.sessionType
@@ -41964,6 +41970,12 @@ final class AppState: ObservableObject {
 
     func prepareInitialHomePropertyListForDisplay(reason: String) async {
         await prepareInitialPropertyListForDisplay(reason: reason)
+        guard !Task.isCancelled else { return }
+        // The home view may start its polling task before the first property
+        // status rows arrive. Check recoverable drafts as soon as they do.
+        Task { @MainActor [weak self] in
+            await self?.recoverVerifiedDraftsOnHome()
+        }
     }
 
     func refreshVisiblePropertyStatusForHome(reason: String) async {
@@ -41981,7 +41993,8 @@ final class AppState: ObservableObject {
 
     @MainActor
     private func recoverVerifiedDraftsOnHome() async {
-        guard let actorID = authenticatedSupabaseUser?.id,
+        guard currentSession == nil,
+              let actorID = authenticatedSupabaseUser?.id,
               let orgID = activeOrganizationID, isNetworkAvailable else { return }
         let deviceID = currentDeviceIdentifier()
         let candidates = propertyStatusByPropertyID.values.filter { record in
@@ -42188,7 +42201,11 @@ final class AppState: ObservableObject {
             return
         }
 
-        await performForegroundRemotePropertyRefresh()
+        if await performForegroundRemotePropertyRefresh() {
+            Task { @MainActor [weak self] in
+                await self?.recoverVerifiedDraftsOnHome()
+            }
+        }
     }
 
     func refreshPropertiesInBackground() {
@@ -49897,6 +49914,9 @@ final class AppState: ObservableObject {
             )
         }
 
+        let localSessionStart = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+            .first(where: { $0.id == summary.sessionID && $0.status == .draft })?.startedAt
+        let originalStart = localSessionStart.map { min($0, summary.createdAt) } ?? summary.createdAt
         return FastRuntimeDraftResumeState(
             propertyID: propertyID,
             propertyName: propertyName,
@@ -49910,7 +49930,7 @@ final class AppState: ObservableObject {
                 ownerUserID: summary.ownerUserID,
                 ownerEmail: summary.ownerEmail,
                 ownerDeviceID: summary.ownerDeviceID,
-                createdAt: summary.createdAt,
+                createdAt: originalStart,
                 status: .draft,
                 statusReason: "fast_runtime_draft_resume"
             ),
@@ -50901,6 +50921,51 @@ final class AppState: ObservableObject {
         return userMatches || deviceMatches
     }
 
+    @MainActor
+    func repairRecoveredDraftStartIfNeeded(propertyID: UUID, sessionID: UUID) async {
+        guard canAccessProperty(propertyID),
+              let organizationID = activeOrganizationID,
+              let reader = sessionReadRepository,
+              var session = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+                .first(where: { $0.id == sessionID && $0.status == .draft && !$0.isSealed }),
+              let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
+              metadata.status == .draft, !metadata.isSealed else { return }
+
+        let capturedDates = metadata.shots.compactMap { shot -> Date? in
+            let captureKind = normalizedSupabaseText(shot.captureKind)?.lowercased()
+            guard shot.lifecycleState.isActiveForDefaultWorkflows,
+                  captureKind != "reference", captureKind != "reclassified",
+                  captureKind != "restored", captureKind != "historical",
+                  localStore.resolveSessionRelativeFileURL(
+                    propertyID: propertyID,
+                    sessionID: sessionID,
+                    relativePath: shot.originalRelativePath
+                  ) != nil else { return nil }
+            return shot.createdAt
+        }
+        guard let firstCapture = capturedDates.min(), firstCapture < session.startedAt else { return }
+
+        do {
+            guard let remote = try await reader.identity(
+                sessionID: sessionID,
+                propertyID: propertyID,
+                organizationID: organizationID
+            ), remote.status == Session.Status.draft.rawValue,
+                  let originalStart = parseSupabaseDateString(remote.startedAt),
+                  originalStart <= firstCapture,
+                  originalStart < session.startedAt,
+                  activeOrganizationID == organizationID,
+                  canAccessProperty(propertyID) else { return }
+            session.startedAt = originalStart
+            _ = try localStore.upsertSession(session)
+            if currentSession?.id == sessionID { currentSession = session }
+            reloadSessionCache(for: propertyID)
+            print("[DraftRecovery] repaired_session_start propertyID=\(propertyID) sessionID=\(sessionID)")
+        } catch {
+            print("[DraftRecovery] session_start_repair_failed propertyID=\(propertyID) error=\(error)")
+        }
+    }
+
     @discardableResult
     func rebuildLightweightCurrentUserSessionShell(
         propertyID: UUID,
@@ -50910,16 +50975,34 @@ final class AppState: ObservableObject {
         guard canAccessProperty(propertyID) else { return nil }
         let inheritedCaptureProfile = properties.first(where: { $0.id == propertyID })?.captureProfile ??
             allProperties.first(where: { $0.id == propertyID })?.captureProfile
-        let session = Session(
+        let storedSession = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+            .first(where: { $0.id == sessionID && $0.status == .draft && !$0.isSealed && $0.deletedAt == nil })
+        let restoredMetadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
+        let verifiedDraftMetadata = restoredMetadata.flatMap { metadata -> SessionMetadata? in
+            metadata.propertyID == propertyID && metadata.sessionID == sessionID &&
+                metadata.status == .draft && !metadata.isSealed ? metadata : nil
+        }
+        // A lightweight entry can miss the restored session index while its
+        // verified metadata and originals are already on disk. Keep the
+        // original start so those photos remain captured in this session.
+        var session = storedSession ?? Session(
             id: sessionID,
             propertyID: propertyID,
-            sessionType: sessionType,
-            startedAt: Date(),
+            sessionType: verifiedDraftMetadata?.sessionType ?? sessionType,
+            fullDocumentationMode: verifiedDraftMetadata?.fullDocumentationMode ?? .completeCapture,
+            startedAt: verifiedDraftMetadata?.startedAt ?? Date(),
             status: .draft,
             endedAt: nil,
             exportedAt: nil,
             captureProfile: inheritedCaptureProfile
         )
+        if let verifiedDraftMetadata, session.startedAt != verifiedDraftMetadata.startedAt {
+            session.startedAt = verifiedDraftMetadata.startedAt
+            if storedSession != nil, let persisted = try? localStore.upsertSession(session) {
+                session = persisted
+                reloadSessionCache(for: propertyID)
+            }
+        }
         selectedPropertyID = propertyID
         currentSession = session
         recordDraftSessionReuseDecision(
