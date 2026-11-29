@@ -11318,7 +11318,9 @@ final class AppState: ObservableObject {
               supabaseConfiguration.isApprovedV2BackendTarget,
               isNetworkAvailable,
               !requiresAuthentication || (isAuthenticationReady && isOrganizationContextReady) else { return }
-        for property in (try? localStore.fetchProperties()) ?? [] {
+        // The authenticated property list has already been scoped to the active
+        // organization. Local property files can still carry a pre-cutover org ID.
+        for property in properties {
             guard canAccessOrganization(property.orgId) else { continue }
             for session in (try? localStore.fetchSessions(propertyID: property.id)) ?? []
                 where session.status == .draft && session.deletedAt == nil {
@@ -11335,7 +11337,8 @@ final class AppState: ObservableObject {
               let session = (try? localStore.fetchSessions(propertyID: propertyID))?
                 .first(where: { $0.id == sessionID && $0.status == .draft && $0.deletedAt == nil }),
               var metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
-              let orgID = metadata.orgID ?? properties.first(where: { $0.id == propertyID })?.orgId,
+              let property = properties.first(where: { $0.id == propertyID }),
+              let orgID = property.orgId,
               canAccessOrganization(orgID) else { return }
         guard inFlightDraftCheckpointSessionIDs.insert(sessionID).inserted else {
             pendingDraftCheckpointSessionIDs.insert(sessionID)
@@ -11348,7 +11351,24 @@ final class AppState: ObservableObject {
             }
         }
         do {
-            if metadata.orgID != orgID {
+            if let persistedProperty = try localStore.fetchProperties().first(where: { $0.id == propertyID }),
+               persistedProperty.orgId != orgID {
+                _ = try localStore.repairPropertyOrgIDForSessionSnapshotValidation(
+                    propertyID: propertyID,
+                    canonicalOrgID: orgID,
+                    organizationName: activeOrganization?.name ?? "Remote Organization"
+                )
+            }
+            // loadSessionMetadata normalizes the org ID in memory from the
+            // current property. Check the saved JSON as well so an old ID does
+            // not remain on disk after the checkpoint succeeds.
+            let savedSessionData = try Data(contentsOf: localStore.sessionJSONURL(
+                propertyID: propertyID, sessionID: sessionID
+            ))
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let savedMetadata = try decoder.decode(SessionMetadata.self, from: savedSessionData)
+            if savedMetadata.orgID != orgID {
                 metadata.orgID = orgID
                 try localStore.saveSessionMetadataAtomically(
                     propertyID: propertyID, sessionID: sessionID, metadata: metadata
@@ -53609,6 +53629,7 @@ final class AppState: ObservableObject {
                 error: nil,
                 fingerprint: mergedPayload.fingerprint
             )
+            scheduleAllDraftCheckpoints()
             return true
         } catch {
             if await resolveOrganizationAccessAfterRemotePropertyFailure(
