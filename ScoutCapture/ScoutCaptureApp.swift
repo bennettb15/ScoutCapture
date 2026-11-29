@@ -1553,6 +1553,9 @@ struct SessionHubView: View {
         manualRefreshInFlight = true
         Task {
             defer { manualRefreshInFlight = false }
+            // Let SwiftUI commit the icon's continuous symbol animation before
+            // local refresh reconciliation occupies the main actor.
+            try? await Task.sleep(for: .milliseconds(60))
             // Foreground refresh already updates property status and schedules
             // entry-lock checks. Avoid repeating the lock call from this button.
             await appState.refreshPropertiesAwaitingForegroundRefresh()
@@ -2256,16 +2259,14 @@ struct SessionHubView: View {
                         Button {
                             runManualPropertyRefresh()
                         } label: {
-                            Group {
-                                if manualRefreshInFlight {
-                                    ProgressView()
-                                        .tint(buttonLabel)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                        .font(.system(size: 20, weight: .medium))
-                                        .foregroundColor(buttonLabel)
-                                }
-                            }
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundColor(buttonLabel)
+                                .symbolEffect(
+                                    .rotate.wholeSymbol,
+                                    options: .repeat(.continuous),
+                                    isActive: manualRefreshInFlight
+                                )
                                 .frame(width: 42, height: 42)
                                 .background(buttonFill)
                                 .clipShape(Circle())
