@@ -935,6 +935,7 @@ struct SessionHubView: View {
     @State private var isSearchExpanded: Bool = false
     @State private var searchQuery: String = ""
     @State private var manualRefreshInFlight = false
+    @State private var manualRefreshRotation: Double = 0
     @FocusState private var isSearchFieldFocused: Bool
     @State private var propertyListFilter: PropertyListFilter = .all
     @State private var showCalendarComingSoonPopup: Bool = false
@@ -1551,11 +1552,18 @@ struct SessionHubView: View {
     private func runManualPropertyRefresh() {
         guard !manualRefreshInFlight else { return }
         manualRefreshInFlight = true
+        withAnimation(.linear(duration: 0.4)) {
+            manualRefreshRotation += 360
+        }
         Task {
             defer { manualRefreshInFlight = false }
-            // Let SwiftUI commit the icon's continuous symbol animation before
-            // local refresh reconciliation occupies the main actor.
-            try? await Task.sleep(for: .milliseconds(60))
+            // Finish the one quick turn before local reconciliation can block
+            // SwiftUI's animation work on the main actor.
+            do {
+                try await Task.sleep(for: .milliseconds(430))
+            } catch {
+                return
+            }
             // Foreground refresh already updates property status and schedules
             // entry-lock checks. Avoid repeating the lock call from this button.
             await appState.refreshPropertiesAwaitingForegroundRefresh()
@@ -2262,11 +2270,7 @@ struct SessionHubView: View {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 20, weight: .medium))
                                 .foregroundColor(buttonLabel)
-                                .symbolEffect(
-                                    .rotate.wholeSymbol,
-                                    options: .repeat(.continuous),
-                                    isActive: manualRefreshInFlight
-                                )
+                                .rotationEffect(.degrees(manualRefreshRotation))
                                 .frame(width: 42, height: 42)
                                 .background(buttonFill)
                                 .clipShape(Circle())
