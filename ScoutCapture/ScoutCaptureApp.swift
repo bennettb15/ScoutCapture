@@ -1986,13 +1986,13 @@ struct SessionHubView: View {
                                     chipLabel("Draft", tint: .orange)
                                 }
                                 if isRestoringDraft {
-                                    chipLabel("Moving Draft", tint: .blue)
+                                    chipLabel("Moving Draft", tint: .teal)
                                 }
                                 if isReadyToRestoreDraft {
-                                    chipLabel("Move Draft", tint: .blue)
+                                    chipLabel("Move Draft", tint: .teal)
                                 }
                                 if isWaitingForDraft {
-                                    chipLabel("On Another Device", tint: .blue)
+                                    chipLabel("On Another Device", tint: .teal)
                                 }
                                 if showLock {
                                     chipLabel(isDraftLocked ? "Draft Locked" : "Locked", tint: .red)
@@ -6395,10 +6395,10 @@ private final class PropertyListTableCell: UITableViewCell {
         addressLabel.isHidden = (addressLabel.text ?? "").isEmpty
         lockLabel.isHidden = !row.isLocked && row.draftRecoveryLabel == nil
         lockLabel.text = row.draftRecoveryLabel ?? (row.isDraftLocked ? "Draft Locked" : "Locked")
-        lockLabel.textColor = row.draftRecoveryLabel == nil ? .systemRed : .systemBlue
-        lockLabel.backgroundColor = (row.draftRecoveryLabel == nil ? UIColor.systemRed : .systemBlue).withAlphaComponent(0.15)
-        lockLabel.layer.borderColor = (row.draftRecoveryLabel == nil ? UIColor.systemRed : .systemBlue)
-            .withAlphaComponent(0.32).cgColor
+        let lockTint: UIColor = row.draftRecoveryLabel == nil ? .systemRed : .systemTeal
+        lockLabel.textColor = lockTint
+        lockLabel.backgroundColor = lockTint.withAlphaComponent(0.15)
+        lockLabel.layer.borderColor = lockTint.withAlphaComponent(0.32).cgColor
         archivedLabel.isHidden = !row.isArchived
         draftLabel.isHidden = row.isLocked || row.isArchived || !row.hasDraft || row.uploadProgressLabel != nil
         uploadRetryLabel.text = row.uploadProgressLabel ?? "\(row.pendingUploadCount) to upload"
