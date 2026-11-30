@@ -915,6 +915,7 @@ struct SessionHubView: View {
     @State private var transferredClaimPhotoCount: Int = 0
     @State private var fastLaneDraftIssue: FastLaneDraftIssue? = nil
     @State private var propertyEntryLockPrompt: PropertyEntryLockPrompt? = nil
+    @State private var isMovingDraft = false
     @State private var isCheckingStalePropertyLock = false
     @State private var stalePropertyLockMessage: String? = nil
     @State private var showOfflinePropertyEntryAlert: Bool = false
@@ -4253,26 +4254,10 @@ struct SessionHubView: View {
                 guard tapToken == propertyTapToken else { return }
 
                 if let block = decision?.block {
-                    if await appState.tryRecoverVerifiedDraftForPropertyTap(propertyID: property.id) {
-                        guard tapToken == propertyTapToken else { return }
-                        let retryDecision = await appState.evaluateFreshPropertyTapEntryPreflight(
-                            propertyID: property.id, context: "home_property_tap_recovered_draft"
-                        )
-                        guard tapToken == propertyTapToken else { return }
-                        if retryDecision?.block == nil {
-                            _ = await baselineCheck.value
-                            guard tapToken == propertyTapToken else { return }
-                            await repairFastDraftStartBeforeEntry(propertyID: property.id)
-                            guard tapToken == propertyTapToken else { return }
-                            continueAcceptedPropertyTap(
-                                property, tapToken: tapToken, didFreshEntryPreflight: true
-                            )
-                            return
-                        }
-                    }
                     baselineCheck.cancel()
                     isOpeningProperty = false
                     fastLaneOpeningProperty = nil
+                    stalePropertyLockMessage = nil
                     propertyEntryLockPrompt = PropertyEntryLockPrompt(
                         propertyID: property.id,
                         propertyName: property.name,
@@ -4495,13 +4480,18 @@ struct SessionHubView: View {
 
     @ViewBuilder
     private func propertyEntryLockPromptOverlay(_ prompt: PropertyEntryLockPrompt) -> some View {
+        let canMoveDraft = prompt.block.blockContext == "draft" &&
+            appState.isReadyToRestoreHomeDraft(propertyID: prompt.propertyID)
+        let waitingForDraftMove = prompt.block.blockContext == "draft" &&
+            appState.isWaitingForHomeDraftRecovery(propertyID: prompt.propertyID)
         ZStack {
             Color.black.opacity(0.48)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
 
             VStack(spacing: 14) {
-                Text("Session Locked")
+                Text(canMoveDraft ? "Move Draft to This Device?" :
+                     waitingForDraftMove ? "Draft on Another Device" : "Session Locked")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundColor(.white)
 
@@ -4510,13 +4500,28 @@ struct SessionHubView: View {
                     .foregroundColor(.white.opacity(0.9))
                     .multilineTextAlignment(.center)
 
-                Text(lockPromptMessage(for: prompt.block))
+                Text(canMoveDraft
+                     ? "The cloud draft and photos will be verified before this device takes over. The other device will then be read-only for this draft."
+                     : waitingForDraftMove
+                     ? "This draft was recently active elsewhere. Moving it is available after 10 minutes without activity on that device."
+                     : lockPromptMessage(for: prompt.block))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.white.opacity(0.86))
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
 
-                if prompt.block.blockContext == "occupied" || prompt.block.blockContext == "draft" {
+                if canMoveDraft {
+                    customCapsuleToolbarButton(
+                        title: isMovingDraft ? "Moving…" : "Move to This Device",
+                        isEnabled: !isMovingDraft,
+                        fill: Color.blue.opacity(0.28),
+                        stroke: Color.blue.opacity(0.65),
+                        label: .white
+                    ) {
+                        confirmDraftMove(prompt)
+                    }
+                } else if !waitingForDraftMove &&
+                            (prompt.block.blockContext == "occupied" || prompt.block.blockContext == "draft") {
                     Text("Only release this lock if no one is capturing or has unsent photos on another device.")
                         .font(.system(size: 13))
                         .foregroundColor(.white.opacity(0.72))
@@ -4553,8 +4558,8 @@ struct SessionHubView: View {
                 }
 
                 customCapsuleToolbarButton(
-                    title: "Back",
-                    isEnabled: true,
+                    title: canMoveDraft ? "Cancel" : "Back",
+                    isEnabled: !isMovingDraft,
                     fill: Color.white.opacity(0.10),
                     stroke: Color.white.opacity(0.25),
                     label: .white
@@ -4575,6 +4580,29 @@ struct SessionHubView: View {
             .padding(.horizontal, 20)
         }
         .animation(.easeInOut(duration: 0.18), value: propertyEntryLockPrompt?.id)
+    }
+
+    private func confirmDraftMove(_ prompt: PropertyEntryLockPrompt) {
+        guard !isMovingDraft,
+              propertyEntryLockPrompt?.id == prompt.id,
+              let property = appState.properties.first(where: { $0.id == prompt.propertyID }) else { return }
+        isMovingDraft = true
+        stalePropertyLockMessage = nil
+        Task { @MainActor in
+            let moved = await appState.tryRecoverVerifiedDraftForPropertyTap(propertyID: prompt.propertyID)
+            guard propertyEntryLockPrompt?.id == prompt.id else {
+                isMovingDraft = false
+                return
+            }
+            isMovingDraft = false
+            if moved {
+                propertyEntryLockPrompt = nil
+                handlePropertyTap(property)
+            } else {
+                stalePropertyLockMessage = "This draft could not be moved. It may still be active or its cloud backup is incomplete. Please try again later."
+                await appState.refreshVisiblePropertyStatusForHome(reason: "draft_move_not_claimed")
+            }
+        }
     }
 
     private func lockPromptMessage(for block: AppState.SessionEntryCoordinationBlock) -> String {
