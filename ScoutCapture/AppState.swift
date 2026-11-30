@@ -7263,7 +7263,6 @@ final class AppState: ObservableObject {
     @Published private var propertySessionOccupancyByPropertyID: [UUID: PropertySessionOccupancyState] = [:]
     @Published private(set) var restoringDraftPropertyIDs: Set<UUID> = []
     @Published private(set) var claimedDraftAwaitingStatusPropertyIDs: Set<UUID> = []
-    @Published private(set) var checkedHomeDraftRecoveryPropertyIDs: Set<UUID> = []
     private var draftRecoveryTasksByPropertyID: [UUID: Task<Bool, Never>] = [:]
     @Published private(set) var propertyStatusByPropertyID: [UUID: PropertyStatusRecord] = [:] {
         didSet {
@@ -7272,16 +7271,6 @@ final class AppState: ObservableObject {
                     guard let record = propertyStatusByPropertyID[propertyID] else { return true }
                     guard record.status == .draft, record.orgID == activeOrganizationID else { return false }
                     return normalizedSupabaseText(record.ownerDeviceID) != currentDeviceIdentifier()
-                }
-            )
-            checkedHomeDraftRecoveryPropertyIDs = Set(
-                checkedHomeDraftRecoveryPropertyIDs.filter { propertyID in
-                    guard let previous = oldValue[propertyID],
-                          let current = propertyStatusByPropertyID[propertyID] else { return false }
-                    return previous.status == current.status &&
-                        previous.draftSessionID == current.draftSessionID &&
-                        previous.ownerUserID == current.ownerUserID &&
-                        previous.ownerDeviceID == current.ownerDeviceID
                 }
             )
             invalidateFastRuntimeVerifiedReferencesForStatusChanges(previous: oldValue)
@@ -19078,7 +19067,6 @@ final class AppState: ObservableObject {
             }
         }
         restoringDraftPropertyIDs.remove(propertyID)
-        checkedHomeDraftRecoveryPropertyIDs.insert(propertyID)
         return recovered
     }
 
@@ -42030,12 +42018,6 @@ final class AppState: ObservableObject {
 
     func prepareInitialHomePropertyListForDisplay(reason: String) async {
         await prepareInitialPropertyListForDisplay(reason: reason)
-        guard !Task.isCancelled else { return }
-        // The home view may start its polling task before the first property
-        // status rows arrive. Check recoverable drafts as soon as they do.
-        Task { @MainActor [weak self] in
-            await self?.recoverVerifiedDraftsOnHome()
-        }
     }
 
     func refreshVisiblePropertyStatusForHome(reason: String) async {
@@ -42048,22 +42030,11 @@ final class AppState: ObservableObject {
         guard !Task.isCancelled else { return }
         guard lastPropertyStatusRefreshAt != previousRefresh else { return }
         await recoverEmptyClaimsOnHome()
-        await recoverVerifiedDraftsOnHome()
     }
 
     @MainActor
-    private func recoverVerifiedDraftsOnHome() async {
-        let candidates = propertyStatusByPropertyID.values.filter(isHomeDraftRecoveryCandidate)
-        for record in candidates {
-            guard !Task.isCancelled else { return }
-            _ = await tryRecoverVerifiedDraftForPropertyTap(propertyID: record.propertyID)
-        }
-    }
-
-    @MainActor
-    func isCheckingHomeDraftRecovery(propertyID: UUID) -> Bool {
-        guard !checkedHomeDraftRecoveryPropertyIDs.contains(propertyID),
-              let record = propertyStatusByPropertyID[propertyID] else { return false }
+    func isReadyToRestoreHomeDraft(propertyID: UUID) -> Bool {
+        guard let record = propertyStatusByPropertyID[propertyID] else { return false }
         return isHomeDraftRecoveryCandidate(record)
     }
 
@@ -42280,11 +42251,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        if await performForegroundRemotePropertyRefresh() {
-            Task { @MainActor [weak self] in
-                await self?.recoverVerifiedDraftsOnHome()
-            }
-        }
+        _ = await performForegroundRemotePropertyRefresh()
     }
 
     func refreshPropertiesInBackground() {

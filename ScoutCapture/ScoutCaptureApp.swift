@@ -1817,8 +1817,8 @@ struct SessionHubView: View {
                     appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id) {
                     return "Restoring Draft"
                 }
-                if appState.isCheckingHomeDraftRecovery(propertyID: property.id) {
-                    return "Checking Draft"
+                if appState.isReadyToRestoreHomeDraft(propertyID: property.id) {
+                    return "Tap to Restore"
                 }
                 if appState.isWaitingForHomeDraftRecovery(propertyID: property.id) {
                     return "On Another Device"
@@ -1925,12 +1925,12 @@ struct SessionHubView: View {
         let hasPhoneActions = hasValidPhoneNumber(property)
         let isRestoringDraft = appState.restoringDraftPropertyIDs.contains(property.id) ||
             appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id)
-        let isCheckingDraft = appState.isCheckingHomeDraftRecovery(propertyID: property.id) && !isRestoringDraft
+        let isReadyToRestoreDraft = appState.isReadyToRestoreHomeDraft(propertyID: property.id) && !isRestoringDraft
         let isWaitingForDraft = appState.isWaitingForHomeDraftRecovery(propertyID: property.id) &&
-            !isRestoringDraft && !isCheckingDraft
-        let showLock = badgeModel.showLock && !isRestoringDraft && !isCheckingDraft && !isWaitingForDraft
+            !isRestoringDraft && !isReadyToRestoreDraft
+        let showLock = badgeModel.showLock && !isRestoringDraft && !isReadyToRestoreDraft && !isWaitingForDraft
         let isDraftLocked = showLock && appState.propertyStatusByPropertyID[property.id]?.status == .draft
-        let hasStatusRow = hasDraft || showLock || isRestoringDraft || isCheckingDraft || isWaitingForDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
+        let hasStatusRow = hasDraft || showLock || isRestoringDraft || isReadyToRestoreDraft || isWaitingForDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
         Button {
             handlePropertyTap(property)
         } label: {
@@ -1987,8 +1987,8 @@ struct SessionHubView: View {
                                 if isRestoringDraft {
                                     chipLabel("Restoring Draft", tint: .blue)
                                 }
-                                if isCheckingDraft {
-                                    chipLabel("Checking Draft", tint: .blue)
+                                if isReadyToRestoreDraft {
+                                    chipLabel("Tap to Restore", tint: .blue)
                                 }
                                 if isWaitingForDraft {
                                     chipLabel("On Another Device", tint: .blue)
