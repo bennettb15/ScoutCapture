@@ -158,6 +158,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         draftOriginalData: Data? = nil,
         downloadedDraftOriginalData: Data? = nil,
         draftOriginalDownloadError: Error? = nil,
+        draftOriginalDownloadOverride: AppState.SessionSnapshotMediaDownloadOverride? = nil,
         ordinaryGuided: Bool = false,
         sessionReadRepository: (any SessionReadRepository)? = nil
     ) throws -> Fixture {
@@ -256,6 +257,9 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             sessionSnapshotMediaDownloadOverride: { bucket, path in
                 XCTAssertEqual(bucket, "scoutcapture-originals")
                 XCTAssertTrue(path.contains(shotID.uuidString.lowercased()))
+                if let draftOriginalDownloadOverride {
+                    return try await draftOriginalDownloadOverride(bucket, path)
+                }
                 if let draftOriginalDownloadError { throw draftOriginalDownloadError }
                 return downloadedDraftOriginalData ?? draftOriginalData ?? Data()
             },
@@ -831,6 +835,45 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             propertyID: fixture.property.id, sessionID: fixture.session.id
         ).appendingPathComponent("Originals/missing-original.jpg")
         XCTAssertEqual(try Data(contentsOf: firstPath), firstOriginal)
+    }
+
+    func testDraftCheckpointRetriesAfterTransientOriginalDownloadFailure() async throws {
+        let original = Data("verified draft original".utf8)
+        var downloadAttempts = 0
+        let fixture = try makeFixture(
+            draftOriginalData: original,
+            draftOriginalDownloadOverride: { _, _ in
+                downloadAttempts += 1
+                if downloadAttempts == 1 {
+                    throw URLError(.notConnectedToInternet)
+                }
+                return original
+            }
+        )
+
+        let first = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id, activeOrganizationID: fixture.orgID
+        )
+        XCTAssertFalse(first.allowed)
+        XCTAssertEqual(downloadAttempts, 1)
+        XCTAssertTrue(try fixture.deviceBStore.fetchSessions(propertyID: fixture.property.id).isEmpty)
+
+        let second = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id, activeOrganizationID: fixture.orgID
+        )
+        XCTAssertTrue(second.allowed, second.blockedReason ?? "")
+        XCTAssertEqual(downloadAttempts, 2)
+        XCTAssertEqual(second.hydratedShotCount, 1)
+        XCTAssertEqual(second.missingOriginalShotCount, 0)
+        let restored = try fixture.deviceBStore.loadSessionMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        XCTAssertEqual(restored.shots.map(\.shotID), [fixture.shotID])
+        XCTAssertEqual(restored.guidedShots.first?.isCompleted, true)
+        let originalURL = fixture.deviceBStore.sessionFolderURL(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        ).appendingPathComponent("Originals/missing-original.jpg")
+        XCTAssertEqual(try Data(contentsOf: originalURL), original)
     }
 
     func testDraftCheckpointKeepsPermissionFailureBlocked() async throws {
