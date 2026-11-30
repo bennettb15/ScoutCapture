@@ -45902,6 +45902,41 @@ final class AppState: ObservableObject {
     }
 
     @MainActor
+    func claimOpenFastRuntimeDraftCapture(context: ActiveCaptureContext) async -> Bool {
+        guard backendFeatureFlags.supabaseEnabled else { return true }
+        guard let draftCheckpointRepository else { return false }
+        do {
+            let result = try await draftCheckpointRepository.claimOpenSavedDraftCapture(
+                propertyID: context.propertyID,
+                sessionID: context.sessionID,
+                deviceID: currentDeviceIdentifier()
+            )
+            guard result == "claimed" else {
+                print("[FastLaneDraftStatus] active_claim_denied propertyID=\(context.propertyID) result=\(result)")
+                return false
+            }
+            if propertyStatusByPropertyID[context.propertyID]?.status != .occupied {
+                updateLocalPropertyStatusPresentationCache(
+                    propertyID: context.propertyID,
+                    sessionID: context.sessionID,
+                    status: .occupied,
+                    reason: "saved_draft_capture_active"
+                )
+            }
+            setPropertySessionOccupancyState(
+                propertyID: context.propertyID,
+                occupiedByUserID: authenticatedSupabaseUser?.id,
+                occupiedByDeviceID: currentDeviceIdentifier(),
+                occupiedAt: Date()
+            )
+            return true
+        } catch {
+            print("[FastLaneDraftStatus] active_claim_failed propertyID=\(context.propertyID) error=\(error.localizedDescription)")
+            return !isNetworkAvailable
+        }
+    }
+
+    @MainActor
     private func releaseSavedFastRuntimeDraftOccupancy(context: ActiveCaptureContext) async {
         guard backendFeatureFlags.supabaseEnabled,
               let draftCheckpointRepository else { return }

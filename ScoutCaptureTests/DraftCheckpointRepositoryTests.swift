@@ -16,6 +16,10 @@ private final class EmptyDraftCheckpointRepository: DraftCheckpointRepository {
         return []
     }
 
+    func claimOpenSavedDraftCapture(
+        propertyID: UUID, sessionID: UUID, deviceID: String
+    ) async throws -> String { "claimed" }
+
     func releaseSavedDraftCaptureOccupancy(
         propertyID: UUID, sessionID: UUID, deviceID: String
     ) async throws -> String { "released" }

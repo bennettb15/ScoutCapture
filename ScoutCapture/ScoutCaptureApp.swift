@@ -1832,7 +1832,9 @@ struct SessionHubView: View {
                 isLocked: rowLockBadges[property.id] == true && recoveryLabel == nil &&
                     uploadProgressLabel == nil && !uploadingElsewhere,
                 isDraftLocked: rowLockBadges[property.id] == true && recoveryLabel == nil &&
-                    appState.propertyStatusByPropertyID[property.id]?.status == .draft &&
+                    (appState.propertyStatusByPropertyID[property.id]?.status == .draft ||
+                     (appState.propertyStatusByPropertyID[property.id]?.status == .occupied &&
+                      appState.propertyStatusByPropertyID[property.id]?.draftSessionID != nil)) &&
                     uploadProgressLabel == nil && !uploadingElsewhere,
                 draftRecoveryLabel: recoveryLabel,
                 isArchived: property.isArchived,
@@ -1925,7 +1927,9 @@ struct SessionHubView: View {
             appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id)
         let isReadyToRestoreDraft = appState.isReadyToRestoreHomeDraft(propertyID: property.id) && !isRestoringDraft
         let showLock = badgeModel.showLock && !isRestoringDraft && !isReadyToRestoreDraft
-        let isDraftLocked = showLock && appState.propertyStatusByPropertyID[property.id]?.status == .draft
+        let propertyStatus = appState.propertyStatusByPropertyID[property.id]
+        let isDraftLocked = showLock && (propertyStatus?.status == .draft ||
+            (propertyStatus?.status == .occupied && propertyStatus?.draftSessionID != nil))
         let hasStatusRow = hasDraft || showLock || isRestoringDraft || isReadyToRestoreDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
         Button {
             handlePropertyTap(property)
@@ -1977,7 +1981,7 @@ struct SessionHubView: View {
                     if hasStatusRow {
                         VStack(alignment: .trailing, spacing: 4) {
                             HStack(spacing: 8) {
-                                if hasDraft {
+                                if hasDraft && !showLock && !isRestoringDraft && !isReadyToRestoreDraft {
                                     chipLabel("Draft", tint: .orange)
                                 }
                                 if isRestoringDraft {
@@ -4401,6 +4405,33 @@ struct SessionHubView: View {
         summary: AppState.FastRuntimeDraftSummary,
         storageRoot: URL
     ) {
+        fastLaneOpeningProperty = property
+        isOpeningProperty = true
+        Task { @MainActor in
+            let claimed = await appState.claimOpenFastRuntimeDraftCapture(context: context)
+            guard fastLaneOpeningProperty?.id == property.id else { return }
+            guard claimed else {
+                isOpeningProperty = false
+                fastLaneOpeningProperty = nil
+                appState.showHubTransientStatusMessage(
+                    "This draft is active on another device or its lock could not be verified. Please refresh."
+                )
+                await appState.refreshVisiblePropertyStatusForHome(reason: "draft_active_claim_denied")
+                return
+            }
+            presentFastLaneDraftResume(
+                property: property, context: context,
+                summary: summary, storageRoot: storageRoot
+            )
+        }
+    }
+
+    private func presentFastLaneDraftResume(
+        property: Property,
+        context: ActiveCaptureContext,
+        summary: AppState.FastRuntimeDraftSummary,
+        storageRoot: URL
+    ) {
         let buttonTappedAt = Date()
         fastLaneCloseResult = nil
         fastLaneOpeningProperty = property
@@ -6387,7 +6418,8 @@ private final class PropertyListTableCell: UITableViewCell {
         lockLabel.backgroundColor = lockTint.withAlphaComponent(0.15)
         lockLabel.layer.borderColor = lockTint.withAlphaComponent(0.32).cgColor
         archivedLabel.isHidden = !row.isArchived
-        draftLabel.isHidden = row.isLocked || row.isArchived || !row.hasDraft || row.uploadProgressLabel != nil
+        draftLabel.isHidden = row.isLocked || row.draftRecoveryLabel != nil ||
+            row.isArchived || !row.hasDraft || row.uploadProgressLabel != nil
         uploadRetryLabel.text = row.uploadProgressLabel ?? "\(row.pendingUploadCount) to upload"
         uploadRetryLabel.accessibilityLabel = row.uploadProgressLabel == "Report processing"
             ? "Photos uploaded. Report processing." : uploadRetryLabel.text
@@ -14918,6 +14950,13 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 try? await Task.sleep(for: .seconds(20))
                 guard !Task.isCancelled else { break }
                 if scenePhase == .active {
+                    if isDraftResume {
+                        let stillOwned = await appState.claimOpenFastRuntimeDraftCapture(context: context)
+                        if !stillOwned {
+                            await verifyClaimAndCloseIfTransferred()
+                            continue
+                        }
+                    }
                     await verifyClaimAndCloseIfTransferred()
                 }
             }

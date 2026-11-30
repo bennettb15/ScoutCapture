@@ -59,6 +59,19 @@ struct SupabaseDraftCheckpointRepository: DraftCheckpointRepository {
         )).execute().value
     }
 
+    func claimOpenSavedDraftCapture(
+        propertyID: UUID, sessionID: UUID, deviceID: String
+    ) async throws -> String {
+        try await (try client.rpc(
+            "claim_open_saved_draft_capture",
+            params: SavedDraftOccupancyReleasePayload(
+                targetPropertyID: propertyID,
+                targetSessionID: sessionID,
+                targetDeviceID: deviceID
+            )
+        )).execute().value
+    }
+
     func releaseSavedDraftCaptureOccupancy(
         propertyID: UUID, sessionID: UUID, deviceID: String
     ) async throws -> String {
