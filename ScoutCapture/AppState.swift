@@ -19070,19 +19070,31 @@ final class AppState: ObservableObject {
         return recovered
     }
 
+    static func canAttemptVerifiedDraftMove(
+        record: PropertyStatusRecord,
+        organizationID: UUID,
+        actorID: UUID,
+        deviceID: String
+    ) -> Bool {
+        guard let ownerDeviceID = record.ownerDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !ownerDeviceID.isEmpty else { return false }
+        return record.orgID == organizationID && record.status == .draft &&
+            record.draftSessionID != nil &&
+            (record.ownerUserID ?? record.updatedBy) == actorID &&
+            ownerDeviceID != deviceID
+    }
+
     @MainActor
     private func performVerifiedDraftRecovery(propertyID: UUID) async -> Bool {
         guard backendFeatureFlags.supabaseEnabled,
               let organizationID = activeOrganizationID,
               let actorID = authenticatedSupabaseUser?.id,
               let record = propertyStatusByPropertyID[propertyID],
-              record.orgID == organizationID,
-              record.status == .draft,
               let sessionID = record.draftSessionID,
-              (record.ownerUserID ?? record.updatedBy) == actorID,
-              let oldDeviceID = normalizedSupabaseText(record.ownerDeviceID),
-              oldDeviceID != currentDeviceIdentifier(),
-              Date().timeIntervalSince(max(record.heartbeatAt ?? record.updatedAt, record.updatedAt)) >= 600,
+              Self.canAttemptVerifiedDraftMove(
+                  record: record, organizationID: organizationID,
+                  actorID: actorID, deviceID: currentDeviceIdentifier()
+              ),
               let draftCheckpointRepository else { return false }
 
         do {
@@ -42039,29 +42051,20 @@ final class AppState: ObservableObject {
     }
 
     @MainActor
-    func isWaitingForHomeDraftRecovery(propertyID: UUID) -> Bool {
-        guard let record = propertyStatusByPropertyID[propertyID],
-              isHomeDraftOwnedOnOtherDevice(record) else { return false }
-        return Date().timeIntervalSince(max(record.heartbeatAt ?? record.updatedAt, record.updatedAt)) < 600
-    }
-
-    @MainActor
     private func isHomeDraftOwnedOnOtherDevice(_ record: PropertyStatusRecord) -> Bool {
         guard currentSession == nil,
               let actorID = authenticatedSupabaseUser?.id,
               let orgID = activeOrganizationID,
               isNetworkAvailable else { return false }
-        let deviceID = currentDeviceIdentifier()
-        return record.orgID == orgID && record.status == .draft &&
-            (record.ownerUserID ?? record.updatedBy) == actorID &&
-            normalizedSupabaseText(record.ownerDeviceID) != nil &&
-            normalizedSupabaseText(record.ownerDeviceID) != deviceID
+        return Self.canAttemptVerifiedDraftMove(
+            record: record, organizationID: orgID,
+            actorID: actorID, deviceID: currentDeviceIdentifier()
+        )
     }
 
     @MainActor
     private func isHomeDraftRecoveryCandidate(_ record: PropertyStatusRecord) -> Bool {
-        isHomeDraftOwnedOnOtherDevice(record) &&
-            Date().timeIntervalSince(max(record.heartbeatAt ?? record.updatedAt, record.updatedAt)) >= 600
+        isHomeDraftOwnedOnOtherDevice(record)
     }
 
     @MainActor
@@ -45898,6 +45901,32 @@ final class AppState: ObservableObject {
         }
     }
 
+    @MainActor
+    private func releaseSavedFastRuntimeDraftOccupancy(context: ActiveCaptureContext) async {
+        guard backendFeatureFlags.supabaseEnabled,
+              let draftCheckpointRepository else { return }
+        do {
+            let result = try await draftCheckpointRepository.releaseSavedDraftCaptureOccupancy(
+                propertyID: context.propertyID,
+                sessionID: context.sessionID,
+                deviceID: currentDeviceIdentifier()
+            )
+            if result == "released" {
+                setPropertySessionOccupancyState(
+                    propertyID: context.propertyID,
+                    occupiedByUserID: nil,
+                    occupiedByDeviceID: nil,
+                    occupiedAt: nil
+                )
+                occupancyOnlyClaimedSessionIDs.remove(context.sessionID)
+            } else {
+                print("[FastLaneDraftStatus] occupancy_release_deferred propertyID=\(context.propertyID) result=\(result)")
+            }
+        } catch {
+            print("[FastLaneDraftStatus] occupancy_release_failed propertyID=\(context.propertyID) error=\(error.localizedDescription)")
+        }
+    }
+
     func closeFastRuntimePrototypePreview(
         context: ActiveCaptureContext,
         tempStorageRoot: URL?,
@@ -45973,6 +46002,7 @@ final class AppState: ObservableObject {
             // The photos stay local, but every device needs the same draft owner.
             // If offline, the saved index is retried on the next property refresh.
             await publishSavedFastRuntimeDraftStatus(summary)
+            await releaseSavedFastRuntimeDraftOccupancy(context: context)
             if let property, let orgID = property.orgId {
                 var payload = propertyAuditPayload(property: property)
                 payload["session_id"] = context.sessionID.uuidString.lowercased()

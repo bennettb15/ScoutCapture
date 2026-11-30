@@ -16,6 +16,10 @@ private final class EmptyDraftCheckpointRepository: DraftCheckpointRepository {
         return []
     }
 
+    func releaseSavedDraftCaptureOccupancy(
+        propertyID: UUID, sessionID: UUID, deviceID: String
+    ) async throws -> String { "released" }
+
     func count(sessionID: UUID) async throws -> Int { 0 }
 
     func claimRecoveredDraft(
@@ -101,13 +105,31 @@ final class DraftCheckpointRepositoryTests: XCTestCase {
         )
     }
 
-    func testAnotherActiveDeviceCannotStartDraftRecovery() async throws {
+    func testRecentlySavedSameAccountDraftIsEligibleForExplicitMove() {
         let accountID = UUID()
-        try await assertRecoveryDeniedBeforeCheckpointLookup(
-            signedInUserID: accountID,
-            ownerUserID: accountID,
-            heartbeatAt: Date()
+        let orgID = UUID()
+        let propertyID = UUID()
+        let sessionID = UUID()
+        let record = AppState.PropertyStatusRecord(
+            propertyID: propertyID, orgID: orgID, status: .draft,
+            activeSessionID: sessionID, draftSessionID: sessionID,
+            pendingExportSessionID: nil, lastExportedSessionID: nil,
+            ownerUserID: accountID, ownerDeviceID: "ipad-installation",
+            heartbeatAt: Date(), updatedAt: Date(), updatedBy: accountID,
+            statusReason: "saved_draft", revision: 1
         )
+        XCTAssertTrue(AppState.canAttemptVerifiedDraftMove(
+            record: record, organizationID: orgID,
+            actorID: accountID, deviceID: "iphone-installation"
+        ))
+        XCTAssertFalse(AppState.canAttemptVerifiedDraftMove(
+            record: record, organizationID: orgID,
+            actorID: UUID(), deviceID: "iphone-installation"
+        ))
+        XCTAssertFalse(AppState.canAttemptVerifiedDraftMove(
+            record: record, organizationID: orgID,
+            actorID: accountID, deviceID: "ipad-installation"
+        ))
     }
 
     func testSnapshotLookupUsesInjectedRepositoryWithoutSupabaseClient() async throws {

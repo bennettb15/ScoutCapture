@@ -15,4 +15,7 @@ protocol DraftCheckpointRepository {
         propertyID: UUID, sessionID: UUID, snapshotID: UUID, deviceID: String,
         missingOriginalShotCount: Int
     ) async throws -> String
+    func releaseSavedDraftCaptureOccupancy(
+        propertyID: UUID, sessionID: UUID, deviceID: String
+    ) async throws -> String
 }

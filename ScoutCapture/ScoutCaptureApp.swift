@@ -1821,9 +1821,6 @@ struct SessionHubView: View {
                 if appState.isReadyToRestoreHomeDraft(propertyID: property.id) {
                     return "Move Draft"
                 }
-                if appState.isWaitingForHomeDraftRecovery(propertyID: property.id) {
-                    return "On Another Device"
-                }
                 return nil
             }()
             return PropertyListTableRowModel(
@@ -1927,11 +1924,9 @@ struct SessionHubView: View {
         let isRestoringDraft = appState.restoringDraftPropertyIDs.contains(property.id) ||
             appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id)
         let isReadyToRestoreDraft = appState.isReadyToRestoreHomeDraft(propertyID: property.id) && !isRestoringDraft
-        let isWaitingForDraft = appState.isWaitingForHomeDraftRecovery(propertyID: property.id) &&
-            !isRestoringDraft && !isReadyToRestoreDraft
-        let showLock = badgeModel.showLock && !isRestoringDraft && !isReadyToRestoreDraft && !isWaitingForDraft
+        let showLock = badgeModel.showLock && !isRestoringDraft && !isReadyToRestoreDraft
         let isDraftLocked = showLock && appState.propertyStatusByPropertyID[property.id]?.status == .draft
-        let hasStatusRow = hasDraft || showLock || isRestoringDraft || isReadyToRestoreDraft || isWaitingForDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
+        let hasStatusRow = hasDraft || showLock || isRestoringDraft || isReadyToRestoreDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
         Button {
             handlePropertyTap(property)
         } label: {
@@ -1990,9 +1985,6 @@ struct SessionHubView: View {
                                 }
                                 if isReadyToRestoreDraft {
                                     chipLabel("Move Draft", tint: .teal)
-                                }
-                                if isWaitingForDraft {
-                                    chipLabel("On Another Device", tint: .teal)
                                 }
                                 if showLock {
                                     chipLabel(isDraftLocked ? "Draft Locked" : "Locked", tint: .red)
@@ -4492,16 +4484,13 @@ struct SessionHubView: View {
     private func propertyEntryLockPromptOverlay(_ prompt: PropertyEntryLockPrompt) -> some View {
         let canMoveDraft = prompt.block.blockContext == "draft" &&
             appState.isReadyToRestoreHomeDraft(propertyID: prompt.propertyID)
-        let waitingForDraftMove = prompt.block.blockContext == "draft" &&
-            appState.isWaitingForHomeDraftRecovery(propertyID: prompt.propertyID)
         ZStack {
             Color.black.opacity(0.48)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
 
             VStack(spacing: 14) {
-                Text(canMoveDraft ? "Move Draft to This Device?" :
-                     waitingForDraftMove ? "Draft on Another Device" : "Session Locked")
+                Text(canMoveDraft ? "Move Draft to This Device?" : "Session Locked")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundColor(.white)
 
@@ -4512,8 +4501,6 @@ struct SessionHubView: View {
 
                 Text(canMoveDraft
                      ? "The cloud draft and photos will be verified before this device takes over. The other device will then be read-only for this draft."
-                     : waitingForDraftMove
-                     ? "This draft was recently active elsewhere. Moving it is available after 10 minutes without activity on that device."
                      : lockPromptMessage(for: prompt.block))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.white.opacity(0.86))
@@ -4524,14 +4511,14 @@ struct SessionHubView: View {
                     customCapsuleToolbarButton(
                         title: isMovingDraft ? "Moving…" : "Move to This Device",
                         isEnabled: !isMovingDraft,
-                        fill: Color.blue.opacity(0.28),
-                        stroke: Color.blue.opacity(0.65),
+                        fill: Color.teal.opacity(0.28),
+                        stroke: Color.teal.opacity(0.65),
                         label: .white
                     ) {
                         confirmDraftMove(prompt)
                     }
-                } else if !waitingForDraftMove &&
-                            (prompt.block.blockContext == "occupied" || prompt.block.blockContext == "draft") {
+                } else if prompt.block.blockContext == "occupied" ||
+                            prompt.block.blockContext == "draft" {
                     Text("Only release this lock if no one is capturing or has unsent photos on another device.")
                         .font(.system(size: 13))
                         .foregroundColor(.white.opacity(0.72))
