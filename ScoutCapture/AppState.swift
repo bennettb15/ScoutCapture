@@ -6023,73 +6023,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct SupabaseAppFlagDetailsPayload: Encodable {
-        let title: String
-        let detail: String
-        let priority: String
-        let trade: String?
-        let updatedAt: String
-        let updatedBy: UUID
-
-        enum CodingKeys: String, CodingKey {
-            case title, detail, priority, trade
-            case updatedAt = "updated_at"
-            case updatedBy = "updated_by"
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(title, forKey: .title)
-            try container.encode(detail, forKey: .detail)
-            try container.encode(priority, forKey: .priority)
-            if let trade {
-                try container.encode(trade, forKey: .trade)
-            } else {
-                try container.encodeNil(forKey: .trade)
-            }
-            try container.encode(updatedAt, forKey: .updatedAt)
-            try container.encode(updatedBy, forKey: .updatedBy)
-        }
-    }
-
-    private struct SupabaseAppFlagActivityPayload: Encodable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID
-        let observationID: UUID
-        let activityType: String
-        let fromValue: String?
-        let toValue: String?
-        let createdBy: UUID
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case observationID = "observation_id"
-            case activityType = "activity_type"
-            case fromValue = "from_value"
-            case toValue = "to_value"
-            case createdBy = "created_by"
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(id, forKey: .id)
-            try container.encode(orgID, forKey: .orgID)
-            try container.encode(propertyID, forKey: .propertyID)
-            try container.encode(observationID, forKey: .observationID)
-            try container.encode(activityType, forKey: .activityType)
-            try container.encodeIfPresent(fromValue, forKey: .fromValue)
-            if let toValue {
-                try container.encode(toValue, forKey: .toValue)
-            } else {
-                try container.encodeNil(forKey: .toValue)
-            }
-            try container.encode(createdBy, forKey: .createdBy)
-        }
-    }
-
     private struct SupabaseObservationLineageUpdatePayload: Encodable {
         let status: String
         let title: String?
@@ -7317,6 +7250,11 @@ final class AppState: ObservableObject {
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
     private var supabaseClient: SupabaseClient?
+    private let issueWriteRepositoryOverride: (any IssueWriteRepository)?
+    private var issueWriteRepository: (any IssueWriteRepository)? {
+        if let issueWriteRepositoryOverride { return issueWriteRepositoryOverride }
+        return supabaseClient.map { SupabaseIssueWriteRepository(client: $0) }
+    }
     private let reportPackageRepositoryOverride: (any ReportPackageRepository)?
     private var reportPackageRepository: (any ReportPackageRepository)? {
         if let reportPackageRepositoryOverride { return reportPackageRepositoryOverride }
@@ -7799,6 +7737,7 @@ final class AppState: ObservableObject {
         organizationAccessRepository: (any OrganizationAccessRepository)? = nil,
         propertyStatusRepository: (any PropertyStatusRepository)? = nil,
         reportPackageRepository: (any ReportPackageRepository)? = nil,
+        issueWriteRepository: (any IssueWriteRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -7846,6 +7785,7 @@ final class AppState: ObservableObject {
         self.organizationAccessRepositoryOverride = organizationAccessRepository
         self.propertyStatusRepositoryOverride = propertyStatusRepository
         self.reportPackageRepositoryOverride = reportPackageRepository
+        self.issueWriteRepositoryOverride = issueWriteRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -44788,53 +44728,19 @@ final class AppState: ObservableObject {
               let orgID = activeOrganizationID,
               canAccessOrganization(orgID),
               let actorID = authenticatedSupabaseUser?.id,
-              let client = supabaseClient else { return false }
+              let repository = issueWriteRepository else { return false }
         let normalizedReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedPriority = priority.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedTrade = trade?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !normalizedReason.isEmpty, !normalizedPriority.isEmpty else { return false }
         do {
-            var activities: [SupabaseAppFlagActivityPayload] = []
-            if previousPriority?.trimmingCharacters(in: .whitespacesAndNewlines)
-                .caseInsensitiveCompare(normalizedPriority) != .orderedSame {
-                activities.append(SupabaseAppFlagActivityPayload(
-                    id: UUID(), orgID: orgID, propertyID: propertyID,
-                    observationID: observationID, activityType: "priority_changed",
-                    fromValue: previousPriority, toValue: normalizedPriority,
-                    createdBy: actorID
-                ))
-            }
-            if (previousTrade ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                .caseInsensitiveCompare(normalizedTrade) != .orderedSame {
-                activities.append(SupabaseAppFlagActivityPayload(
-                    id: UUID(), orgID: orgID, propertyID: propertyID,
-                    observationID: observationID, activityType: "trade_changed",
-                    fromValue: previousTrade,
-                    toValue: normalizedTrade.isEmpty ? nil : normalizedTrade,
-                    createdBy: actorID
-                ))
-            }
-            if !activities.isEmpty {
-                try await client.from("punchlist_activity")
-                    .insert(activities, returning: .minimal)
-                    .execute()
-            }
-            let payload = SupabaseAppFlagDetailsPayload(
-                title: normalizedReason,
-                detail: normalizedReason,
-                priority: normalizedPriority,
+            return try await repository.syncDetails(IssueDetailsChange(
+                organizationID: orgID, propertyID: propertyID, issueID: observationID,
+                actorID: actorID, reason: normalizedReason, priority: normalizedPriority,
                 trade: normalizedTrade.isEmpty ? nil : normalizedTrade,
-                updatedAt: supabaseTimestampString(Date()),
-                updatedBy: actorID
-            )
-            let updatedRows: [RemoteAppIssueIDRow] = try await client.from("observations")
-                .update(payload, returning: .representation)
-                .eq("id", value: observationID.uuidString.lowercased())
-                .eq("org_id", value: orgID.uuidString.lowercased())
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .execute().value
-            return updatedRows.count == 1 && updatedRows[0].id == observationID
+                previousPriority: previousPriority, previousTrade: previousTrade,
+                updatedAt: Date()
+            ))
         } catch {
             recordDiagnosticsError(error)
             print("[FlagDetails] sync_failed issueID=\(observationID) error=\(error.localizedDescription)")
@@ -55296,59 +55202,29 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct RemoteAppIssueIDRow: Decodable {
-        let id: UUID
-    }
-
     private func performQueuedAppIssueNoteRemoteWrite(_ payload: QueuedAppIssueNotePayload) async throws -> Bool {
-        guard let client = supabaseClient else {
+        guard let repository = issueWriteRepository else {
             throw NSError(domain: "ScoutCapture.AppIssueNote", code: 3,
                           userInfo: [NSLocalizedDescriptionKey: "Notes will upload when the connection returns."])
         }
-        let existingIssue: [RemoteAppIssueIDRow] = try await client
-            .from("observations")
-            .select("id")
-            .eq("id", value: payload.issueID.uuidString.lowercased())
-            .eq("org_id", value: payload.organizationID.uuidString.lowercased())
-            .eq("property_id", value: payload.propertyID.uuidString.lowercased())
-            .limit(1)
-            .execute().value
-        guard !existingIssue.isEmpty else { return false }
-
-        let row: [String: String] = [
-            "id": payload.id.uuidString.lowercased(),
-            "org_id": payload.organizationID.uuidString.lowercased(),
-            "property_id": payload.propertyID.uuidString.lowercased(),
-            "observation_id": payload.issueID.uuidString.lowercased(),
-            "activity_type": "note_added",
-            "from_value": "scout_capture",
-            "note": payload.note,
-            "created_by": payload.createdBy.uuidString.lowercased(),
-            "created_at": supabaseTimestampString(payload.createdAt)
-        ]
-        do {
-            try await client.from("punchlist_activity")
-                .insert(row, returning: .minimal)
-                .execute()
-            return true
-        } catch {
-            // A lost response can follow a successful insert. The stable ID makes retry safe.
-            let existing: [RemotePortalPunchlistActivityRecord] = (try? await client
-                .from("punchlist_activity")
-                .select("id, org_id, property_id, observation_id, shot_id, activity_type, from_value, to_value, note, created_by, created_at, deleted_at")
-                .eq("id", value: payload.id.uuidString.lowercased())
-                .limit(1)
-                .execute().value) ?? []
-            if let saved = existing.first,
-               saved.observationID == payload.issueID,
-               saved.note == payload.note,
-               saved.fromValue == "scout_capture",
-               saved.deletedAt == nil {
-                return true
-            }
-            throw error
-        }
+        return try await repository.addNote(IssueNoteWrite(
+            id: payload.id, organizationID: payload.organizationID,
+            propertyID: payload.propertyID, issueID: payload.issueID,
+            note: payload.note, createdBy: payload.createdBy,
+            createdAt: payload.createdAt
+        ))
     }
+
+#if DEBUG
+    func _debugWriteIssueNoteForTests(_ note: IssueNoteWrite) async throws -> Bool {
+        try await performQueuedAppIssueNoteRemoteWrite(QueuedAppIssueNotePayload(
+            id: note.id, organizationID: note.organizationID,
+            propertyID: note.propertyID, issueID: note.issueID,
+            note: note.note, createdBy: note.createdBy,
+            createdAt: note.createdAt
+        ))
+    }
+#endif
 
     func fetchPortalPunchlistNotesByIssueID(
         propertyID: UUID,
