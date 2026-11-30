@@ -7261,9 +7261,28 @@ final class AppState: ObservableObject {
     }
     @Published private var propertySessionOccupancyByPropertyID: [UUID: PropertySessionOccupancyState] = [:]
     @Published private(set) var restoringDraftPropertyIDs: Set<UUID> = []
+    @Published private(set) var claimedDraftAwaitingStatusPropertyIDs: Set<UUID> = []
+    @Published private(set) var checkedHomeDraftRecoveryPropertyIDs: Set<UUID> = []
     private var draftRecoveryTasksByPropertyID: [UUID: Task<Bool, Never>] = [:]
     @Published private(set) var propertyStatusByPropertyID: [UUID: PropertyStatusRecord] = [:] {
         didSet {
+            claimedDraftAwaitingStatusPropertyIDs = Set(
+                claimedDraftAwaitingStatusPropertyIDs.filter { propertyID in
+                    guard let record = propertyStatusByPropertyID[propertyID] else { return true }
+                    guard record.status == .draft, record.orgID == activeOrganizationID else { return false }
+                    return normalizedSupabaseText(record.ownerDeviceID) != currentDeviceIdentifier()
+                }
+            )
+            checkedHomeDraftRecoveryPropertyIDs = Set(
+                checkedHomeDraftRecoveryPropertyIDs.filter { propertyID in
+                    guard let previous = oldValue[propertyID],
+                          let current = propertyStatusByPropertyID[propertyID] else { return false }
+                    return previous.status == current.status &&
+                        previous.draftSessionID == current.draftSessionID &&
+                        previous.ownerUserID == current.ownerUserID &&
+                        previous.ownerDeviceID == current.ownerDeviceID
+                }
+            )
             invalidateFastRuntimeVerifiedReferencesForStatusChanges(previous: oldValue)
             refreshPropertyRowDraftBadgeCache()
             refreshPropertyRowLockBadgeCache()
@@ -19038,7 +19057,20 @@ final class AppState: ObservableObject {
         draftRecoveryTasksByPropertyID[propertyID] = task
         let recovered = await task.value
         draftRecoveryTasksByPropertyID.removeValue(forKey: propertyID)
+        if recovered {
+            claimedDraftAwaitingStatusPropertyIDs.insert(propertyID)
+            for attempt in 0..<3 {
+                await refreshPropertyStatusCacheForInitialDisplay(
+                    propertyIDs: [propertyID], reason: "verified_draft_claim"
+                )
+                if !claimedDraftAwaitingStatusPropertyIDs.contains(propertyID) { break }
+                if attempt < 2 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+        }
         restoringDraftPropertyIDs.remove(propertyID)
+        checkedHomeDraftRecoveryPropertyIDs.insert(propertyID)
         return recovered
     }
 
@@ -42013,25 +42045,44 @@ final class AppState: ObservableObject {
 
     @MainActor
     private func recoverVerifiedDraftsOnHome() async {
-        guard currentSession == nil,
-              let actorID = authenticatedSupabaseUser?.id,
-              let orgID = activeOrganizationID, isNetworkAvailable else { return }
-        let deviceID = currentDeviceIdentifier()
-        let candidates = propertyStatusByPropertyID.values.filter { record in
-            record.orgID == orgID && record.status == .draft &&
-                (record.ownerUserID ?? record.updatedBy) == actorID &&
-                normalizedSupabaseText(record.ownerDeviceID) != nil &&
-                normalizedSupabaseText(record.ownerDeviceID) != deviceID &&
-                Date().timeIntervalSince(max(record.heartbeatAt ?? record.updatedAt, record.updatedAt)) >= 600
-        }
+        let candidates = propertyStatusByPropertyID.values.filter(isHomeDraftRecoveryCandidate)
         for record in candidates {
             guard !Task.isCancelled else { return }
-            if await tryRecoverVerifiedDraftForPropertyTap(propertyID: record.propertyID) {
-                _ = await evaluateFreshPropertyTapEntryPreflight(
-                    propertyID: record.propertyID, context: "home_verified_draft_recovery"
-                )
-            }
+            _ = await tryRecoverVerifiedDraftForPropertyTap(propertyID: record.propertyID)
         }
+    }
+
+    @MainActor
+    func isCheckingHomeDraftRecovery(propertyID: UUID) -> Bool {
+        guard !checkedHomeDraftRecoveryPropertyIDs.contains(propertyID),
+              let record = propertyStatusByPropertyID[propertyID] else { return false }
+        return isHomeDraftRecoveryCandidate(record)
+    }
+
+    @MainActor
+    func isWaitingForHomeDraftRecovery(propertyID: UUID) -> Bool {
+        guard let record = propertyStatusByPropertyID[propertyID],
+              isHomeDraftOwnedOnOtherDevice(record) else { return false }
+        return Date().timeIntervalSince(max(record.heartbeatAt ?? record.updatedAt, record.updatedAt)) < 600
+    }
+
+    @MainActor
+    private func isHomeDraftOwnedOnOtherDevice(_ record: PropertyStatusRecord) -> Bool {
+        guard currentSession == nil,
+              let actorID = authenticatedSupabaseUser?.id,
+              let orgID = activeOrganizationID,
+              isNetworkAvailable else { return false }
+        let deviceID = currentDeviceIdentifier()
+        return record.orgID == orgID && record.status == .draft &&
+            (record.ownerUserID ?? record.updatedBy) == actorID &&
+            normalizedSupabaseText(record.ownerDeviceID) != nil &&
+            normalizedSupabaseText(record.ownerDeviceID) != deviceID
+    }
+
+    @MainActor
+    private func isHomeDraftRecoveryCandidate(_ record: PropertyStatusRecord) -> Bool {
+        isHomeDraftOwnedOnOtherDevice(record) &&
+            Date().timeIntervalSince(max(record.heartbeatAt ?? record.updatedAt, record.updatedAt)) >= 600
     }
 
     @MainActor

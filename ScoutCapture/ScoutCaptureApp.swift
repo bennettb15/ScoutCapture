@@ -1812,16 +1812,31 @@ struct SessionHubView: View {
                 ?? (uploadingElsewhere ? "Uploading elsewhere" : nil)
             let pendingUploadCount = uploadProgressLabel == nil
                 ? appState.ownedFastRuntimeCaptureRetryCount(propertyID: property.id) : 1
+            let recoveryLabel: String? = {
+                if appState.restoringDraftPropertyIDs.contains(property.id) ||
+                    appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id) {
+                    return "Restoring Draft"
+                }
+                if appState.isCheckingHomeDraftRecovery(propertyID: property.id) {
+                    return "Checking Draft"
+                }
+                if appState.isWaitingForHomeDraftRecovery(propertyID: property.id) {
+                    return "On Another Device"
+                }
+                return nil
+            }()
             return PropertyListTableRowModel(
                 property: property,
                 title: property.name,
                 subtitle: rowSubtitles[property.id],
                 address: propertyAddressLine(property) ?? property.address,
                 hasDraft: rowDraftBadges[property.id] == true,
-                isLocked: rowLockBadges[property.id] == true && uploadProgressLabel == nil && !uploadingElsewhere,
-                isDraftLocked: rowLockBadges[property.id] == true &&
+                isLocked: rowLockBadges[property.id] == true && recoveryLabel == nil &&
+                    uploadProgressLabel == nil && !uploadingElsewhere,
+                isDraftLocked: rowLockBadges[property.id] == true && recoveryLabel == nil &&
                     appState.propertyStatusByPropertyID[property.id]?.status == .draft &&
                     uploadProgressLabel == nil && !uploadingElsewhere,
+                draftRecoveryLabel: recoveryLabel,
                 isArchived: property.isArchived,
                 cloudGlyph: cloudGlyph,
                 pendingUploadCount: uploadingElsewhere ? 0 : pendingUploadCount,
@@ -1908,10 +1923,14 @@ struct SessionHubView: View {
         let addressLine = propertyAddressLine(property)
         let hasMapsButton = mapsAddressQuery(for: property) != nil
         let hasPhoneActions = hasValidPhoneNumber(property)
-        let isRestoringDraft = appState.restoringDraftPropertyIDs.contains(property.id)
-        let showLock = badgeModel.showLock && !isRestoringDraft
+        let isRestoringDraft = appState.restoringDraftPropertyIDs.contains(property.id) ||
+            appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id)
+        let isCheckingDraft = appState.isCheckingHomeDraftRecovery(propertyID: property.id) && !isRestoringDraft
+        let isWaitingForDraft = appState.isWaitingForHomeDraftRecovery(propertyID: property.id) &&
+            !isRestoringDraft && !isCheckingDraft
+        let showLock = badgeModel.showLock && !isRestoringDraft && !isCheckingDraft && !isWaitingForDraft
         let isDraftLocked = showLock && appState.propertyStatusByPropertyID[property.id]?.status == .draft
-        let hasStatusRow = hasDraft || showLock || isRestoringDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
+        let hasStatusRow = hasDraft || showLock || isRestoringDraft || isCheckingDraft || isWaitingForDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
         Button {
             handlePropertyTap(property)
         } label: {
@@ -1967,6 +1986,12 @@ struct SessionHubView: View {
                                 }
                                 if isRestoringDraft {
                                     chipLabel("Restoring Draft", tint: .blue)
+                                }
+                                if isCheckingDraft {
+                                    chipLabel("Checking Draft", tint: .blue)
+                                }
+                                if isWaitingForDraft {
+                                    chipLabel("On Another Device", tint: .blue)
                                 }
                                 if showLock {
                                     chipLabel(isDraftLocked ? "Draft Locked" : "Locked", tint: .red)
@@ -5962,6 +5987,7 @@ private struct PropertyListTableRowModel: Identifiable {
     let hasDraft: Bool
     let isLocked: Bool
     let isDraftLocked: Bool
+    let draftRecoveryLabel: String?
     let isArchived: Bool
     let cloudGlyph: AppState.PropertyRowCloudGlyphState?
     let pendingUploadCount: Int
@@ -5985,6 +6011,7 @@ extension PropertyListTableRowModel: Equatable {
             lhs.hasDraft == rhs.hasDraft &&
             lhs.isLocked == rhs.isLocked &&
             lhs.isDraftLocked == rhs.isDraftLocked &&
+            lhs.draftRecoveryLabel == rhs.draftRecoveryLabel &&
             lhs.isArchived == rhs.isArchived &&
             lhs.cloudGlyph == rhs.cloudGlyph &&
             lhs.pendingUploadCount == rhs.pendingUploadCount &&
@@ -6311,8 +6338,12 @@ private final class PropertyListTableCell: UITableViewCell {
         subtitleLabel.isHidden = (subtitleLabel.text ?? "").isEmpty
         addressLabel.text = row.address?.trimmingCharacters(in: .whitespacesAndNewlines)
         addressLabel.isHidden = (addressLabel.text ?? "").isEmpty
-        lockLabel.isHidden = !row.isLocked
-        lockLabel.text = row.isDraftLocked ? "Draft Locked" : "Locked"
+        lockLabel.isHidden = !row.isLocked && row.draftRecoveryLabel == nil
+        lockLabel.text = row.draftRecoveryLabel ?? (row.isDraftLocked ? "Draft Locked" : "Locked")
+        lockLabel.textColor = row.draftRecoveryLabel == nil ? .systemRed : .systemBlue
+        lockLabel.backgroundColor = (row.draftRecoveryLabel == nil ? UIColor.systemRed : .systemBlue).withAlphaComponent(0.15)
+        lockLabel.layer.borderColor = (row.draftRecoveryLabel == nil ? UIColor.systemRed : .systemBlue)
+            .withAlphaComponent(0.32).cgColor
         archivedLabel.isHidden = !row.isArchived
         draftLabel.isHidden = row.isLocked || row.isArchived || !row.hasDraft || row.uploadProgressLabel != nil
         uploadRetryLabel.text = row.uploadProgressLabel ?? "\(row.pendingUploadCount) to upload"
