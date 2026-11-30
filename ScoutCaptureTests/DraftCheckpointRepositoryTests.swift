@@ -4,6 +4,7 @@ import XCTest
 @MainActor
 private final class EmptyDraftCheckpointRepository: DraftCheckpointRepository {
     private(set) var fetchCount = 0
+    private(set) var claimCount = 0
 
     func insert(_ row: AppState.SessionSnapshotUploadRow) async throws {}
 
@@ -20,11 +21,95 @@ private final class EmptyDraftCheckpointRepository: DraftCheckpointRepository {
     func claimRecoveredDraft(
         propertyID: UUID, sessionID: UUID, snapshotID: UUID, deviceID: String,
         missingOriginalShotCount: Int
-    ) async throws -> String { "not_claimed" }
+    ) async throws -> String {
+        claimCount += 1
+        return "not_claimed"
+    }
 }
 
 @MainActor
 final class DraftCheckpointRepositoryTests: XCTestCase {
+    private func assertRecoveryDeniedBeforeCheckpointLookup(
+        signedInUserID: UUID,
+        ownerUserID: UUID,
+        heartbeatAt: Date
+    ) async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DraftRecoveryOwnershipTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "DraftRecoveryOwnershipTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "supabase_enabled")
+
+        let orgID = UUID()
+        let propertyID = UUID()
+        let sessionID = UUID()
+        let store = LocalStore(testStorageRootURL: root)
+        _ = try store.createOrganization(Organization(id: orgID, name: "Recovery Test"))
+        _ = try store.createProperty(Property(id: propertyID, orgId: orgID, name: "Recovery Property"))
+        let repository = EmptyDraftCheckpointRepository()
+        let appState = AppState(
+            localStore: store,
+            userDefaults: defaults,
+            environment: [:],
+            draftCheckpointRepository: repository,
+            disableCloudBackupForTests: true
+        )
+        defer { appState.shutdown() }
+        appState._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(id: orgID, name: "Recovery Test", role: "admin")],
+            activeOrganizationID: orgID,
+            ready: true
+        )
+        appState._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: orgID,
+            authenticatedUserID: signedInUserID
+        )
+        appState._debugRefreshPropertiesLocallyForTests()
+        appState._debugReplacePropertyStatusCacheWithoutReconcileForTests([
+            AppState.PropertyStatusRecord(
+                propertyID: propertyID,
+                orgID: orgID,
+                status: .draft,
+                activeSessionID: sessionID,
+                draftSessionID: sessionID,
+                pendingExportSessionID: nil,
+                lastExportedSessionID: nil,
+                ownerUserID: ownerUserID,
+                ownerDeviceID: "other-active-installation",
+                heartbeatAt: heartbeatAt,
+                updatedAt: heartbeatAt,
+                updatedBy: ownerUserID,
+                statusReason: "ownership_test",
+                revision: 1
+            )
+        ])
+
+        let recovered = await appState.tryRecoverVerifiedDraftForPropertyTap(propertyID: propertyID)
+        XCTAssertFalse(recovered)
+        XCTAssertEqual(repository.fetchCount, 0)
+        XCTAssertEqual(repository.claimCount, 0)
+    }
+
+    func testDifferentAccountCannotStartDraftRecovery() async throws {
+        try await assertRecoveryDeniedBeforeCheckpointLookup(
+            signedInUserID: UUID(),
+            ownerUserID: UUID(),
+            heartbeatAt: Date(timeIntervalSinceNow: -15 * 60)
+        )
+    }
+
+    func testAnotherActiveDeviceCannotStartDraftRecovery() async throws {
+        let accountID = UUID()
+        try await assertRecoveryDeniedBeforeCheckpointLookup(
+            signedInUserID: accountID,
+            ownerUserID: accountID,
+            heartbeatAt: Date()
+        )
+    }
+
     func testSnapshotLookupUsesInjectedRepositoryWithoutSupabaseClient() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("DraftCheckpointRepositoryTests-\(UUID().uuidString)")
