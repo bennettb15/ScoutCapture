@@ -733,6 +733,106 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         XCTAssertEqual(restored.guidedShots.first?.isCompleted, false)
     }
 
+    func testDraftCheckpointKeepsVerifiedPhotoWhenTwoOtherOriginalsAreMissing() async throws {
+        let firstOriginal = Data("first verified original".utf8)
+        let fixture = try makeFixture(draftOriginalData: firstOriginal)
+        var metadata = try fixture.deviceAStore.loadSessionMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        var missingShotIDs = Set<UUID>()
+        var missingGuidedIDs = Set<UUID>()
+
+        for angle in 2...3 {
+            let shotID = UUID()
+            let guidedID = UUID()
+            let original = Data("missing original \(angle)".utf8)
+            let filename = "angle-\(angle).jpg"
+            let originalURL = fixture.deviceAStore.sessionFolderURL(
+                propertyID: fixture.property.id, sessionID: fixture.session.id
+            ).appendingPathComponent("Originals/\(filename)")
+            try FileManager.default.createDirectory(
+                at: originalURL.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try original.write(to: originalURL, options: [.atomic])
+            let checksum = SHA256.hash(data: original)
+                .map { String(format: "%02x", $0) }.joined()
+            metadata.shots.append(ShotMetadata(
+                shotID: shotID, propertyID: fixture.property.id, sessionID: fixture.session.id,
+                createdAt: Date(), updatedAt: Date(), building: "A", elevation: "North",
+                detailType: "Overview", angleIndex: angle, shotKey: "a-north-overview-\(angle)",
+                isGuided: true, isFlagged: false, issueID: nil, issueStatus: nil,
+                noteText: nil, noteCategory: nil, originalFilename: filename,
+                originalRelativePath: "Originals/\(filename)", originalByteSize: original.count,
+                storageBucket: "scoutcapture-originals",
+                storagePath: "sessions/\(fixture.session.id.uuidString.lowercased())/shots/\(shotID.uuidString.lowercased())/\(filename)",
+                checksumSHA256: checksum, byteSize: original.count, uploadState: "uploaded",
+                stampedFilename: nil, stampedRelativePath: nil, captureMode: nil,
+                lens: nil, exifOrientation: nil, latitude: nil, longitude: nil,
+                accuracyMeters: nil, imageWidth: nil, imageHeight: nil
+            ))
+            metadata.guidedShots.append(GuidedShot(
+                id: guidedID, title: "North overview angle \(angle)",
+                shot: Shot(id: shotID), isCompleted: true
+            ))
+            missingShotIDs.insert(shotID)
+            missingGuidedIDs.insert(guidedID)
+        }
+        try fixture.deviceAStore.saveSessionMetadataAtomically(
+            propertyID: fixture.property.id, sessionID: fixture.session.id, metadata: metadata
+        )
+        let artifacts = try fixture.deviceAAppState._debugMakeSessionSnapshotUploadArtifactsForTests(
+            propertyID: fixture.property.id, sessionID: fixture.session.id,
+            kind: .draft, trigger: "auto_draft_checkpoint"
+        )
+        XCTAssertEqual(artifacts.row.shotCount, 3)
+        XCTAssertEqual(artifacts.row.mediaManifestCount, 3)
+
+        let newStore = LocalStore(testStorageRootURL: try makeTempStorageRoot("two-missing"))
+        _ = try newStore.createOrganization(Organization(id: fixture.orgID, name: "2C28 Org"))
+        _ = try newStore.createProperty(Property(
+            id: fixture.property.id, orgId: fixture.orgID, name: fixture.property.name
+        ))
+        let restoredApp = AppState(
+            localStore: newStore, userDefaults: makeDefaults(), environment: environment(),
+            sessionSnapshotRowsFetchOverride: { _, _, _ in [artifacts.row] },
+            sessionSnapshotStorageDownloadOverride: { _, _ in artifacts.object.payloadData },
+            sessionSnapshotMediaDownloadOverride: { _, path in
+                if missingShotIDs.contains(where: { path.contains($0.uuidString.lowercased()) }) {
+                    throw StorageError(statusCode: "404", message: "Object not found")
+                }
+                return firstOriginal
+            },
+            disableCloudBackupForTests: true
+        )
+        defer { restoredApp.shutdown() }
+        restoredApp._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(
+                id: fixture.orgID, name: "2C28 Org", role: "admin"
+            )], activeOrganizationID: fixture.orgID, ready: true
+        )
+        restoredApp._debugRefreshPropertiesLocallyForTests()
+
+        let outcome = await restoredApp.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id, activeOrganizationID: fixture.orgID
+        )
+        XCTAssertTrue(outcome.allowed, outcome.blockedReason ?? "")
+        XCTAssertEqual(outcome.hydratedShotCount, 1)
+        XCTAssertEqual(outcome.missingOriginalShotCount, 2)
+        let restored = try newStore.loadSessionMetadata(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        XCTAssertEqual(restored.shots.map(\.shotID), [fixture.shotID])
+        XCTAssertEqual(restored.guidedShots.first(where: { $0.id == fixture.guidedID })?.isCompleted, true)
+        for guidedID in missingGuidedIDs {
+            XCTAssertNil(restored.guidedShots.first(where: { $0.id == guidedID })?.shot)
+            XCTAssertEqual(restored.guidedShots.first(where: { $0.id == guidedID })?.isCompleted, false)
+        }
+        let firstPath = newStore.sessionFolderURL(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        ).appendingPathComponent("Originals/missing-original.jpg")
+        XCTAssertEqual(try Data(contentsOf: firstPath), firstOriginal)
+    }
+
     func testDraftCheckpointKeepsPermissionFailureBlocked() async throws {
         let fixture = try makeFixture(
             draftOriginalData: Data("was uploaded".utf8),
