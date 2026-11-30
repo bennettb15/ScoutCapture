@@ -592,11 +592,6 @@ struct BackendFeatureFlags {
     }
 }
 
-struct AuthenticatedSupabaseUser: Equatable {
-    let id: UUID
-    let email: String?
-}
-
 struct ActiveOrganizationMembership: Equatable, Identifiable {
     let id: UUID
     let name: String
@@ -694,7 +689,6 @@ final class AppState: ObservableObject {
     typealias SessionSnapshotMediaDownloadOverride = (String, String) async throws -> Data
     typealias CanonicalReadRemoteSnapshotFetchOverride = (UUID, UUID?, UUID?) async throws -> CanonicalReadRemoteSnapshot
 #if DEBUG
-    typealias PasswordRecoveryRequestOverride = (String, URL) async throws -> Void
     typealias PropertyOpenFreshnessRecheckOverride = @MainActor (UUID) async -> Void
 #endif
 
@@ -7891,6 +7885,13 @@ final class AppState: ObservableObject {
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
     private var supabaseClient: SupabaseClient?
+    private let authenticationRepositoryOverride: (any AuthenticationRepository)?
+    private var authenticationRepository: (any AuthenticationRepository)? {
+        if let authenticationRepositoryOverride { return authenticationRepositoryOverride }
+        return supabaseClient.map {
+            SupabaseAuthenticationRepository(client: $0, configuration: supabaseConfiguration)
+        }
+    }
     private let sessionReadRepositoryOverride: (any SessionReadRepository)?
     private var sessionReadRepository: (any SessionReadRepository)? {
         if let sessionReadRepositoryOverride { return sessionReadRepositoryOverride }
@@ -7909,7 +7910,12 @@ final class AppState: ObservableObject {
     private let mediaTransferRepositoryOverride: (any MediaTransferRepository)?
     private var mediaTransferRepository: (any MediaTransferRepository)? {
         if let mediaTransferRepositoryOverride { return mediaTransferRepositoryOverride }
-        return supabaseClient.map { SupabaseMediaTransferRepository(client: $0, configuration: supabaseConfiguration) }
+        guard let client = supabaseClient,
+              let authentication = authenticationRepository else { return nil }
+        return SupabaseMediaTransferRepository(
+            client: client, configuration: supabaseConfiguration,
+            authentication: authentication
+        )
     }
     private let draftCheckpointRepositoryOverride: (any DraftCheckpointRepository)?
     private var draftCheckpointRepository: (any DraftCheckpointRepository)? {
@@ -8055,7 +8061,6 @@ final class AppState: ObservableObject {
     private var deferredForegroundBackupStatusWorkItem: DispatchWorkItem?
     private var deferredLifecycleBackupWorkItem: DispatchWorkItem?
 #if DEBUG
-    private var passwordRecoveryRequestOverride: PasswordRecoveryRequestOverride?
     private var syncDeltaFetchOverride: SyncDeltaFetchOverride?
     private var activityFeedFetchOverride: ActivityFeedFetchOverride?
     private var auditEventEmitOverride: AuditEventEmitOverride?
@@ -8102,7 +8107,7 @@ final class AppState: ObservableObject {
     private var initialSessionTypeSelectedSessionIDs: Set<UUID> = []
 
     var requiresAuthentication: Bool {
-        backendFeatureFlags.supabaseEnabled && supabaseClient != nil
+        backendFeatureFlags.supabaseEnabled && authenticationRepository != nil
     }
 
     var cutoverPhase: CutoverPhase {
@@ -8343,6 +8348,7 @@ final class AppState: ObservableObject {
         bundle: Bundle = .main,
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
+        authenticationRepository: (any AuthenticationRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -8386,6 +8392,7 @@ final class AppState: ObservableObject {
         self.cloudBackupStatus = cloudBackupManager?.status ?? Self.unavailableCloudBackupStatus
         self.propertyListRepositoryOverride = propertyListRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
+        self.authenticationRepositoryOverride = authenticationRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -8783,6 +8790,11 @@ final class AppState: ObservableObject {
         guard supabaseConfiguration.isConfigured, supabaseConfiguration.isApprovedV2BackendTarget else {
             stopAllObservers()
             supabaseClient = nil
+            if authenticationRepositoryOverride != nil {
+                beginObservingAuthenticationState()
+                print("[Authentication] using injected repository without a backend client")
+                return
+            }
             isAuthenticationReady = true
             isOrganizationContextReady = true
             print("[Supabase] bootstrap skipped because configuration is missing or targets an unapproved backend")
@@ -8826,7 +8838,7 @@ final class AppState: ObservableObject {
     private func beginObservingAuthenticationState() {
         stopAuthenticationObservation()
 
-        guard let client = supabaseClient else {
+        guard let repository = authenticationRepository else {
             Task { @MainActor [weak self] in
                 self?.applyAuthenticationStateNow(user: nil, ready: true)
             }
@@ -8838,22 +8850,21 @@ final class AppState: ObservableObject {
         }
 
         authStateChangesTask = Task { [weak self] in
-            for await (event, authSession) in client.auth.authStateChanges {
+            for await change in repository.stateChanges() {
                 if Task.isCancelled {
                     return
                 }
 
                 guard let self else { return }
 
-                let userID = authSession?.user.id
-                let email = authSession?.user.email
-                let user = userID.map { AuthenticatedSupabaseUser(id: $0, email: email) }
+                let user = change.user
+                let userID = user?.id
                 let previousUserID = await MainActor.run { self.authenticatedSupabaseUser?.id }
                 await MainActor.run {
                     self.applyAuthenticationStateNow(user: user, ready: true)
                 }
 
-                if event == .signedOut {
+                if change.kind == .signedOut {
                     await MainActor.run {
                         self.authAccessRebuildTask?.cancel()
                         self.authAccessRebuildTask = nil
@@ -8866,12 +8877,12 @@ final class AppState: ObservableObject {
                     continue
                 }
 
-                if [.initialSession, .signedIn, .tokenRefreshed, .userUpdated].contains(event) {
+                if change.kind.refreshesAccess {
                     guard let userID else { continue }
                     let shouldRunFullRebuild =
                         previousUserID != userID ||
-                        event == .initialSession ||
-                        event == .signedIn
+                        change.kind == .initialSession ||
+                        change.kind == .signedIn
 
                     if shouldRunFullRebuild {
                         await MainActor.run {
@@ -11088,18 +11099,18 @@ final class AppState: ObservableObject {
     }
 
     private func ensureCurrentUserProfileIfNeeded(for userID: UUID?, force: Bool = false) async throws {
-        guard let userID, let client = supabaseClient else { return }
+        guard let userID, let repository = authenticationRepository else { return }
         let lastEnsuredUserProfileID = await MainActor.run { self.lastEnsuredUserProfileID }
         guard force || lastEnsuredUserProfileID != userID else { return }
 
-        try await (try client.rpc("ensure_current_user_profile")).execute()
+        try await repository.prepareUserProfile()
         await MainActor.run {
             self.lastEnsuredUserProfileID = userID
         }
     }
 
     func signIn(email: String, password: String) async throws {
-        guard let client = supabaseClient else { return }
+        guard let repository = authenticationRepository else { return }
 
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         setAuthenticating(true)
@@ -11111,14 +11122,14 @@ final class AppState: ObservableObject {
 
         var didAuthenticate = false
         do {
-            let session = try await client.auth.signIn(email: trimmedEmail, password: password)
+            let user = try await repository.signIn(email: trimmedEmail, password: password)
             didAuthenticate = true
-            try await ensureCurrentUserProfileIfNeeded(for: session.user.id, force: true)
+            try await ensureCurrentUserProfileIfNeeded(for: user.id, force: true)
         } catch {
-            // Supabase Auth remains valid while a deletion request is being
+            // Authentication can remain valid while a deletion request is
             // processed. Discard the local session if profile validation fails.
             if didAuthenticate {
-                try? await client.auth.signOut(scope: .local)
+                try? await repository.signOutLocal()
             }
             let message = Self.isAccountDeletionInProgressError(error)
                 ? Self.accountDeletionPendingMessage
@@ -11137,19 +11148,15 @@ final class AppState: ObservableObject {
             isOrganizationContextReady = true
             return true
         }
-        guard let client = supabaseClient else {
+        guard let repository = authenticationRepository else {
             isAuthenticationReady = true
             return false
         }
 
         do {
-            let session = try await client.auth.session
-            let user = AuthenticatedSupabaseUser(
-                id: session.user.id,
-                email: session.user.email
-            )
+            let user = try await repository.currentUser()
             applyAuthenticationStateNow(user: user, ready: true)
-            await runPostAuthenticationRebuild(for: session.user.id)
+            await runPostAuthenticationRebuild(for: user.id)
             return isAuthenticated && isOrganizationContextReady
         } catch {
             print("[SupabaseAuth] reconnect_session_restore_failed error=\(error.localizedDescription)")
@@ -11174,28 +11181,8 @@ final class AppState: ObservableObject {
         defer { setAuthenticating(false) }
 
         do {
-#if DEBUG
-            if let passwordRecoveryRequestOverride {
-                try await passwordRecoveryRequestOverride(trimmedEmail, redirectTo)
-                return
-            }
-#endif
-            guard supabaseConfiguration.isApprovedV2BackendTarget,
-                  let url = supabaseConfiguration.url,
-                  let anonKey = supabaseConfiguration.anonKey else { return }
-
-            let recoveryClient = SupabaseClient(
-                supabaseURL: url,
-                supabaseKey: anonKey,
-                options: SupabaseClientOptions(
-                    auth: .init(
-                        storageKey: "scoutcapture-password-recovery-email",
-                        flowType: .implicit,
-                        autoRefreshToken: false
-                    )
-                )
-            )
-            try await recoveryClient.auth.resetPasswordForEmail(trimmedEmail, redirectTo: redirectTo)
+            guard let repository = authenticationRepository else { return }
+            try await repository.requestPasswordReset(email: trimmedEmail, redirectTo: redirectTo)
         } catch {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -11206,7 +11193,7 @@ final class AppState: ObservableObject {
     }
 
     func signOut() async {
-        guard let client = supabaseClient else { return }
+        guard let repository = authenticationRepository else { return }
         DispatchQueue.main.async { [weak self] in
             self?.authenticationErrorMessage = nil
         }
@@ -11217,7 +11204,7 @@ final class AppState: ObservableObject {
         defer { setAuthenticating(false) }
 
         do {
-            try await client.auth.signOut(scope: .local)
+            try await repository.signOutLocal()
             for orgID in orgIDsToClear {
                 clearSyncCursors(orgID: orgID)
             }
@@ -35777,10 +35764,12 @@ final class AppState: ObservableObject {
         }
 
         do {
-            let session = try await client.auth.session
+            let user = try await SupabaseAuthenticationRepository(
+                client: client, configuration: supabaseConfiguration
+            ).currentUser()
             return (
-                session.user.id.uuidString,
-                session.user.email ?? "nil",
+                user.id.uuidString,
+                user.email ?? "nil",
                 "none"
             )
         } catch {
@@ -63010,12 +62999,6 @@ final class AppState: ObservableObject {
 
     func _debugDeliveredSessionStateReconciliationWriteCountForTests() -> Int {
         deliveredSessionStateReconciliationWriteCount
-    }
-
-    func _debugSetPasswordRecoveryRequestOverrideForTests(
-        _ override: PasswordRecoveryRequestOverride?
-    ) {
-        passwordRecoveryRequestOverride = override
     }
 
     func _debugSetActivityFeedFetchOverrideForTests(

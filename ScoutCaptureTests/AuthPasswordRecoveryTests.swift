@@ -9,7 +9,7 @@ private struct AuthPasswordRecoveryTestError: LocalizedError {
 
 @MainActor
 final class AuthPasswordRecoveryTests: XCTestCase {
-    private func makeAppState() -> AppState {
+    private func makeAppState(authenticationRepository: any AuthenticationRepository) -> AppState {
         let suiteName = "AuthPasswordRecoveryTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
@@ -17,6 +17,7 @@ final class AuthPasswordRecoveryTests: XCTestCase {
             localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory.appendingPathComponent(suiteName)),
             userDefaults: defaults,
             environment: [:],
+            authenticationRepository: authenticationRepository,
             disableCloudBackupForTests: true
         )
     }
@@ -38,16 +39,14 @@ final class AuthPasswordRecoveryTests: XCTestCase {
     }
 
     func testPasswordResetRequestUsesExactRedirectURL() async throws {
-        let appState = makeAppState()
-        var capturedEmail: String?
-        var capturedRedirectURL: URL?
-        appState._debugSetPasswordRecoveryRequestOverrideForTests { email, redirectURL in
-            capturedEmail = email
-            capturedRedirectURL = redirectURL
-        }
+        let fake = FakeAuthenticationRepository()
+        let appState = makeAppState(authenticationRepository: fake)
+        defer { appState.shutdown() }
 
         try await appState.requestPasswordReset(email: " customer@example.com ")
 
+        let capturedEmail = await fake.calls.passwordResetEmail
+        let capturedRedirectURL = await fake.calls.passwordResetRedirect
         XCTAssertEqual(capturedEmail, "customer@example.com")
         XCTAssertEqual(capturedRedirectURL?.absoluteString, "https://scoutclear.com/reset-password")
     }

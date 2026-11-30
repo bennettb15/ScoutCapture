@@ -4,6 +4,7 @@ import Supabase
 struct SupabaseMediaTransferRepository: MediaTransferRepository {
     let client: SupabaseClient
     let configuration: SupabaseRuntimeConfiguration
+    let authentication: any AuthenticationRepository
 
     func uploadFile(bucket: String, path: String, fileURL: URL, contentType: String, upsert: Bool) async throws {
         _ = try await client.storage.from(bucket).upload(
@@ -33,7 +34,7 @@ struct SupabaseMediaTransferRepository: MediaTransferRepository {
                 NSLocalizedDescriptionKey: "Upload service configuration is unavailable."
             ])
         }
-        let authSession = try await client.auth.session
+        let accessToken = try await authentication.accessToken()
         let requests = uploads.map { upload in
             FastRuntimeBackgroundOriginalUploader.Upload(
                 sessionID: upload.sessionID,
@@ -42,7 +43,7 @@ struct SupabaseMediaTransferRepository: MediaTransferRepository {
                 endpoint: baseURL.appendingPathComponent("storage/v1/object/\(upload.bucket)/\(upload.path)"),
                 fileURL: upload.fileURL,
                 contentType: upload.contentType,
-                accessToken: authSession.accessToken,
+                accessToken: accessToken,
                 anonKey: anonKey
             )
         }
