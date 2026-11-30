@@ -504,7 +504,7 @@ final class Phase2C12B4CLockDisplayCleanupTests: XCTestCase {
         XCTAssertTrue(fixture.appState.isSessionLockedByOther(sessionID: fixture.draftSession.id))
 
         let diagnostics = fixture.appState.sessionListContentDiagnostics(propertyID: fixture.property.id)
-        XCTAssertEqual(diagnostics.badgeReason, "hidden_by_other_device_occupancy")
+        XCTAssertEqual(diagnostics.badgeReason, "property_status:draft:draft_hidden_owner_match=false")
         XCTAssertEqual(diagnostics.draftOwnerDeviceID, "other-device")
         XCTAssertEqual(diagnostics.currentDeviceID, currentDeviceID)
         XCTAssertEqual(diagnostics.lockVisibilityReason, "active_occupancy_visible")
@@ -751,7 +751,7 @@ final class Phase2C12B4CLockDisplayCleanupTests: XCTestCase {
         }
     }
 
-    func testOwnerRefreshShowsDraftForUnresolvedMaterialDraftLockAfterHeartbeatTimeout() async throws {
+    func testOwnerRefreshKeepsDraftBadgeHiddenWithoutPropertyStatusAfterHeartbeatTimeout() async throws {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
 
@@ -785,7 +785,7 @@ final class Phase2C12B4CLockDisplayCleanupTests: XCTestCase {
         XCTAssertFalse(badgeModel.showDraft)
         XCTAssertEqual(badgeModel.badgeSource, "property_status_missing")
         XCTAssertEqual(badgeModel.draftReason, "missing_property_status_row")
-        XCTAssertNotNil(fixture.appState.draftBadgeSession(for: fixture.property.id))
+        XCTAssertNil(fixture.appState.draftBadgeSession(for: fixture.property.id))
     }
 
     func testRefreshClearsReleasedOrStaleLockBadge() async throws {
@@ -983,7 +983,7 @@ final class Phase2C12B4CLockDisplayCleanupTests: XCTestCase {
         let badgeModel = fixture.appState.propertyCardBadgeModel(for: fixture.property.id)
         XCTAssertFalse(badgeModel.showDraft)
         XCTAssertFalse(badgeModel.showLock)
-        XCTAssertEqual(badgeModel.draftReason, "hidden_unverified_local_owner")
+        XCTAssertEqual(badgeModel.draftReason, "missing_property_status_row")
         XCTAssertNil(fixture.appState.draftBadgeSession(for: fixture.property.id))
     }
 
@@ -1180,6 +1180,10 @@ final class Phase2C12B4CLockDisplayCleanupTests: XCTestCase {
     func testZeroPhotoEntryClaimsOccupancyAndExitReleasesWithAudit() async throws {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
+
+        fixture.appState._debugSetPropertyStatusShadowWriteOverrideForTests { transition, _, _ in
+            transition == "claim"
+        }
 
         let property = try fixture.localStore.createProperty(
             Property(orgId: fixture.orgID, folderId: "zero-photo-occupancy", name: "Zero Occupancy", address: "2 Empty Way")

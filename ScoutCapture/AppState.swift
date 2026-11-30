@@ -4488,6 +4488,7 @@ final class AppState: ObservableObject {
     typealias RecentlyDeletedPropertiesFetchOverride = (UUID) async throws -> [RecentlyDeletedProperty]
     typealias PropertyDeletePreflightRefreshOverride = (UUID, UUID) async throws -> PropertyDeletePreflightSnapshot
     typealias PropertySessionOccupancyPersistOverride = (UUID, UUID) async -> Bool
+    typealias PropertyStatusShadowWriteOverride = (String, UUID, UUID?) async -> Bool
     typealias PropertyStatusFetchOverride = (UUID, [UUID]) async throws -> [PropertyStatusRecord]
     typealias LightweightPropertyEntryStatusOverride = (UUID, UUID?, String) async throws -> LightweightPropertyEntryStatus
     typealias SessionSoftDeleteRPCOverride = (UUID) async throws -> Void
@@ -8081,6 +8082,7 @@ final class AppState: ObservableObject {
     private var recentlyDeletedPropertiesFetchOverride: RecentlyDeletedPropertiesFetchOverride?
     private var propertyDeletePreflightRefreshOverride: PropertyDeletePreflightRefreshOverride?
     private var propertySessionOccupancyPersistOverride: PropertySessionOccupancyPersistOverride?
+    private var propertyStatusShadowWriteOverride: PropertyStatusShadowWriteOverride?
     private var propertyStatusFetchOverride: PropertyStatusFetchOverride?
     private var lightweightPropertyEntryStatusOverride: LightweightPropertyEntryStatusOverride?
     private var sessionSoftDeleteRPCOverride: SessionSoftDeleteRPCOverride?
@@ -9175,6 +9177,12 @@ final class AppState: ObservableObject {
         _ override: PropertyStatusFetchOverride?
     ) {
         propertyStatusFetchOverride = override
+    }
+
+    func _debugSetPropertyStatusShadowWriteOverrideForTests(
+        _ override: PropertyStatusShadowWriteOverride?
+    ) {
+        propertyStatusShadowWriteOverride = override
     }
 
     func _debugSetLightweightPropertyEntryStatusOverrideForTests(
@@ -51644,6 +51652,11 @@ final class AppState: ObservableObject {
         deviceID: String,
         reason: String
     ) async -> Bool {
+#if DEBUG
+        if let propertyStatusShadowWriteOverride {
+            return await propertyStatusShadowWriteOverride(transition.rawValue, propertyID, sessionID)
+        }
+#endif
         guard let client = supabaseClient else {
             print(
                 "[PropertyStatusShadowWrite] property_status_shadow_write_failure " +
