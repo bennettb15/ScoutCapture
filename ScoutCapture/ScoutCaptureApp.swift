@@ -1816,10 +1816,10 @@ struct SessionHubView: View {
             let recoveryLabel: String? = {
                 if appState.restoringDraftPropertyIDs.contains(property.id) ||
                     appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id) {
-                    return "Restoring Draft"
+                    return "Moving Draft"
                 }
                 if appState.isReadyToRestoreHomeDraft(propertyID: property.id) {
-                    return "Tap to Restore"
+                    return "Move Draft"
                 }
                 if appState.isWaitingForHomeDraftRecovery(propertyID: property.id) {
                     return "On Another Device"
@@ -1986,10 +1986,10 @@ struct SessionHubView: View {
                                     chipLabel("Draft", tint: .orange)
                                 }
                                 if isRestoringDraft {
-                                    chipLabel("Restoring Draft", tint: .blue)
+                                    chipLabel("Moving Draft", tint: .blue)
                                 }
                                 if isReadyToRestoreDraft {
-                                    chipLabel("Tap to Restore", tint: .blue)
+                                    chipLabel("Move Draft", tint: .blue)
                                 }
                                 if isWaitingForDraft {
                                     chipLabel("On Another Device", tint: .blue)
