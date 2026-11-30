@@ -5348,58 +5348,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct FastRuntimeReportHandoffPayload: Encodable {
-        let orgID: String
-        let propertyID: String
-        let sessionID: String
-        let sessionType: String
-        let reportMode: String
-        let fullDocumentationMode: String?
-    }
-
     private struct FastRuntimeUploadIntentCompletionRecord: Decodable {
         let completedSnapshotID: UUID?
 
         enum CodingKeys: String, CodingKey {
             case completedSnapshotID = "completed_snapshot_id"
-        }
-    }
-
-    private struct FastRuntimeReportHandoffFunctionResponse: Decodable {
-        let ok: Bool?
-        let reused: Bool?
-        let snapshotID: UUID?
-        let snapshotPath: String?
-        let snapshotBucket: String?
-        let snapshotPayloadSHA256: String?
-        let rawSessionJSONSHA256: String?
-        let sessionID: UUID?
-        let sessionType: String?
-        let reportMode: String?
-        let shotCount: Int?
-        let idempotencyKey: String?
-        let dispatchExpected: Bool?
-        let dispatchStatus: String?
-        let error: String?
-        let retrySafe: Bool?
-
-        enum CodingKeys: String, CodingKey {
-            case ok
-            case reused
-            case snapshotID = "snapshot_id"
-            case snapshotPath = "snapshot_path"
-            case snapshotBucket = "snapshot_bucket"
-            case snapshotPayloadSHA256 = "snapshot_payload_sha256"
-            case rawSessionJSONSHA256 = "raw_session_json_sha256"
-            case sessionID = "session_id"
-            case sessionType = "session_type"
-            case reportMode = "report_mode"
-            case shotCount = "shot_count"
-            case idempotencyKey = "idempotency_key"
-            case dispatchExpected = "dispatch_expected"
-            case dispatchStatus = "dispatch_status"
-            case error
-            case retrySafe = "retry_safe"
         }
     }
 
@@ -7364,6 +7317,11 @@ final class AppState: ObservableObject {
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
     private var supabaseClient: SupabaseClient?
+    private let reportPackageRepositoryOverride: (any ReportPackageRepository)?
+    private var reportPackageRepository: (any ReportPackageRepository)? {
+        if let reportPackageRepositoryOverride { return reportPackageRepositoryOverride }
+        return supabaseClient.map { SupabaseReportPackageRepository(client: $0) }
+    }
     private let propertyStatusRepositoryOverride: (any PropertyStatusRepository)?
     private var propertyStatusRepository: (any PropertyStatusRepository)? {
         if let propertyStatusRepositoryOverride { return propertyStatusRepositoryOverride }
@@ -7840,6 +7798,7 @@ final class AppState: ObservableObject {
         authenticationRepository: (any AuthenticationRepository)? = nil,
         organizationAccessRepository: (any OrganizationAccessRepository)? = nil,
         propertyStatusRepository: (any PropertyStatusRepository)? = nil,
+        reportPackageRepository: (any ReportPackageRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -7886,6 +7845,7 @@ final class AppState: ObservableObject {
         self.authenticationRepositoryOverride = authenticationRepository
         self.organizationAccessRepositoryOverride = organizationAccessRepository
         self.propertyStatusRepositoryOverride = propertyStatusRepository
+        self.reportPackageRepositoryOverride = reportPackageRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -47033,7 +46993,7 @@ final class AppState: ObservableObject {
     ) async -> FastRuntimeReportPackageDryRunResult {
         let startedAt = Date()
         guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+              reportPackageRepository != nil else {
             return makeFastRuntimeReportPackageDryRunBlockedResult(
                 startedAt: startedAt,
                 propertyID: propertyID,
@@ -47103,7 +47063,7 @@ final class AppState: ObservableObject {
             )
         }
         guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+              reportPackageRepository != nil else {
             return makeFastRuntimeReportHandoffFailure(
                 dryRun: dryRun,
                 startedAt: startedAt,
@@ -47121,7 +47081,7 @@ final class AppState: ObservableObject {
             )
         }
 
-        let payload = FastRuntimeReportHandoffPayload(
+        let payload = ReportHandoffRequest(
             orgID: orgID.uuidString.lowercased(),
             propertyID: dryRun.propertyID.uuidString.lowercased(),
             sessionID: sessionID.uuidString.lowercased(),
@@ -47134,10 +47094,7 @@ final class AppState: ObservableObject {
         )
 
         do {
-            let response: FastRuntimeReportHandoffFunctionResponse = try await client.functions.invoke(
-                "fast-lane-report-handoff",
-                options: .init(body: payload)
-            )
+            let response = try await reportPackageRepository!.handoff(payload)
             guard response.ok == true else {
                 return makeFastRuntimeReportHandoffFailure(
                     dryRun: dryRun,
@@ -47166,13 +47123,12 @@ final class AppState: ObservableObject {
                 errorMessage: nil,
                 totalMilliseconds: Date().timeIntervalSince(startedAt) * 1_000
             )
-        } catch let error as FunctionsError {
-            let details = Self.decodeFastRuntimeReportHandoffError(error)
+        } catch let error as ReportHandoffTransportError {
             return makeFastRuntimeReportHandoffFailure(
                 dryRun: dryRun,
                 startedAt: startedAt,
-                functionStatus: details.status,
-                errorMessage: details.message
+                functionStatus: error.status,
+                errorMessage: error.message
             )
         } catch {
             return makeFastRuntimeReportHandoffFailure(
@@ -47653,27 +47609,6 @@ final class AppState: ObservableObject {
         )
     }
 
-    private static func decodeFastRuntimeReportHandoffError(
-        _ error: FunctionsError
-    ) -> (status: String, message: String) {
-        switch error {
-        case .relayError:
-            return ("relay_error", error.localizedDescription)
-        case let .httpError(code, data):
-            let status = "http_\(code)"
-            if let response = try? JSONDecoder().decode(FastRuntimeReportHandoffFunctionResponse.self, from: data),
-               let message = response.error,
-               !message.isEmpty {
-                return (status, message)
-            }
-            if let body = String(data: data, encoding: .utf8),
-               !body.isEmpty {
-                return (status, body)
-            }
-            return (status, error.localizedDescription)
-        }
-    }
-
     private func runFastRuntimeReportPackageDryRun(
         propertyID: UUID,
         sessionID: UUID,
@@ -47685,7 +47620,7 @@ final class AppState: ObservableObject {
     ) async -> FastRuntimeReportPackageDryRunResult {
         let startedAt = Date()
         guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+              reportPackageRepository != nil else {
             return makeFastRuntimeReportPackageDryRunBlockedResult(
                 startedAt: startedAt,
                 propertyID: propertyID,
@@ -47709,7 +47644,6 @@ final class AppState: ObservableObject {
             let statusRows = try await propertyStatusRepository?.status(propertyID: propertyID)
                 .map { [$0] } ?? []
             var shots = try await fetchFastRuntimeReportPackageShots(
-                client: client,
                 propertyID: propertyID,
                 sessionID: sessionID
             )
@@ -47724,7 +47658,6 @@ final class AppState: ObservableObject {
                 if didRepairCaptureKinds {
                     warnings.append("shot_capture_kind_repaired")
                     shots = try await fetchFastRuntimeReportPackageShots(
-                        client: client,
                         propertyID: propertyID,
                         sessionID: sessionID
                     )
@@ -47738,26 +47671,12 @@ final class AppState: ObservableObject {
                 warnings.append("session_snapshots=server_owned_not_read_by_mobile")
             }
             do {
-                let packageRows: [SessionIDOnlyRecord] = try await client
-                    .from("report_packages")
-                    .select("id")
-                    .eq("session_id", value: sessionID.uuidString.lowercased())
-                    .is("deleted_at", value: nil)
-                    .execute()
-                    .value
-                sideEffectCounts["report_packages"] = packageRows.count
+                sideEffectCounts["report_packages"] = try await reportPackageRepository!.packageCount(sessionID: sessionID)
             } catch {
                 warnings.append("report_packages=server_owned_not_read_by_mobile")
             }
             do {
-                let packageFileRows: [SessionIDOnlyRecord] = try await client
-                    .from("report_package_files")
-                    .select("id")
-                    .eq("session_id", value: sessionID.uuidString.lowercased())
-                    .is("deleted_at", value: nil)
-                    .execute()
-                    .value
-                sideEffectCounts["report_package_files"] = packageFileRows.count
+                sideEffectCounts["report_package_files"] = try await reportPackageRepository!.packageFileCount(sessionID: sessionID)
             } catch {
                 warnings.append("report_package_files=server_owned_not_read_by_mobile")
             }
@@ -48269,7 +48188,6 @@ final class AppState: ObservableObject {
     }
 
     private func fetchFastRuntimeReportPackageShots(
-        client: SupabaseClient,
         propertyID: UUID,
         sessionID: UUID
     ) async throws -> [ShotStorageReadRecord] {
