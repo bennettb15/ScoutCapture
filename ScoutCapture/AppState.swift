@@ -49880,11 +49880,17 @@ final class AppState: ObservableObject {
         }
         if let status = propertyStatusByPropertyID[propertyID],
            status.status == .draft,
-           status.draftSessionID == summary.sessionID,
-           status.ownerUserID == nil || status.ownerUserID == currentUserID,
-           normalizedSupabaseText(status.ownerDeviceID) == deviceID,
-           status.statusReason == "fast_local_draft_saved" {
-            return
+           status.draftSessionID == summary.sessionID {
+            // Preserve local originals, but never republish after another
+            // device has taken over this exact draft.
+            if let ownerDeviceID = normalizedSupabaseText(status.ownerDeviceID),
+               ownerDeviceID != deviceID {
+                return
+            }
+            if (status.ownerUserID == nil || status.ownerUserID == currentUserID),
+               status.statusReason == "fast_local_draft_saved" {
+                return
+            }
         }
 
         fastRuntimeDraftStatusPublishingPropertyIDs.insert(propertyID)

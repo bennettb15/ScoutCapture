@@ -883,7 +883,7 @@ private struct ClaimTransferAlertModifier: ViewModifier {
         } message: {
             Text(photoCount == 0
                 ? "\(propertyName ?? "This property") is now open on another device. This camera has closed. No photos were taken in this session."
-                : "\(propertyName ?? "This property") was claimed while this phone's Draft lock was not confirmed online. This camera has closed; its local photos remain on this iPhone for recovery.")
+                : "\(propertyName ?? "This property") moved to another device while this camera was open. This camera has closed; photos saved here remain on this device for recovery.")
         }
     }
 }
