@@ -4154,10 +4154,10 @@ struct SessionHubView: View {
         }
     }
 
-    private func openProperty(_ property: Property, resumeDraft: Bool = false) {
+    private func openProperty(_ property: Property) {
         // PropertySessionView sets selected property on appear.
         // Avoid duplicating that state write during the navigation push.
-        path.append(.propertySession(propertyID: property.id, resumeDraft: resumeDraft, initialSessionType: nil))
+        path.append(.propertySession(propertyID: property.id, resumeDraft: false, initialSessionType: nil))
     }
 
     private func openProperty(_ property: Property, initialSessionType: SessionType) {
@@ -4273,6 +4273,16 @@ struct SessionHubView: View {
                 guard tapToken == propertyTapToken else { return }
                 await repairFastDraftStartBeforeEntry(propertyID: property.id)
                 guard tapToken == propertyTapToken else { return }
+                if appState.hasTransferredFastRuntimeDraftMarker(propertyID: property.id),
+                   await appState.prepareVerifiedFastRuntimeDraftResume(propertyID: property.id) == nil {
+                    isOpeningProperty = false
+                    fastLaneOpeningProperty = nil
+                    pressedPropertyID = nil
+                    appState.showHubTransientStatusMessage(
+                        "This draft is on this device, but its capture view is not ready. Your photos are saved. Please refresh and try again."
+                    )
+                    return
+                }
 
                 continueAcceptedPropertyTap(
                     property,
@@ -4596,11 +4606,25 @@ struct SessionHubView: View {
             }
             isMovingDraft = false
             if moved {
+                let resume = await appState.prepareVerifiedFastRuntimeDraftResume(
+                    propertyID: prompt.propertyID
+                )
                 propertyEntryLockPrompt = nil
-                // The verified checkpoint already identifies this draft's
-                // session and capture mode. Resume it without the new-session
-                // picker or another property-tap decision.
-                openProperty(property, resumeDraft: true)
+                if let resume, resume.canResume,
+                   let context = resume.context,
+                   let summary = resume.summary,
+                   let storageRoot = resume.storageRoot {
+                    beginFastLaneDraftResume(
+                        property: property,
+                        context: context,
+                        summary: summary,
+                        storageRoot: storageRoot
+                    )
+                } else {
+                    appState.showHubTransientStatusMessage(
+                        "Draft moved, but its capture view is not ready. Your photos are saved. Please refresh and try again."
+                    )
+                }
             } else {
                 stalePropertyLockMessage = "This draft could not be moved. It may still be active or its cloud backup is incomplete. Please try again later."
                 await appState.refreshVisiblePropertyStatusForHome(reason: "draft_move_not_claimed")
@@ -21009,7 +21033,7 @@ private struct FastLaneIssueListSheet: View {
         var emptyIcon: String {
             switch self {
             case .activeIssues: return "flag.slash"
-            case .resolutionRequired: return "flag.checkered"
+            case .resolutionRequired: return "checkmark.circle"
             }
         }
 
@@ -21402,7 +21426,7 @@ private struct FastLaneIssueListRow: View {
             Button(action: onTap) {
                 FastLanePanelThumbnail(
                     path: thumbnailPath,
-                    fallbackSystemImage: mode == .activeIssues ? "flag.fill" : "flag.checkered",
+                    fallbackSystemImage: mode == .activeIssues ? "flag.fill" : "checkmark.circle",
                     fallbackColor: mode.accent,
                     cache: imageCache
                 )

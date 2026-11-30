@@ -1965,7 +1965,7 @@ struct ActiveIssuesSheet: View {
             case .activeIssues:
                 return "flag.slash"
             case .resolutionRequired:
-                return "flag.checkered"
+                return "checkmark.circle"
             }
         }
 

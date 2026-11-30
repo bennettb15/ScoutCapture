@@ -49907,6 +49907,77 @@ final class AppState: ObservableObject {
         }
     }
 
+    @MainActor
+    func hasTransferredFastRuntimeDraftMarker(propertyID: UUID) -> Bool {
+        guard let sessionID = propertyStatusByPropertyID[propertyID]?.draftSessionID,
+              let root = try? Self.stableFastRuntimeDraftRoot(
+                propertyID: propertyID, sessionID: sessionID
+              ) else { return false }
+        return Self.fastRuntimeClaimWasTransferred(root.path)
+    }
+
+    /// A failed earlier handoff leaves a marker so this device cannot resume a
+    /// draft it no longer owns. Remove it only after a fresh server read proves
+    /// this exact session is again owned here and its local originals exist.
+    @MainActor
+    func prepareVerifiedFastRuntimeDraftResume(propertyID: UUID) async -> FastRuntimeDraftResumeState? {
+        guard let cached = propertyStatusByPropertyID[propertyID],
+              cached.status == .draft,
+              let sessionID = cached.draftSessionID else { return nil }
+        if let ready = fastRuntimeDraftResumeState(for: propertyID),
+           ready.canResume, ready.summary?.sessionID == sessionID {
+            return ready
+        }
+        guard let root = try? Self.stableFastRuntimeDraftRoot(
+                propertyID: propertyID, sessionID: sessionID
+              ),
+              Self.fastRuntimeClaimWasTransferred(root.path),
+              let actorID = authenticatedSupabaseUser?.id,
+              let orgID = activeOrganizationID else { return nil }
+
+        let marker = root.appendingPathComponent("Metadata/claim-transferred", isDirectory: false)
+        do {
+            guard let authoritative = try await fetchPropertyStatusRecord(propertyID: propertyID),
+                  authoritative.orgID == orgID,
+                  authoritative.status == .draft,
+                  authoritative.draftSessionID == sessionID,
+                  (authoritative.ownerUserID ?? authoritative.updatedBy) == actorID,
+                  normalizedSupabaseText(authoritative.ownerDeviceID) == currentDeviceIdentifier(),
+                  let session = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+                    .first(where: { $0.id == sessionID && reusableDraftSession($0) }),
+                  let metadata = try? localStore.loadSessionMetadata(
+                    propertyID: propertyID, sessionID: sessionID
+                  ),
+                  metadata.status == .draft, !metadata.isSealed,
+                  metadata.propertyID == propertyID, metadata.sessionID == session.id else {
+                return nil
+            }
+            let activeShots = metadata.shots.filter { $0.isActiveForDefaultWorkflows }
+            guard !activeShots.isEmpty,
+                  activeShots.allSatisfy({ shot in
+                    localStore.resolveSessionRelativeFileURL(
+                        propertyID: propertyID,
+                        sessionID: sessionID,
+                        relativePath: shot.originalRelativePath
+                    ) != nil
+                  }) else { return nil }
+
+            try FileManager.default.removeItem(at: marker)
+            guard let ready = fastRuntimeDraftResumeState(for: propertyID),
+                  ready.canResume, ready.summary?.sessionID == sessionID else {
+                try? Data(Date().ISO8601Format().utf8).write(to: marker, options: .atomic)
+                return nil
+            }
+            var nextCache = propertyStatusByPropertyID
+            nextCache[propertyID] = authoritative
+            propertyStatusByPropertyID = nextCache
+            return ready
+        } catch {
+            print("[FastLaneRecovery] transferred_marker_rebuild_failed propertyID=\(propertyID) error=\(error.localizedDescription)")
+            return nil
+        }
+    }
+
     func fastRuntimeDraftResumeState(for propertyID: UUID) -> FastRuntimeDraftResumeState? {
         let property = properties.first(where: { $0.id == propertyID }) ??
             allProperties.first(where: { $0.id == propertyID })

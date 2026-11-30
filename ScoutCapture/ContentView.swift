@@ -6689,25 +6689,6 @@ struct ContentView: View {
         }
     }
 
-    private func presentResolutionRequiredOrToast() {
-        if !resolutionRequiredObservations.isEmpty {
-            showResolutionRequiredSheet = true
-            scheduleActiveIssuesOpenRefresh()
-            return
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            ensureReferenceResolutionReady()
-            refreshActiveIssues()
-            if !resolutionRequiredObservations.isEmpty {
-                showResolutionRequiredSheet = true
-                scheduleActiveIssuesOpenRefresh()
-                return
-            }
-            showFlaggedActionToastNow("No resolution required")
-        }
-    }
-
     private func scheduleHudAngleIndexRefresh() {
         hudAngleRefreshWorkItem?.cancel()
         let item = DispatchWorkItem {
@@ -9925,8 +9906,6 @@ extension ContentView {
 
     private func topLeftPreviewPlaceholders() -> some View {
         VStack(spacing: 2) {
-            resolutionRequiredFlagButton()
-
             activeIssuesFlagButton()
 
             if !isPunchlistVisitSession {
@@ -9941,41 +9920,6 @@ extension ContentView {
                 }
             }
         }
-    }
-
-    private func resolutionRequiredFlagButton() -> some View {
-        let hitArea: CGFloat = 44
-        let symbolSize: CGFloat = 22
-        let count = resolutionRequiredObservations.count
-        let hasItems = count > 0
-
-        return Button(action: {
-            fireQuickButtonHaptic()
-            presentResolutionRequiredOrToast()
-        }) {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: "flag.checkered")
-                    .font(.system(size: symbolSize, weight: .medium))
-                    .foregroundColor(hasItems ? .green : .white)
-
-                if hasItems {
-                    Text("\(count)")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.black)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(Color.white)
-                        .clipShape(Circle())
-                        .offset(x: 6, y: -6)
-                }
-            }
-            .rotationEffect(bottomGlyphRotationAngle)
-            .frame(width: hitArea, height: hitArea)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .frame(width: hitArea, height: hitArea)
     }
 
     private func activeIssuesFlagButton() -> some View {
