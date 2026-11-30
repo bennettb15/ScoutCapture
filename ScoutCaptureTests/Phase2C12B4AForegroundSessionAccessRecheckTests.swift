@@ -139,6 +139,8 @@ final class Phase2C12B4AForegroundSessionAccessRecheckTests: XCTestCase {
         fixture.appState.selectProperty(id: property.id)
         seedIdlePropertyStatus(fixture.appState, property: property, orgID: orgID)
         let sessionID = fixture.appState.startSession()!.id
+        XCTAssertEqual(fixture.appState.currentSession?.propertyID, property.id)
+        XCTAssertEqual(fixture.appState.activeOrganizationID, orgID)
 
         let didRevoke = await fixture.appState._debugRunForegroundActiveSessionAccessCheckpointForTests(
             refreshSucceeded: true,

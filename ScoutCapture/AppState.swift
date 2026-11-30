@@ -4672,13 +4672,13 @@ final class AppState: ObservableObject {
         }
     }
 
-    enum PropertyStatusValue: String, Codable, CaseIterable, Equatable {
-        case idle
-        case occupied
-        case draft
-        case pendingExport = "pending_export"
-        case exported
-    }
+    typealias PropertyStatusValue = PropertyStatusPhase
+    typealias PropertyStatusRecord = PropertyStatusSnapshot
+    typealias LightweightPropertyEntryState = PropertyEntryState
+    typealias LightweightPropertyEntryStatus = PropertyEntrySnapshot
+    private typealias PropertySessionOccupancyPayload = PropertyOccupancyWrite
+    private typealias RemotePropertySessionOccupancyRecord = PropertyOccupancySnapshot
+    private typealias PropertyStatusShadowTransition = PropertyStatusTransition
 
     enum PropertyStatusCompareBadgeState: String, Codable, CaseIterable, Equatable {
         case draft
@@ -4725,86 +4725,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    struct PropertyStatusRecord: Decodable, Equatable, Identifiable {
-        var id: UUID { propertyID }
-
-        let propertyID: UUID
-        let orgID: UUID
-        let status: PropertyStatusValue
-        let activeSessionID: UUID?
-        let draftSessionID: UUID?
-        let pendingExportSessionID: UUID?
-        let lastExportedSessionID: UUID?
-        let ownerUserID: UUID?
-        let ownerDeviceID: String?
-        let heartbeatAt: Date?
-        let updatedAt: Date
-        let updatedBy: UUID?
-        let statusReason: String?
-        let revision: Int64
-
-        enum CodingKeys: String, CodingKey {
-            case propertyID = "property_id"
-            case orgID = "org_id"
-            case status
-            case activeSessionID = "active_session_id"
-            case draftSessionID = "draft_session_id"
-            case pendingExportSessionID = "pending_export_session_id"
-            case lastExportedSessionID = "last_exported_session_id"
-            case ownerUserID = "owner_user_id"
-            case ownerDeviceID = "owner_device_id"
-            case heartbeatAt = "heartbeat_at"
-            case updatedAt = "updated_at"
-            case updatedBy = "updated_by"
-            case statusReason = "status_reason"
-            case revision
-        }
-
-        init(
-            propertyID: UUID,
-            orgID: UUID,
-            status: PropertyStatusValue,
-            activeSessionID: UUID?,
-            draftSessionID: UUID?,
-            pendingExportSessionID: UUID?,
-            lastExportedSessionID: UUID?,
-            ownerUserID: UUID?,
-            ownerDeviceID: String?,
-            heartbeatAt: Date?,
-            updatedAt: Date,
-            updatedBy: UUID?,
-            statusReason: String?,
-            revision: Int64
-        ) {
-            self.propertyID = propertyID
-            self.orgID = orgID
-            self.status = status
-            self.activeSessionID = activeSessionID
-            self.draftSessionID = draftSessionID
-            self.pendingExportSessionID = pendingExportSessionID
-            self.lastExportedSessionID = lastExportedSessionID
-            self.ownerUserID = ownerUserID
-            self.ownerDeviceID = ownerDeviceID
-            self.heartbeatAt = heartbeatAt
-            self.updatedAt = updatedAt
-            self.updatedBy = updatedBy
-            self.statusReason = statusReason
-            self.revision = revision
-        }
-
-        var ownerDiagnosticSummary: String {
-            "user=\(ownerUserID?.uuidString ?? "nil"),device=\(ownerDeviceID ?? "nil")"
-        }
-
-        var sessionIDDiagnosticSummary: String {
-            [
-                "active=\(activeSessionID?.uuidString ?? "nil")",
-                "draft=\(draftSessionID?.uuidString ?? "nil")",
-                "pending_export=\(pendingExportSessionID?.uuidString ?? "nil")",
-                "last_exported=\(lastExportedSessionID?.uuidString ?? "nil")"
-            ].joined(separator: ",")
-        }
-    }
 
     struct PropertyStatusEntryPreflightDecision: Equatable {
         let source: String
@@ -4824,44 +4744,7 @@ final class AppState: ObservableObject {
         let reason: String
     }
 
-    enum LightweightPropertyEntryState: String, Decodable, Equatable {
-        case unlockedAndClaimed = "unlocked_and_claimed"
-        case lockedByCurrentUser = "locked_by_current_user"
-        case lockedByOtherUser = "locked_by_other_user"
-        case staleClaimable = "stale_claimable"
-        case pendingExport = "pending_export"
-        case unknownRequiresFallback = "unknown_requires_fallback"
-    }
 
-    struct LightweightPropertyEntryStatus: Decodable, Equatable {
-        let entryState: LightweightPropertyEntryState
-        let propertyID: UUID
-        let lockSessionID: UUID?
-        let lockedByUserID: UUID?
-        let lockedByEmail: String?
-        let lockedByDeviceID: String?
-        let lockedAt: Date?
-        let updatedAt: Date?
-        let serverTimestamp: Date?
-        let lockAgeSeconds: Int?
-        let requiresFallback: Bool
-        let reason: String?
-
-        enum CodingKeys: String, CodingKey {
-            case entryState = "entry_state"
-            case propertyID = "property_id"
-            case lockSessionID = "lock_session_id"
-            case lockedByUserID = "locked_by_user_id"
-            case lockedByEmail = "locked_by_email"
-            case lockedByDeviceID = "locked_by_device_id"
-            case lockedAt = "locked_at"
-            case updatedAt = "updated_at"
-            case serverTimestamp = "server_timestamp"
-            case lockAgeSeconds = "lock_age_seconds"
-            case requiresFallback = "requires_fallback"
-            case reason
-        }
-    }
 
     struct FastRuntimePrototypeTimings: Equatable {
         let targetSessionID: UUID
@@ -5996,101 +5879,11 @@ final class AppState: ObservableObject {
     }
 
 
-    private struct PropertyStatusSessionRPCPayload: Encodable {
-        let targetPropertyID: UUID
-        let targetSessionID: UUID
-        let targetDeviceID: String
-        let targetStatusReason: String
 
-        enum CodingKeys: String, CodingKey {
-            case targetPropertyID = "target_property_id"
-            case targetSessionID = "target_session_id"
-            case targetDeviceID = "target_device_id"
-            case targetStatusReason = "target_status_reason"
-        }
-    }
 
-    private struct LocalDraftReleaseRPCPayload: Encodable {
-        let targetPropertyID: UUID
-        let targetSessionID: UUID
-        let targetDeviceID: String
 
-        enum CodingKeys: String, CodingKey {
-            case targetPropertyID = "target_property_id"
-            case targetSessionID = "target_session_id"
-            case targetDeviceID = "target_device_id"
-        }
-    }
 
-    private struct PropertyStatusDeviceRPCPayload: Encodable {
-        let targetPropertyID: UUID
-        let targetDeviceID: String
-        let targetStatusReason: String
 
-        enum CodingKeys: String, CodingKey {
-            case targetPropertyID = "target_property_id"
-            case targetDeviceID = "target_device_id"
-            case targetStatusReason = "target_status_reason"
-        }
-    }
-
-    private struct LightweightPropertyEntryStatusRPCPayload: Encodable {
-        let targetPropertyID: UUID
-        let targetDeviceID: String
-        let targetSessionID: UUID?
-
-        enum CodingKeys: String, CodingKey {
-            case targetPropertyID = "target_property_id"
-            case targetDeviceID = "target_device_id"
-            case targetSessionID = "target_session_id"
-        }
-    }
-
-    private struct StalePropertyLockReleaseRPCPayload: Encodable {
-        let targetPropertyID: UUID
-
-        enum CodingKeys: String, CodingKey {
-            case targetPropertyID = "target_property_id"
-        }
-    }
-
-    private enum PropertyStatusShadowTransition: String {
-        case claim = "claim"
-        case heartbeat = "heartbeat"
-        case promoteDraft = "promote_draft"
-        case promoteLocalDraft = "promote_local_draft"
-        case pendingExport = "pending_export"
-        case exported = "exported"
-        case release = "release"
-
-        var rpcName: String {
-            switch self {
-            case .claim:
-                return "claim_property_status"
-            case .heartbeat:
-                return "heartbeat_property_status"
-            case .promoteDraft:
-                return "promote_property_status_draft"
-            case .promoteLocalDraft:
-                return "promote_local_property_status_draft"
-            case .pendingExport:
-                return "set_property_status_pending_export"
-            case .exported:
-                return "set_property_status_exported"
-            case .release:
-                return "release_property_status_if_owner"
-            }
-        }
-
-        var requiresSessionID: Bool {
-            switch self {
-            case .claim, .promoteDraft, .promoteLocalDraft, .pendingExport, .exported:
-                return true
-            case .heartbeat, .release:
-                return false
-            }
-        }
-    }
 
     private struct SupabasePropertyPayload: Codable {
         let id: UUID
@@ -6182,15 +5975,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct PropertyStatusRebuildRPCPayload: Encodable {
-        let targetPropertyID: UUID
-        let targetStatusReason: String
-
-        enum CodingKeys: String, CodingKey {
-            case targetPropertyID = "target_property_id"
-            case targetStatusReason = "target_status_reason"
-        }
-    }
 
     private struct SupabaseSessionPayload: Codable {
         let id: UUID
@@ -6461,39 +6245,7 @@ final class AppState: ObservableObject {
 
 
 
-    private struct PropertySessionOccupancyPayload: Codable {
-        let propertyID: UUID
-        let orgID: UUID
-        let occupiedByUserID: UUID?
-        let occupiedByDeviceID: String?
-        let occupiedAt: String?
-        let updatedBy: UUID?
 
-        enum CodingKeys: String, CodingKey {
-            case propertyID = "property_id"
-            case orgID = "org_id"
-            case occupiedByUserID = "occupied_by_user_id"
-            case occupiedByDeviceID = "occupied_by_device_id"
-            case occupiedAt = "occupied_at"
-            case updatedBy = "updated_by"
-        }
-    }
-
-    private struct RemotePropertySessionOccupancyRecord: Decodable {
-        let propertyID: UUID
-        let orgID: UUID
-        let occupiedByUserID: UUID?
-        let occupiedByDeviceID: String?
-        let occupiedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case propertyID = "property_id"
-            case orgID = "org_id"
-            case occupiedByUserID = "occupied_by_user_id"
-            case occupiedByDeviceID = "occupied_by_device_id"
-            case occupiedAt = "occupied_at"
-        }
-    }
 
 
 
@@ -7612,6 +7364,11 @@ final class AppState: ObservableObject {
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
     private var supabaseClient: SupabaseClient?
+    private let propertyStatusRepositoryOverride: (any PropertyStatusRepository)?
+    private var propertyStatusRepository: (any PropertyStatusRepository)? {
+        if let propertyStatusRepositoryOverride { return propertyStatusRepositoryOverride }
+        return supabaseClient.map { SupabasePropertyStatusRepository(client: $0) }
+    }
     private let organizationAccessRepositoryOverride: (any OrganizationAccessRepository)?
     private var organizationAccessRepository: (any OrganizationAccessRepository)? {
         if let organizationAccessRepositoryOverride { return organizationAccessRepositoryOverride }
@@ -8082,6 +7839,7 @@ final class AppState: ObservableObject {
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
         organizationAccessRepository: (any OrganizationAccessRepository)? = nil,
+        propertyStatusRepository: (any PropertyStatusRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -8127,6 +7885,7 @@ final class AppState: ObservableObject {
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
         self.organizationAccessRepositoryOverride = organizationAccessRepository
+        self.propertyStatusRepositoryOverride = propertyStatusRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -8917,6 +8676,17 @@ final class AppState: ObservableObject {
         _ override: PropertyStatusShadowWriteOverride?
     ) {
         propertyStatusShadowWriteOverride = override
+    }
+
+    func _debugPerformPropertyStatusTransitionForTests(
+        _ operation: PropertyStatusTransition,
+        propertyID: UUID,
+        sessionID: UUID?,
+        deviceID: String = "test-device",
+        reason: String = "repository-test"
+    ) async -> Bool {
+        await performPropertyStatusShadowWrite(transition: operation,
+            propertyID: propertyID, sessionID: sessionID, deviceID: deviceID, reason: reason)
     }
 
     func _debugSetLightweightPropertyEntryStatusOverrideForTests(
@@ -33778,16 +33548,10 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         reason: String
     ) async throws -> PropertyStatusRecord {
-        guard let client = supabaseClient else {
+        guard let repository = propertyStatusRepository else {
             throw RemotePropertyFetchError.missingClient
         }
-        let params = PropertyStatusRebuildRPCPayload(
-            targetPropertyID: propertyID,
-            targetStatusReason: reason
-        )
-        return try await (try client.rpc("rebuild_property_status", params: params))
-            .execute()
-            .value as PropertyStatusRecord
+        return try await repository.rebuild(propertyID: propertyID, reason: reason)
     }
 
     private func performQueuedSessionRemoteWrite(
@@ -36282,24 +36046,15 @@ final class AppState: ObservableObject {
 #endif
 
     private func upsertPropertySessionOccupancyRowToSupabase(_ payload: PropertySessionOccupancyPayload) async throws {
-        guard let client = supabaseClient else { return }
-        try await client
-            .from("property_session_occupancy")
-            .upsert(payload, onConflict: "property_id", returning: .minimal)
-            .execute()
+        guard let repository = propertyStatusRepository else { return }
+        try await repository.upsertOccupancy(payload)
     }
 
     private func deletePropertySessionOccupancyRowFromSupabase(
-        orgID: UUID,
-        propertyID: UUID
+        orgID: UUID, propertyID: UUID
     ) async throws {
-        guard let client = supabaseClient else { return }
-        try await client
-            .from("property_session_occupancy")
-            .delete(returning: .minimal)
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .eq("property_id", value: propertyID.uuidString.lowercased())
-            .execute()
+        guard let repository = propertyStatusRepository else { return }
+        try await repository.deleteOccupancy(orgID: orgID, propertyID: propertyID)
     }
 
     private func fetchRemoteSessionCoordinationRecord(
@@ -36352,40 +36107,24 @@ final class AppState: ObservableObject {
         propertyID: UUID
     ) async throws -> RemotePropertySessionOccupancyRecord? {
 #if DEBUG
-        if AppStateTestEnvironment.isRunningUnderXCTest {
+        if AppStateTestEnvironment.isRunningUnderXCTest && propertyStatusRepositoryOverride == nil {
             return propertySessionOccupancyDebugRemoteRecords[propertyID]
         }
 #endif
-        guard let client = supabaseClient else { return nil }
-
-        let rows = try await client
-            .from("property_session_occupancy")
-            .select("property_id, org_id, occupied_by_user_id, occupied_by_device_id, occupied_at")
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .eq("property_id", value: propertyID.uuidString.lowercased())
-            .limit(1)
-            .execute()
-            .value as [RemotePropertySessionOccupancyRecord]
-
-        return rows.first
+        guard let repository = propertyStatusRepository else { return nil }
+        return try await repository.occupancy(orgID: orgID, propertyID: propertyID)
     }
 
     private func fetchRemotePropertySessionOccupancyRecords(
         activeOrganizationID: UUID
     ) async throws -> [RemotePropertySessionOccupancyRecord] {
 #if DEBUG
-        if AppStateTestEnvironment.isRunningUnderXCTest {
+        if AppStateTestEnvironment.isRunningUnderXCTest && propertyStatusRepositoryOverride == nil {
             return Array(propertySessionOccupancyDebugRemoteRecords.values)
         }
 #endif
-        guard let client = supabaseClient else { return [] }
-
-        return try await client
-            .from("property_session_occupancy")
-            .select("property_id, org_id, occupied_by_user_id, occupied_by_device_id, occupied_at")
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .execute()
-            .value
+        guard let repository = propertyStatusRepository else { return [] }
+        return try await repository.occupancies(orgID: activeOrganizationID)
     }
 
     private func fetchRemoteSessionDeletePreflightRecordDirect(
@@ -43193,21 +42932,15 @@ final class AppState: ObservableObject {
         }
 #endif
 
-        guard let client = supabaseClient,
+        guard let repository = propertyStatusRepository,
               authenticatedSupabaseUser != nil else {
             return nil
         }
 
         do {
-            let payload = LightweightPropertyEntryStatusRPCPayload(
-                targetPropertyID: propertyID,
-                targetDeviceID: deviceID,
-                targetSessionID: targetSessionID
-            )
-            let rows = try await (try client.rpc("get_or_claim_property_entry_status", params: payload))
-                .execute()
-                .value as [LightweightPropertyEntryStatus]
-            guard let status = rows.first,
+            let status = try await repository.entryStatus(propertyID: propertyID,
+                sessionID: targetSessionID, deviceID: deviceID)
+            guard let status,
                   status.propertyID == propertyID else {
                 return nil
             }
@@ -43260,7 +42993,7 @@ final class AppState: ObservableObject {
 
     @MainActor
     func releaseStalePropertyLock(propertyID: UUID) async -> (released: Bool, message: String) {
-        guard isNetworkAvailable, let client = supabaseClient,
+        guard isNetworkAvailable, let repository = propertyStatusRepository,
               authenticatedSupabaseUser != nil else {
             return (false, "Connect to the internet and try again.")
         }
@@ -43272,9 +43005,7 @@ final class AppState: ObservableObject {
         }
 
         do {
-            let payload = StalePropertyLockReleaseRPCPayload(targetPropertyID: propertyID)
-            let result = try await (try client.rpc("release_stale_property_lock", params: payload))
-                .execute().value as String
+            let result = try await repository.releaseStaleLock(propertyID: propertyID)
             switch result {
             case "released", "already_unlocked":
                 await refreshPropertiesAwaitingForegroundRefresh()
@@ -43599,17 +43330,11 @@ final class AppState: ObservableObject {
     }
 
     private func releaseSavedFastRuntimeDraftStatus(context: ActiveCaptureContext) async -> Bool {
-        guard let client = supabaseClient else { return false }
+        guard let repository = propertyStatusRepository else { return false }
         let deviceID = currentDeviceIdentifier()
-        let params = LocalDraftReleaseRPCPayload(
-            targetPropertyID: context.propertyID,
-            targetSessionID: context.sessionID,
-            targetDeviceID: deviceID
-        )
         do {
-            let record = try await (try client.rpc("release_local_property_status_draft", params: params))
-                .execute()
-                .value as PropertyStatusRecord
+            let record = try await repository.releaseLocalDraft(propertyID: context.propertyID,
+                sessionID: context.sessionID, deviceID: deviceID)
             return updateLocalPropertyStatusCacheAfterRelease(
                 record,
                 propertyID: context.propertyID,
@@ -47319,30 +47044,8 @@ final class AppState: ObservableObject {
         }
 
         do {
-            let statuses: [PropertyStatusRecord] = try await client
-                .from("property_status")
-                .select(
-                    """
-                    property_id,
-                    org_id,
-                    status,
-                    active_session_id,
-                    draft_session_id,
-                    pending_export_session_id,
-                    last_exported_session_id,
-                    owner_user_id,
-                    owner_device_id,
-                    heartbeat_at,
-                    updated_at,
-                    updated_by,
-                    status_reason,
-                    revision
-                    """
-                )
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .limit(1)
-                .execute()
-                .value
+            let statuses = try await propertyStatusRepository?.status(propertyID: propertyID)
+                .map { [$0] } ?? []
             guard let status = statuses.first,
                   let sessionID = status.pendingExportSessionID else {
                 return makeFastRuntimeReportPackageDryRunBlockedResult(
@@ -48003,30 +47706,8 @@ final class AppState: ObservableObject {
         do {
             let remoteSession = try await sessionReadRepository!.reportSession(sessionID: sessionID, propertyID: propertyID)
             let sessions = remoteSession.map { [$0] } ?? []
-            let statusRows: [PropertyStatusRecord] = try await client
-                .from("property_status")
-                .select(
-                    """
-                    property_id,
-                    org_id,
-                    status,
-                    active_session_id,
-                    draft_session_id,
-                    pending_export_session_id,
-                    last_exported_session_id,
-                    owner_user_id,
-                    owner_device_id,
-                    heartbeat_at,
-                    updated_at,
-                    updated_by,
-                    status_reason,
-                    revision
-                    """
-                )
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .limit(1)
-                .execute()
-                .value
+            let statusRows = try await propertyStatusRepository?.status(propertyID: propertyID)
+                .map { [$0] } ?? []
             var shots = try await fetchFastRuntimeReportPackageShots(
                 client: client,
                 propertyID: propertyID,
@@ -51116,7 +50797,7 @@ final class AppState: ObservableObject {
     ) {
         guard backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.shadowWriteEnabled,
-              supabaseClient != nil,
+              propertyStatusRepository != nil,
               canAccessProperty(propertyID) else {
             return
         }
@@ -51124,7 +50805,7 @@ final class AppState: ObservableObject {
             print(
                 "[PropertyStatusShadowWrite] property_status_shadow_write_failure " +
                 "property_status_transition=\(transition.rawValue) " +
-                "rpc=\(transition.rpcName) " +
+                "operation=\(transition.rawValue) " +
                 "propertyID=\(propertyID.uuidString) " +
                 "sessionID=nil " +
                 "reason=\(reason) " +
@@ -51137,7 +50818,7 @@ final class AppState: ObservableObject {
         print(
             "[PropertyStatusShadowWrite] property_status_shadow_write_started " +
             "property_status_transition=\(transition.rawValue) " +
-            "rpc=\(transition.rpcName) " +
+            "operation=\(transition.rawValue) " +
             "propertyID=\(propertyID.uuidString) " +
             "sessionID=\(sessionID?.uuidString ?? "nil") " +
             "ownerDeviceID=\(deviceID) " +
@@ -51167,116 +50848,71 @@ final class AppState: ObservableObject {
             return await propertyStatusShadowWriteOverride(transition.rawValue, propertyID, sessionID)
         }
 #endif
-        guard let client = supabaseClient else {
+        guard let repository = propertyStatusRepository else {
             print(
                 "[PropertyStatusShadowWrite] property_status_shadow_write_failure " +
                 "property_status_transition=\(transition.rawValue) " +
-                "rpc=\(transition.rpcName) " +
+                "operation=\(transition.rawValue) " +
                 "propertyID=\(propertyID.uuidString) " +
                 "sessionID=\(sessionID?.uuidString ?? "nil") " +
                 "reason=\(reason) " +
-                "error=missing_supabase_client"
+                "error=missing_property_status_repository"
             )
             return false
         }
 
         do {
             var localCacheApplied = true
+            let returnedRecord = try await repository.transition(transition,
+                propertyID: propertyID, sessionID: sessionID, deviceID: deviceID,
+                reason: reason)
             switch transition {
-            case .claim, .promoteDraft, .promoteLocalDraft, .pendingExport, .exported:
-                guard let sessionID else {
-                    throw NSError(
-                        domain: "ScoutCapture.PropertyStatusShadowWrite",
-                        code: 1,
-                        userInfo: [NSLocalizedDescriptionKey: "Missing session id for \(transition.rawValue)."]
-                    )
+            case .claim:
+                guard let sessionID, let returnedRecord else {
+                    throw PropertyStatusRepositoryError.missingSessionID
                 }
-                let params = PropertyStatusSessionRPCPayload(
-                    targetPropertyID: propertyID,
-                    targetSessionID: sessionID,
-                    targetDeviceID: deviceID,
-                    targetStatusReason: reason
-                )
-                if transition == .claim {
-                    let returnedRecord = try await (try client.rpc(transition.rpcName, params: params))
-                        .execute()
-                        .value as PropertyStatusRecord
-                    print(
-                        "[PropertyStatusShadowWrite] property_status_claim_returned_status " +
-                        "propertyID=\(propertyID.uuidString) " +
-                        "sessionID=\(sessionID.uuidString) " +
-                        "property_status_status=\(returnedRecord.status.rawValue)"
-                    )
-                    localCacheApplied = updateLocalPropertyStatusCacheAfterClaim(
-                        returnedRecord,
-                        propertyID: propertyID,
-                        sessionID: sessionID,
-                        deviceID: deviceID,
-                        reason: reason
-                    )
-                } else if transition == .promoteDraft || transition == .promoteLocalDraft {
-                    let returnedRecord = try await (try client.rpc(transition.rpcName, params: params))
-                        .execute()
-                        .value as PropertyStatusRecord
-                    updateLocalPropertyStatusCacheAfterDraftPromotion(
-                        returnedRecord,
-                        propertyID: propertyID,
-                        sessionID: sessionID,
-                        deviceID: deviceID,
-                        reason: reason
-                    )
-                } else if transition == .exported {
-                    let returnedRecord = try await (try client.rpc(transition.rpcName, params: params))
-                        .execute()
-                        .value as PropertyStatusRecord
-                    localCacheApplied = updateLocalPropertyStatusCacheAfterExport(
-                        returnedRecord,
-                        propertyID: propertyID,
-                        sessionID: sessionID,
-                        reason: reason
-                    )
-                } else {
-                    _ = try await (try client.rpc(transition.rpcName, params: params)).execute()
+                print("[PropertyStatusShadowWrite] property_status_claim_returned_status " +
+                    "propertyID=\(propertyID.uuidString) " +
+                    "sessionID=\(sessionID.uuidString) " +
+                    "property_status_status=\(returnedRecord.status.rawValue)")
+                localCacheApplied = updateLocalPropertyStatusCacheAfterClaim(returnedRecord,
+                    propertyID: propertyID, sessionID: sessionID, deviceID: deviceID, reason: reason)
+            case .promoteDraft, .promoteLocalDraft:
+                guard let sessionID, let returnedRecord else {
+                    throw PropertyStatusRepositoryError.missingSessionID
                 }
+                updateLocalPropertyStatusCacheAfterDraftPromotion(returnedRecord,
+                    propertyID: propertyID, sessionID: sessionID, deviceID: deviceID, reason: reason)
+            case .exported:
+                guard let sessionID, let returnedRecord else {
+                    throw PropertyStatusRepositoryError.missingSessionID
+                }
+                localCacheApplied = updateLocalPropertyStatusCacheAfterExport(returnedRecord,
+                    propertyID: propertyID, sessionID: sessionID, reason: reason)
+            case .pendingExport:
+                break
             case .heartbeat, .release:
-                let params = PropertyStatusDeviceRPCPayload(
-                    targetPropertyID: propertyID,
-                    targetDeviceID: deviceID,
-                    targetStatusReason: reason
-                )
-                let returnedRecord = try await (try client.rpc(transition.rpcName, params: params))
-                    .execute()
-                    .value as PropertyStatusRecord
+                guard let returnedRecord else {
+                    throw PropertyStatusRepositoryError.missingResult
+                }
                 if transition == .release {
                     if returnedRecord.status == .draft {
-                        localCacheApplied = updateLocalPropertyStatusCacheAfterReturnedDraft(
-                            returnedRecord,
-                            propertyID: propertyID,
-                            deviceID: deviceID,
-                            reason: reason
-                        )
+                        localCacheApplied = updateLocalPropertyStatusCacheAfterReturnedDraft(returnedRecord,
+                            propertyID: propertyID, deviceID: deviceID, reason: reason)
                     } else {
-                        localCacheApplied = updateLocalPropertyStatusCacheAfterRelease(
-                            returnedRecord,
-                            propertyID: propertyID,
-                            deviceID: deviceID,
-                            reason: reason
-                        )
+                        localCacheApplied = updateLocalPropertyStatusCacheAfterRelease(returnedRecord,
+                            propertyID: propertyID, deviceID: deviceID, reason: reason)
                     }
                 } else if returnedRecord.status == .draft {
-                    localCacheApplied = updateLocalPropertyStatusCacheAfterReturnedDraft(
-                        returnedRecord,
-                        propertyID: propertyID,
-                        deviceID: deviceID,
-                        reason: reason
-                    )
+                    localCacheApplied = updateLocalPropertyStatusCacheAfterReturnedDraft(returnedRecord,
+                        propertyID: propertyID, deviceID: deviceID, reason: reason)
                 }
             }
 
             print(
                 "[PropertyStatusShadowWrite] property_status_shadow_write_success " +
                 "property_status_transition=\(transition.rawValue) " +
-                "rpc=\(transition.rpcName) " +
+                "operation=\(transition.rawValue) " +
                 "propertyID=\(propertyID.uuidString) " +
                 "sessionID=\(sessionID?.uuidString ?? "nil") " +
                 "ownerDeviceID=\(deviceID) " +
@@ -51287,7 +50923,7 @@ final class AppState: ObservableObject {
             print(
                 "[PropertyStatusShadowWrite] property_status_shadow_write_failure " +
                 "property_status_transition=\(transition.rawValue) " +
-                "rpc=\(transition.rpcName) " +
+                "operation=\(transition.rawValue) " +
                 "propertyID=\(propertyID.uuidString) " +
                 "sessionID=\(sessionID?.uuidString ?? "nil") " +
                 "ownerDeviceID=\(deviceID) " +
@@ -51601,41 +51237,17 @@ final class AppState: ObservableObject {
         if let propertyStatusFetchOverride {
             return try await propertyStatusFetchOverride(orgID, uniquePropertyIDs)
         }
-        if AppStateTestEnvironment.isRunningUnderXCTest {
+        if AppStateTestEnvironment.isRunningUnderXCTest && propertyStatusRepositoryOverride == nil {
             return uniquePropertyIDValues.compactMap { value in
                 guard let propertyID = UUID(uuidString: value) else { return nil }
                 return propertyStatusByPropertyID[propertyID]
             }
         }
 #endif
-        guard let client = supabaseClient else {
+        guard let repository = propertyStatusRepository else {
             throw RemotePropertyFetchError.missingClient
         }
-
-        return try await client
-            .from("property_status")
-            .select(
-                """
-                property_id,
-                org_id,
-                status,
-                active_session_id,
-                draft_session_id,
-                pending_export_session_id,
-                last_exported_session_id,
-                owner_user_id,
-                owner_device_id,
-                heartbeat_at,
-                updated_at,
-                updated_by,
-                status_reason,
-                revision
-                """
-            )
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .in("property_id", values: uniquePropertyIDValues)
-            .execute()
-            .value as [PropertyStatusRecord]
+        return try await repository.statuses(orgID: orgID, propertyIDs: uniquePropertyIDs)
     }
 
     @MainActor
@@ -52982,7 +52594,6 @@ final class AppState: ObservableObject {
     ) async -> Bool {
         guard let session = currentSession,
               session.status == .draft,
-              session.propertyID == selectedPropertyID,
               activeOrganizationID == organizationID else {
             return false
         }

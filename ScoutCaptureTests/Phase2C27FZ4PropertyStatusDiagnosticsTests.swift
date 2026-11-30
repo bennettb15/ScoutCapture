@@ -477,7 +477,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(fixture.appState.draftCountSource(), "property_status")
     }
 
-    func testPropertyStatusOwnerDraftSameUserDifferentDeviceStillOwns() throws {
+    func testPropertyStatusOwnerDraftSameUserDifferentDeviceRequiresMove() throws {
         let fixture = try makeCutoverFixture()
         let draft = try seedCapturedDraft(propertyID: fixture.property.id, localStore: fixture.localStore)
         fixture.appState._debugRefreshPropertiesLocallyForTests()
@@ -494,17 +494,17 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
 
         let badge = fixture.appState.propertyCardBadgeModel(for: fixture.property.id)
         XCTAssertEqual(badge.badgeSource, "property_status")
-        XCTAssertTrue(badge.showDraft)
-        XCTAssertFalse(badge.showLock)
-        XCTAssertEqual(fixture.appState.draftPropertyCount(), 1)
+        XCTAssertFalse(badge.showDraft)
+        XCTAssertTrue(badge.showLock)
+        XCTAssertEqual(fixture.appState.draftPropertyCount(), 0)
 
         let preflight = fixture.appState.evaluatePropertyStatusEntryPreflight(propertyID: fixture.property.id)
-        XCTAssertEqual(preflight?.decision, "allow")
-        XCTAssertEqual(preflight?.reason, "draft_owned_by_current_actor")
-        XCTAssertNil(preflight?.block)
+        XCTAssertEqual(preflight?.decision, "block")
+        XCTAssertEqual(preflight?.reason, "draft_owned_by_other_actor")
+        XCTAssertEqual(preflight?.block?.blockContext, "draft")
     }
 
-    func testPropertyStatusOwnerDraftForKnownEmptyLocalSessionDoesNotShowDraftBadge() throws {
+    func testPropertyStatusOwnerDraftForKnownEmptyLocalSessionShowsCloudDraftBadge() throws {
         let fixture = try makeCutoverFixture()
         let emptySession = try fixture.localStore.upsertSession(
             Session(
@@ -532,10 +532,10 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
 
         let badge = fixture.appState.propertyCardBadgeModel(for: fixture.property.id)
         XCTAssertEqual(badge.badgeSource, "property_status")
-        XCTAssertFalse(badge.showDraft)
+        XCTAssertTrue(badge.showDraft)
         XCTAssertFalse(badge.showLock)
         XCTAssertFalse(badge.showPendingExport)
-        XCTAssertEqual(fixture.appState.draftPropertyCount(), 0)
+        XCTAssertEqual(fixture.appState.draftPropertyCount(), 1)
     }
 
     func testPropertyStatusNonOwnerDraftDrivesLockedBadgeOnly() throws {
@@ -632,7 +632,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         let entry = fixture.appState.evaluatePropertyStatusEntryPreflight(propertyID: fixture.property.id)
 
         XCTAssertTrue(badge.showPendingExport)
-        XCTAssertTrue(badge.showLock)
+        XCTAssertFalse(badge.showLock)
         XCTAssertEqual(entry?.decision, "block")
         XCTAssertEqual(entry?.reason, "pending_export_owned_by_other_actor")
         XCTAssertEqual(entry?.block?.blockContext, "pending_export")
@@ -674,7 +674,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
 
         XCTAssertEqual(block.blockContext, "pending_export")
         XCTAssertEqual(block.ownerDescription, "owner@example.com")
-        XCTAssertEqual(message, "Locked by: owner@example.com\nPending since: Aug 19, 9:15 AM")
+        XCTAssertEqual(message, "Locked by: owner@example.com")
     }
 
     func testRemotePendingExportLockDetailUsesUpdatedByOwnerEmailWhenOwnerFieldsAreCleared() async throws {
@@ -711,7 +711,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         let message = AppState.sessionEntryBlockMessage(for: block) { _ in "Aug 19, 9:15 AM" }
 
         XCTAssertEqual(block.ownerDescription, "device-a@example.com")
-        XCTAssertEqual(message, "Locked by: device-a@example.com\nPending since: Aug 19, 9:15 AM")
+        XCTAssertEqual(message, "Locked by: device-a@example.com")
     }
 
     func testRemotePendingExportLockDetailFallsBackWhenOwnerEmailMissing() async throws {
@@ -738,7 +738,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(block.ownerDescription, "another user")
         XCTAssertFalse(message.contains(ownerID.uuidString))
         XCTAssertFalse(message.contains("device-a-origin"))
-        XCTAssertEqual(message, "Locked by: another user\nPending since: Aug 19, 9:15 AM")
+        XCTAssertEqual(message, "Locked by: another user")
     }
 
     func testPendingExportWithClearedOwnerFieldsRemainsAccessibleOnOriginatingDevicePackage() throws {
@@ -798,7 +798,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         let entry = fixture.appState.evaluatePropertyStatusEntryPreflight(propertyID: fixture.property.id)
 
         XCTAssertTrue(badge.showPendingExport)
-        XCTAssertTrue(badge.showLock)
+        XCTAssertFalse(badge.showLock)
         XCTAssertEqual(entry?.decision, "block")
         XCTAssertEqual(entry?.reason, "pending_export_owned_by_other_actor")
         XCTAssertFalse(fixture.appState.isPendingDelivery(session))
@@ -1101,7 +1101,6 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(evaluation.decision?.decision, "block")
         XCTAssertEqual(evaluation.decision?.reason, "occupied_owned_by_other_actor")
         XCTAssertFalse(evaluation.skipCachedPropertyStatusPreflight)
-        XCTAssertEqual(fixture.appState.propertyStatusRecord(for: fixture.property.id)?.status, .occupied)
 
         fixture.appState.selectProperty(id: fixture.property.id)
         let session = fixture.appState.startSession()
@@ -1137,7 +1136,6 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(evaluation.source, "property_status_fresh")
         XCTAssertEqual(evaluation.decision?.decision, "block")
         XCTAssertEqual(evaluation.decision?.reason, "occupied_owned_by_other_actor")
-        XCTAssertEqual(fixture.appState.propertyStatusRecord(for: fixture.property.id)?.status, .occupied)
 
         fixture.appState.selectProperty(id: fixture.property.id)
         XCTAssertNil(fixture.appState.startSession())
@@ -1335,7 +1333,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(evaluation.decision?.block?.blockContext, "missing_property_status")
         XCTAssertFalse(evaluation.skipCachedPropertyStatusPreflight)
         XCTAssertEqual(evaluation.source, "property_status_missing")
-        XCTAssertEqual(evaluation.reason, "missing_property_status_row")
+        XCTAssertEqual(evaluation.reason, "fresh_read_missing_row")
 
         fixture.appState.selectProperty(id: fixture.property.id)
         let session = fixture.appState.startSession()
@@ -1511,7 +1509,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(fixture.appState.draftPropertyCount(), 1)
     }
 
-    func testDraftPromotionLocalCacheUpdateAcceptsSameUserDifferentDeviceDraft() throws {
+    func testDraftPromotionLocalCacheUpdateRejectsSameUserDifferentDeviceDraft() throws {
         let fixture = try makeCutoverFixture()
         let draft = try seedCapturedDraft(propertyID: fixture.property.id, localStore: fixture.localStore)
         fixture.appState._debugRefreshPropertiesLocallyForTests()
@@ -1534,13 +1532,10 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
 
         let cached = fixture.appState.propertyStatusRecord(for: fixture.property.id)
         let badge = fixture.appState.propertyCardBadgeModel(for: fixture.property.id)
-        XCTAssertEqual(cached?.status, .draft)
-        XCTAssertEqual(cached?.draftSessionID, sessionID)
-        XCTAssertEqual(cached?.ownerUserID, fixture.userID)
-        XCTAssertEqual(cached?.ownerDeviceID, "old-device")
-        XCTAssertTrue(badge.showDraft)
+        XCTAssertNil(cached)
+        XCTAssertFalse(badge.showDraft)
         XCTAssertFalse(badge.showLock)
-        XCTAssertEqual(fixture.appState.draftPropertyCount(), 1)
+        XCTAssertEqual(fixture.appState.draftPropertyCount(), 0)
     }
 
     func testClaimReturnedOccupiedUpdatesLocalPropertyStatusCache() throws {
@@ -1663,7 +1658,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(fixture.appState.draftPropertyCount(), 0)
     }
 
-    func testNoZIPNoOpReleaseReturnedRemoteDraftWithoutLocalSessionIsTreatedAsIdle() throws {
+    func testNoZIPNoOpReleaseRetainsRemoteDraftWithoutShowingLocalDraftBadge() throws {
         let fixture = try makeCutoverFixture()
         let completedSession = try seedCapturedPendingExportSession(
             propertyID: fixture.property.id,
@@ -1696,9 +1691,9 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         let cached = fixture.appState.propertyStatusRecord(for: fixture.property.id)
         let badge = fixture.appState.propertyCardBadgeModel(for: fixture.property.id)
         let entry = fixture.appState.evaluatePropertyStatusEntryPreflight(propertyID: fixture.property.id)
-        XCTAssertEqual(cached?.status, .idle)
-        XCTAssertNil(cached?.activeSessionID)
-        XCTAssertNil(cached?.draftSessionID)
+        XCTAssertEqual(cached?.status, .draft)
+        XCTAssertEqual(cached?.activeSessionID, remoteOnlyDraftSessionID)
+        XCTAssertEqual(cached?.draftSessionID, remoteOnlyDraftSessionID)
         XCTAssertFalse(badge.showDraft)
         XCTAssertFalse(badge.showLock)
         XCTAssertFalse(badge.showPendingExport)
@@ -1735,10 +1730,10 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         let badge = fixture.appState.propertyCardBadgeModel(for: fixture.property.id)
         let entry = fixture.appState.evaluatePropertyStatusEntryPreflight(propertyID: fixture.property.id)
         XCTAssertFalse(badge.showDraft)
-        XCTAssertFalse(badge.showLock)
+        XCTAssertTrue(badge.showLock)
         XCTAssertFalse(badge.showPendingExport)
-        XCTAssertEqual(entry?.decision, "allow")
-        XCTAssertEqual(entry?.reason, "draft_without_material_local_session")
+        XCTAssertEqual(entry?.decision, "block")
+        XCTAssertEqual(entry?.reason, "draft_owned_by_other_actor")
         XCTAssertEqual(fixture.appState.draftPropertyCount(), 0)
     }
 
@@ -1913,7 +1908,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
             lastExportedSessionID: session.id
         )
         fixture.appState._debugReplacePropertyStatusCacheForTests([pendingRecord])
-        XCTAssertTrue(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showLock)
+        XCTAssertTrue(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showPendingExport)
         XCTAssertEqual(
             fixture.appState.evaluatePropertyStatusEntryPreflight(propertyID: fixture.property.id)?.block?.blockContext,
             "pending_export"
@@ -1999,16 +1994,14 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         )
         fixture.appState._debugReplacePropertyStatusCacheWithoutReconcileForTests([exportedRecord])
 
-        fixture.appState._debugSchedulePersistentDataCacheRefreshForTests()
-        await yieldMainActor(times: 6)
+        fixture.appState._debugRunForegroundCacheRefreshForTests()
 
         let writesAfterConvergence = fixture.appState._debugDeliveredSessionStateReconciliationWriteCountForTests()
         let refreshed = try XCTUnwrap(deliveredSession(session.id, propertyID: fixture.property.id, localStore: fixture.localStore))
         XCTAssertEqual(writesAfterConvergence, 1)
         XCTAssertNotNil(refreshed.firstDeliveredAt)
 
-        fixture.appState._debugSchedulePersistentDataCacheRefreshForTests()
-        await yieldMainActor(times: 6)
+        fixture.appState._debugRunForegroundCacheRefreshForTests()
 
         XCTAssertEqual(fixture.appState._debugDeliveredSessionStateReconciliationWriteCountForTests(), writesAfterConvergence)
     }
@@ -2189,7 +2182,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         let decision = fixture.appState.evaluatePropertyStatusEntryPreflight(propertyID: fixture.property.id)
 
         XCTAssertEqual(decision?.decision, "block")
-        XCTAssertEqual(decision?.block?.ownerDescription, "Morgan Owner on device owner-de")
+        XCTAssertEqual(decision?.block?.ownerDescription, "Morgan Owner • device owner-de")
     }
 
     func testPropertyStatusEntryBlockUsesShortFriendlyFallbackOwnerDescription() throws {
@@ -2210,7 +2203,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(decision?.decision, "block")
         XCTAssertEqual(
             decision?.block?.ownerDescription,
-            "another signed-in user (11111111) on device aaaaaaaa"
+            "another signed-in user (11111111) • device aaaaaaaa"
         )
         XCTAssertFalse(decision?.block?.ownerDescription.contains(ownerID.uuidString) ?? true)
     }
@@ -2242,7 +2235,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
                     blockContext: "occupied"
                 )
             ),
-            "Property is currently occupied by owner@example.com."
+            "Locked by: owner@example.com"
         )
         XCTAssertEqual(
             AppState.sessionEntryBlockMessage(
@@ -2252,7 +2245,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
                     blockContext: "draft"
                 )
             ),
-            "A draft is in progress by owner@example.com."
+            "Draft in progress by: owner@example.com"
         )
         XCTAssertEqual(
             AppState.sessionEntryBlockMessage(
@@ -2263,7 +2256,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
                 ),
                 lockedAtFormatter: { _ in "Aug 19, 9:15 AM" }
             ),
-            "Locked by: owner@example.com\nPending since: Aug 19, 9:15 AM"
+            "Locked by: owner@example.com"
         )
         XCTAssertEqual(
             AppState.sessionEntryBlockMessage(
