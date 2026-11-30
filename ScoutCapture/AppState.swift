@@ -43732,12 +43732,11 @@ final class AppState: ObservableObject {
         guard !uniquePropertyIDs.isEmpty else { return }
 
         for propertyID in uniquePropertyIDs {
-            if let currentUserID = authenticatedSupabaseUser?.id,
-               let record = propertyStatusByPropertyID[propertyID],
-               record.status == .occupied,
-               record.ownerUserID == currentUserID,
-               let ownerDeviceID = normalizedSupabaseText(record.ownerDeviceID),
-               ownerDeviceID != currentDeviceIdentifier() {
+            // The property-status refresh already supplies the authoritative
+            // badge. A later entry probe can replace it with a partial lock
+            // record and make Move Draft or Draft Locked flash on Home.
+            // Keep the probe only for properties without a status row.
+            if propertyStatusByPropertyID[propertyID] != nil {
                 continue
             }
             guard canAccessProperty(propertyID),
