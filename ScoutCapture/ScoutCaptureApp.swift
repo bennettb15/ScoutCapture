@@ -4154,10 +4154,10 @@ struct SessionHubView: View {
         }
     }
 
-    private func openProperty(_ property: Property) {
+    private func openProperty(_ property: Property, resumeDraft: Bool = false) {
         // PropertySessionView sets selected property on appear.
         // Avoid duplicating that state write during the navigation push.
-        path.append(.propertySession(propertyID: property.id, resumeDraft: false, initialSessionType: nil))
+        path.append(.propertySession(propertyID: property.id, resumeDraft: resumeDraft, initialSessionType: nil))
     }
 
     private func openProperty(_ property: Property, initialSessionType: SessionType) {
@@ -4597,7 +4597,10 @@ struct SessionHubView: View {
             isMovingDraft = false
             if moved {
                 propertyEntryLockPrompt = nil
-                handlePropertyTap(property)
+                // The verified checkpoint already identifies this draft's
+                // session and capture mode. Resume it without the new-session
+                // picker or another property-tap decision.
+                openProperty(property, resumeDraft: true)
             } else {
                 stalePropertyLockMessage = "This draft could not be moved. It may still be active or its cloud backup is incomplete. Please try again later."
                 await appState.refreshVisiblePropertyStatusForHome(reason: "draft_move_not_claimed")
