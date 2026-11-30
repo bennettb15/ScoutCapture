@@ -592,67 +592,6 @@ struct BackendFeatureFlags {
     }
 }
 
-struct ActiveOrganizationMembership: Equatable, Identifiable {
-    let id: UUID
-    let name: String
-    let role: String
-    let accessScope: String
-
-    init(id: UUID, name: String, role: String, accessScope: String = "org") {
-        self.id = id
-        self.name = name
-        self.role = role
-        self.accessScope = accessScope
-    }
-}
-
-struct OrganizationAccessMember: Equatable, Identifiable {
-    let id: UUID
-    let email: String?
-    let fullName: String?
-    let role: String
-    let accessScope: String
-
-    init(
-        id: UUID,
-        email: String?,
-        fullName: String?,
-        role: String,
-        accessScope: String
-    ) {
-        self.id = id
-        self.email = email
-        self.fullName = fullName
-        self.role = role
-        self.accessScope = accessScope
-    }
-
-    var displayName: String {
-        if let fullName = OrganizationAccessMember.normalizedText(fullName) {
-            return fullName
-        }
-        if let email = OrganizationAccessMember.normalizedText(email) {
-            return email
-        }
-        return id.uuidString
-    }
-
-    private static func normalizedText(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
-}
-
-struct PendingOrganizationInvitation: Equatable, Identifiable {
-    let id: UUID
-    let orgID: UUID
-    let orgName: String
-    let inviteeEmail: String
-    let role: String
-    let createdAt: Date
-}
-
 struct PortalPunchlistNote: Identifiable, Equatable {
     let id: String
     let sourceActivityID: UUID
@@ -6011,90 +5950,6 @@ final class AppState: ObservableObject {
     private typealias SupabaseShotStoragePayload = ShotStorageWriteRecord
     typealias SupabaseShotRichMetadataPayload = ShotRichWriteRecord
 
-    private struct SupabaseOrgPayload: Encodable {
-        let id: UUID
-        let name: String
-    }
-
-    private struct SupabaseAccessibleOrgRecord: Decodable {
-        let id: UUID
-        let name: String
-        let deletedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case name
-            case deletedAt = "deleted_at"
-        }
-    }
-
-    private struct SupabaseOrgMembershipRecord: Decodable {
-        let userID: UUID?
-        let orgID: UUID
-        let role: String
-        let accessScope: String?
-        let deletedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case userID = "user_id"
-            case orgID = "org_id"
-            case role
-            case accessScope = "access_scope"
-            case deletedAt = "deleted_at"
-        }
-    }
-
-    private struct SupabaseOrganizationMemberRecord: Decodable {
-        let userID: UUID
-        let role: String
-        let accessScope: String?
-        let deletedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case userID = "user_id"
-            case role
-            case accessScope = "access_scope"
-            case deletedAt = "deleted_at"
-        }
-    }
-
-    private struct SupabaseMembershipAccessScopeRecord: Decodable {
-        let accessScope: String?
-        let deletedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case accessScope = "access_scope"
-            case deletedAt = "deleted_at"
-        }
-    }
-
-    private struct SupabasePropertyAccessGrantRecord: Decodable {
-        let propertyID: UUID
-        let deletedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case propertyID = "property_id"
-            case deletedAt = "deleted_at"
-        }
-    }
-
-    private struct SupabasePropertyAccessGrantLookupRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID
-        let userID: UUID
-        let deletedAt: String?
-        let createdAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case userID = "user_id"
-            case deletedAt = "deleted_at"
-            case createdAt = "created_at"
-        }
-    }
 
     private struct SupabaseSessionEventRecord: Decodable {
         let id: UUID
@@ -6140,131 +5995,6 @@ final class AppState: ObservableObject {
         let id: UUID
     }
 
-    private enum PropertyAccessPersistenceError: LocalizedError {
-        case missingAuthenticatedUser
-        case accessScopeVerificationFailed(expected: String, actual: String?)
-        case grantVerificationFailed(propertyID: UUID)
-        case revokeVerificationFailed(propertyID: UUID)
-
-        var errorDescription: String? {
-            switch self {
-            case .missingAuthenticatedUser:
-                return "Property access changes require an authenticated user."
-            case let .accessScopeVerificationFailed(expected, actual):
-                return "Property access scope save failed. Expected '\(expected)', found '\(actual ?? "nil")'."
-            case let .grantVerificationFailed(propertyID):
-                return "Property access grant save failed for property \(propertyID.uuidString)."
-            case let .revokeVerificationFailed(propertyID):
-                return "Property access revoke failed for property \(propertyID.uuidString)."
-            }
-        }
-    }
-
-    private struct SupabasePropertyAccessGrantMutationPayload: Encodable {
-        let orgID: UUID
-        let propertyID: UUID
-        let userID: UUID
-        let grantedBy: UUID
-        let deletedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case userID = "user_id"
-            case grantedBy = "granted_by"
-            case deletedAt = "deleted_at"
-        }
-    }
-
-    private struct SupabasePropertyAccessGrantInsertPayload: Encodable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID
-        let userID: UUID
-        let grantedBy: UUID
-        let deletedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case userID = "user_id"
-            case grantedBy = "granted_by"
-            case deletedAt = "deleted_at"
-        }
-    }
-
-    private struct SupabaseMembershipAccessScopeUpdatePayload: Encodable {
-        let accessScope: String
-        let updatedBy: UUID
-
-        enum CodingKeys: String, CodingKey {
-            case accessScope = "access_scope"
-            case updatedBy = "updated_by"
-        }
-    }
-
-    private struct SupabaseUserProfileRecord: Decodable {
-        let id: UUID
-        let email: String?
-        let fullName: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case email
-            case fullName = "full_name"
-        }
-    }
-
-    private struct SupabasePendingInvitationRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let orgName: String
-        let inviteeEmail: String
-        let role: String
-        let createdAt: Date
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case orgName = "org_name"
-            case inviteeEmail = "invitee_email"
-            case role
-            case createdAt = "created_at"
-        }
-    }
-
-    private struct CreateOrgInvitationRPCPayload: Encodable {
-        let targetOrgID: UUID
-        let targetInviteeEmail: String
-        let targetRole: String
-
-        enum CodingKeys: String, CodingKey {
-            case targetOrgID = "target_org_id"
-            case targetInviteeEmail = "target_invitee_email"
-            case targetRole = "target_role"
-        }
-    }
-
-    private struct AcceptOrgInvitationRPCPayload: Encodable {
-        let targetInvitationID: UUID
-
-        enum CodingKeys: String, CodingKey {
-            case targetInvitationID = "target_invitation_id"
-        }
-    }
-
-    private struct RevokeOrgAccessRPCPayload: Encodable {
-        let targetOrgID: UUID
-        let targetUserID: UUID?
-        let targetInvitationID: UUID?
-
-        enum CodingKeys: String, CodingKey {
-            case targetOrgID = "target_org_id"
-            case targetUserID = "target_user_id"
-            case targetInvitationID = "target_invitation_id"
-        }
-    }
 
     private struct PropertyStatusSessionRPCPayload: Encodable {
         let targetPropertyID: UUID
@@ -6899,9 +6629,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct SupabaseOrgIdentityRecord: Decodable {
-        let id: UUID
-    }
 
     private enum RemotePropertyFetchError: LocalizedError {
         case missingClient
@@ -7885,6 +7612,11 @@ final class AppState: ObservableObject {
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
     private var supabaseClient: SupabaseClient?
+    private let organizationAccessRepositoryOverride: (any OrganizationAccessRepository)?
+    private var organizationAccessRepository: (any OrganizationAccessRepository)? {
+        if let organizationAccessRepositoryOverride { return organizationAccessRepositoryOverride }
+        return supabaseClient.map { SupabaseOrganizationAccessRepository(client: $0) }
+    }
     private let authenticationRepositoryOverride: (any AuthenticationRepository)?
     private var authenticationRepository: (any AuthenticationRepository)? {
         if let authenticationRepositoryOverride { return authenticationRepositoryOverride }
@@ -8349,6 +8081,7 @@ final class AppState: ObservableObject {
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
+        organizationAccessRepository: (any OrganizationAccessRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -8393,6 +8126,7 @@ final class AppState: ObservableObject {
         self.propertyListRepositoryOverride = propertyListRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
+        self.organizationAccessRepositoryOverride = organizationAccessRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -9454,7 +9188,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        guard let userID, let client = supabaseClient else {
+        guard let userID, let repository = organizationAccessRepository else {
             clearOrganizationContext(persistActiveSelection: false)
             return
         }
@@ -9478,41 +9212,7 @@ final class AppState: ObservableObject {
             }
         }
 
-        let membershipRows = try await client
-            .from("org_memberships")
-            .select("user_id, org_id, role, access_scope, deleted_at")
-            .execute()
-            .value as [SupabaseOrgMembershipRecord]
-
-        let orgRows = try await client
-            .from("orgs")
-            .select("id, name, deleted_at")
-            .execute()
-            .value as [SupabaseAccessibleOrgRecord]
-
-        let activeMemberships = membershipRows.filter {
-            $0.deletedAt == nil &&
-            $0.userID == userID
-        }
-        let namesByID = Dictionary(
-            uniqueKeysWithValues: orgRows
-                .filter { $0.deletedAt == nil }
-                .map { ($0.id, $0.name) }
-        )
-
-        let memberships = activeMemberships
-            .compactMap { row -> ActiveOrganizationMembership? in
-                guard let name = namesByID[row.orgID] else { return nil }
-                return ActiveOrganizationMembership(
-                    id: row.orgID,
-                    name: name,
-                    role: row.role,
-                    accessScope: Self.normalizedAccessScope(row.accessScope)
-                )
-            }
-            .sorted { lhs, rhs in
-                lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-            }
+        let memberships = try await repository.memberships(for: userID)
 
         let persistedID = persistedActiveOrganizationID(for: userID)
         let resolvedActiveID: UUID?
@@ -9570,7 +9270,7 @@ final class AppState: ObservableObject {
         guard requiresAuthentication,
               isAuthenticationReady,
               let authenticatedUser = authenticatedSupabaseUser,
-              let client = supabaseClient else {
+              let repository = organizationAccessRepository else {
             await MainActor.run {
                 self.updatePendingOrganizationInvitations([])
             }
@@ -9578,24 +9278,7 @@ final class AppState: ObservableObject {
         }
 
         do {
-            let rows = try await (try client.rpc("list_pending_org_invitations")).execute().value as [SupabasePendingInvitationRecord]
-            let invitations = rows
-                .map {
-                    PendingOrganizationInvitation(
-                        id: $0.id,
-                        orgID: $0.orgID,
-                        orgName: $0.orgName,
-                        inviteeEmail: $0.inviteeEmail,
-                        role: $0.role,
-                        createdAt: $0.createdAt
-                    )
-                }
-                .sorted { lhs, rhs in
-                    if lhs.createdAt != rhs.createdAt {
-                        return lhs.createdAt > rhs.createdAt
-                    }
-                    return lhs.orgName.localizedCaseInsensitiveCompare(rhs.orgName) == .orderedAscending
-                }
+            let invitations = try await repository.pendingInvitations()
 
             let currentUserMatches = await MainActor.run { self.authenticatedSupabaseUser?.id == authenticatedUser.id }
             guard currentUserMatches else {
@@ -9619,7 +9302,7 @@ final class AppState: ObservableObject {
               isAuthenticationReady,
               let authenticatedUser = authenticatedSupabaseUser,
               let activeOrganizationID,
-              let client = supabaseClient,
+              let repository = organizationAccessRepository,
               canManageActiveOrganizationAccess else {
             await MainActor.run {
                 self.updateActiveOrganizationMembers([])
@@ -9628,32 +9311,7 @@ final class AppState: ObservableObject {
         }
 
         do {
-            let membershipRows = try await client
-                .from("org_memberships")
-                .select("user_id, role, access_scope, deleted_at")
-                .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-                .execute()
-                .value as [SupabaseOrganizationMemberRecord]
-
-            let userRows = try await client
-                .from("users_profile")
-                .select("id, email, full_name")
-                .execute()
-                .value as [SupabaseUserProfileRecord]
-
-            let profilesByID = Dictionary(uniqueKeysWithValues: userRows.map { ($0.id, $0) })
-            let members = membershipRows
-                .filter { $0.deletedAt == nil }
-                .map { row in
-                    let profile = profilesByID[row.userID]
-                    return OrganizationAccessMember(
-                        id: row.userID,
-                        email: profile?.email,
-                        fullName: profile?.fullName,
-                        role: row.role,
-                        accessScope: Self.normalizedAccessScope(row.accessScope)
-                    )
-                }
+            let members = try await repository.members(orgID: activeOrganizationID)
                 .sorted { lhs, rhs in
                     if lhs.role != rhs.role {
                         return Self.organizationRoleSortIndex(lhs.role) < Self.organizationRoleSortIndex(rhs.role)
@@ -9685,17 +9343,11 @@ final class AppState: ObservableObject {
     }
 
     func inviteUserToOrganization(email: String, role: String, orgID: UUID) async throws {
-        guard let client = supabaseClient else { return }
+        guard let repository = organizationAccessRepository else { return }
 
         let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedRole = role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let params = CreateOrgInvitationRPCPayload(
-            targetOrgID: orgID,
-            targetInviteeEmail: normalizedEmail,
-            targetRole: normalizedRole
-        )
-
-        _ = try await (try client.rpc("create_org_invitation", params: params)).execute()
+        try await repository.invite(email: normalizedEmail, role: normalizedRole, orgID: orgID)
 
         await emitAuditEvent(
             orgID: orgID,
@@ -9717,10 +9369,9 @@ final class AppState: ObservableObject {
     }
 
     func acceptOrganizationInvitation(invitationID: UUID) async throws {
-        guard let client = supabaseClient else { return }
+        guard let repository = organizationAccessRepository else { return }
 
-        let params = AcceptOrgInvitationRPCPayload(targetInvitationID: invitationID)
-        let acceptedOrgID = try await (try client.rpc("accept_org_invitation", params: params)).execute().value as UUID
+        let acceptedOrgID = try await repository.acceptInvitation(id: invitationID)
 
         var payload: [String: Any] = [:]
         if let authenticatedEmail = authenticatedSupabaseUser?.email?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -9742,14 +9393,9 @@ final class AppState: ObservableObject {
     }
 
     func revokeOrganizationMembership(userID: UUID, orgID: UUID) async throws {
-        guard let client = supabaseClient else { return }
+        guard let repository = organizationAccessRepository else { return }
 
-        let params = RevokeOrgAccessRPCPayload(
-            targetOrgID: orgID,
-            targetUserID: userID,
-            targetInvitationID: nil
-        )
-        _ = try await (try client.rpc("revoke_org_access", params: params)).execute()
+        try await repository.revokeMembership(userID: userID, orgID: orgID)
 
         await emitAuditEvent(
             orgID: orgID,
@@ -9910,21 +9556,8 @@ final class AppState: ObservableObject {
             return try await propertyAccessGrantsFetchOverride(userID, orgID)
         }
 #endif
-        guard let client = supabaseClient else { return [] }
-
-        let rows = try await client
-            .from("property_access_grants")
-            .select("property_id, deleted_at")
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .eq("user_id", value: userID.uuidString.lowercased())
-            .execute()
-            .value as [SupabasePropertyAccessGrantRecord]
-
-        return Set(
-            rows
-                .filter { $0.deletedAt == nil }
-                .map(\.propertyID)
-        )
+        guard let repository = organizationAccessRepository else { return [] }
+        return try await repository.propertyGrants(userID: userID, orgID: orgID)
     }
 
     func emitAuditEvent(
@@ -10558,71 +10191,12 @@ final class AppState: ObservableObject {
             return
         }
 #endif
-        guard let client = supabaseClient,
+        guard let repository = organizationAccessRepository,
               let actorID = authenticatedSupabaseUser?.id else {
             throw PropertyAccessPersistenceError.missingAuthenticatedUser
         }
-
-        let payload = SupabaseMembershipAccessScopeUpdatePayload(
-            accessScope: normalizedScope,
-            updatedBy: actorID
-        )
-
-        do {
-            try await client
-                .from("org_memberships")
-                .update(payload, returning: .minimal)
-                .eq("org_id", value: orgID.uuidString.lowercased())
-                .eq("user_id", value: userID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .execute()
-        } catch {
-            print(
-                "[PropertyAccessSave] phase=set_scope_update_error " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "expectedScope=\(normalizedScope) " +
-                "error=\(error.localizedDescription)"
-            )
-            throw error
-        }
-
-        let verificationRows: [SupabaseMembershipAccessScopeRecord]
-        do {
-            verificationRows = try await client
-                .from("org_memberships")
-                .select("access_scope, deleted_at")
-                .eq("org_id", value: orgID.uuidString.lowercased())
-                .eq("user_id", value: userID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .execute()
-                .value as [SupabaseMembershipAccessScopeRecord]
-        } catch {
-            print(
-                "[PropertyAccessSave] phase=set_scope_verify_error " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "expectedScope=\(normalizedScope) " +
-                "error=\(error.localizedDescription)"
-            )
-            throw error
-        }
-
-        let persistedScope = verificationRows.first.flatMap(\.accessScope).map(Self.normalizedAccessScope)
-        guard persistedScope == normalizedScope else {
-            print(
-                "[PropertyAccessSave] phase=set_scope_verify_failed " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "expectedScope=\(normalizedScope) " +
-                "actualScope=\(persistedScope ?? "nil")"
-            )
-            throw PropertyAccessPersistenceError.accessScopeVerificationFailed(
-                expected: normalizedScope,
-                actual: persistedScope
-            )
-        }
-
+        try await repository.setAccessScope(userID: userID, orgID: orgID,
+            scope: normalizedScope, actorID: actorID)
     }
 
     func grantPropertyAccess(userID: UUID, orgID: UUID, propertyID: UUID) async throws {
@@ -10638,126 +10212,16 @@ final class AppState: ObservableObject {
             return
         }
 #endif
-        guard let client = supabaseClient,
+        guard let repository = organizationAccessRepository,
               let actorID = authenticatedSupabaseUser?.id else {
             throw PropertyAccessPersistenceError.missingAuthenticatedUser
         }
-
-        let existingRows: [SupabasePropertyAccessGrantLookupRecord]
-        do {
-            existingRows = try await client
-                .from("property_access_grants")
-                .select("id, org_id, property_id, user_id, deleted_at, created_at")
-                .eq("org_id", value: orgID.uuidString.lowercased())
-                .eq("user_id", value: userID.uuidString.lowercased())
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .execute()
-                .value as [SupabasePropertyAccessGrantLookupRecord]
-        } catch {
-            print(
-                "[PropertyAccessSave] phase=grant_lookup_error " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "propertyID=\(propertyID.uuidString) " +
-                "error=\(error.localizedDescription)"
-            )
-            throw error
-        }
-
-        let activeExistingRow = existingRows.first(where: { $0.deletedAt == nil })
-        let deletedExistingRows = existingRows.filter { $0.deletedAt != nil }
-
-        if activeExistingRow != nil {
-            return
-        }
-
-        _ = deletedExistingRows.max(by: { ($0.createdAt ?? "") < ($1.createdAt ?? "") })
-
-        let newGrantID = UUID()
-        let payload = SupabasePropertyAccessGrantInsertPayload(
-            id: newGrantID,
-            orgID: orgID,
+        let changed = try await repository.grantProperty(userID: userID, orgID: orgID,
+            propertyID: propertyID, actorID: actorID)
+        guard changed else { return }
+        await emitAuditEvent(orgID: orgID, eventType: "property.access.granted",
             propertyID: propertyID,
-            userID: userID,
-            grantedBy: actorID,
-            deletedAt: nil
-        )
-        do {
-            try await client
-                .from("property_access_grants")
-                .insert(payload, returning: .minimal)
-                .execute()
-        } catch {
-            print(
-                "[PropertyAccessSave] phase=grant_insert_error " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "propertyID=\(propertyID.uuidString) " +
-                "newGrantID=\(newGrantID.uuidString) " +
-                "error=\(error.localizedDescription)"
-            )
-            throw error
-        }
-
-        do {
-            _ = try await client
-                .from("property_access_grants")
-                .select("id, org_id, property_id, user_id, deleted_at, created_at")
-                .eq("id", value: newGrantID.uuidString.lowercased())
-                .execute()
-                .value as [SupabasePropertyAccessGrantLookupRecord]
-        } catch {
-            print(
-                "[PropertyAccessSave] phase=grant_insert_verify_error " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "propertyID=\(propertyID.uuidString) " +
-                "newGrantID=\(newGrantID.uuidString) " +
-                "error=\(error.localizedDescription)"
-            )
-            throw error
-        }
-
-        let verificationRows: [SupabasePropertyAccessGrantRecord]
-        do {
-            verificationRows = try await client
-                .from("property_access_grants")
-                .select("property_id, deleted_at")
-                .eq("org_id", value: orgID.uuidString.lowercased())
-                .eq("user_id", value: userID.uuidString.lowercased())
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .execute()
-                .value as [SupabasePropertyAccessGrantRecord]
-        } catch {
-            print(
-                "[PropertyAccessSave] phase=grant_verify_error " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "propertyID=\(propertyID.uuidString) " +
-                "error=\(error.localizedDescription)"
-            )
-            throw error
-        }
-
-        let hasActiveGrant = verificationRows.contains { $0.propertyID == propertyID && $0.deletedAt == nil }
-
-        guard hasActiveGrant else {
-            print(
-                "[PropertyAccessSave] phase=grant_verify_failed " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "propertyID=\(propertyID.uuidString)"
-            )
-            throw PropertyAccessPersistenceError.grantVerificationFailed(propertyID: propertyID)
-        }
-
-        await emitAuditEvent(
-            orgID: orgID,
-            eventType: "property.access.granted",
-            propertyID: propertyID,
-            payload: propertyAccessAuditPayload(userID: userID, propertyID: propertyID)
-        )
-
+            payload: propertyAccessAuditPayload(userID: userID, propertyID: propertyID))
     }
 
     func revokePropertyAccess(userID: UUID, orgID: UUID, propertyID: UUID) async throws {
@@ -10773,59 +10237,15 @@ final class AppState: ObservableObject {
             return
         }
 #endif
-        guard let client = supabaseClient else {
+        guard let repository = organizationAccessRepository else {
             throw PropertyAccessPersistenceError.missingAuthenticatedUser
         }
-
-        let existingRows = try await client
-            .from("property_access_grants")
-            .select("property_id, deleted_at")
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .eq("user_id", value: userID.uuidString.lowercased())
-            .eq("property_id", value: propertyID.uuidString.lowercased())
-            .execute()
-            .value as [SupabasePropertyAccessGrantRecord]
-
-        let hadActiveGrant = existingRows.contains { $0.propertyID == propertyID && $0.deletedAt == nil }
-        guard hadActiveGrant else { return }
-
-        let payload = ["deleted_at": Date().ISO8601Format()]
-        try await client
-            .from("property_access_grants")
-            .update(payload, returning: .minimal)
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .eq("user_id", value: userID.uuidString.lowercased())
-            .eq("property_id", value: propertyID.uuidString.lowercased())
-            .is("deleted_at", value: nil)
-            .execute()
-
-        let verificationRows = try await client
-            .from("property_access_grants")
-            .select("property_id, deleted_at")
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .eq("user_id", value: userID.uuidString.lowercased())
-            .eq("property_id", value: propertyID.uuidString.lowercased())
-            .execute()
-            .value as [SupabasePropertyAccessGrantRecord]
-
-        let hasActiveGrant = verificationRows.contains { $0.propertyID == propertyID && $0.deletedAt == nil }
-        guard !hasActiveGrant else {
-            print(
-                "[PropertyAccessSave] phase=revoke_verify_failed " +
-                "targetUserID=\(userID.uuidString) " +
-                "orgID=\(orgID.uuidString) " +
-                "propertyID=\(propertyID.uuidString)"
-            )
-            throw PropertyAccessPersistenceError.revokeVerificationFailed(propertyID: propertyID)
-        }
-
-        await emitAuditEvent(
-            orgID: orgID,
-            eventType: "property.access.revoked",
+        let changed = try await repository.revokeProperty(userID: userID, orgID: orgID,
+            propertyID: propertyID)
+        guard changed else { return }
+        await emitAuditEvent(orgID: orgID, eventType: "property.access.revoked",
             propertyID: propertyID,
-            payload: propertyAccessAuditPayload(userID: userID, propertyID: propertyID)
-        )
-
+            payload: propertyAccessAuditPayload(userID: userID, propertyID: propertyID))
     }
 
     func savePropertyAccessConfiguration(
@@ -40742,15 +40162,8 @@ final class AppState: ObservableObject {
         client: SupabaseClient,
         activeOrganizationID: UUID
     ) async throws -> Bool {
-        let rows = try await client
-            .from("orgs")
-            .select("id")
-            .eq("id", value: activeOrganizationID.uuidString.lowercased())
-            .limit(1)
-            .execute()
-            .value as [SupabaseOrgIdentityRecord]
-
-        return rows.first?.id == activeOrganizationID
+        guard let repository = organizationAccessRepository else { return false }
+        return try await repository.organizationExists(id: activeOrganizationID)
     }
 
     private func verifyRemoteProperty(

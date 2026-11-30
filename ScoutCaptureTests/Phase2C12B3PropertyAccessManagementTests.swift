@@ -2,6 +2,21 @@ import XCTest
 @testable import ScoutCapture
 
 @MainActor
+private final class OfflinePropertyAccessOrganizationRepository: OrganizationAccessRepository {
+    func organizationExists(id: UUID) async throws -> Bool { false }
+    func memberships(for userID: UUID) async throws -> [ActiveOrganizationMembership] { [] }
+    func pendingInvitations() async throws -> [PendingOrganizationInvitation] { [] }
+    func members(orgID: UUID) async throws -> [OrganizationAccessMember] { [] }
+    func invite(email: String, role: String, orgID: UUID) async throws { }
+    func acceptInvitation(id: UUID) async throws -> UUID { id }
+    func revokeMembership(userID: UUID, orgID: UUID) async throws { }
+    func propertyGrants(userID: UUID, orgID: UUID) async throws -> Set<UUID> { [] }
+    func setAccessScope(userID: UUID, orgID: UUID, scope: String, actorID: UUID) async throws { }
+    func grantProperty(userID: UUID, orgID: UUID, propertyID: UUID, actorID: UUID) async throws -> Bool { true }
+    func revokeProperty(userID: UUID, orgID: UUID, propertyID: UUID) async throws -> Bool { true }
+}
+
+@MainActor
 final class Phase2C12B3PropertyAccessManagementTests: XCTestCase {
     private struct Fixture {
         let suiteName: String
@@ -27,7 +42,8 @@ final class Phase2C12B3PropertyAccessManagementTests: XCTestCase {
 
         let appState = AppState(
             localStore: LocalStore(testStorageRootURL: storageRoot),
-            userDefaults: defaults
+            userDefaults: defaults,
+            organizationAccessRepository: OfflinePropertyAccessOrganizationRepository()
         )
 
         return Fixture(
