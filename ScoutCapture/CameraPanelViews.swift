@@ -612,6 +612,7 @@ struct GuidedChecklistOverlay: View {
     let onRestoreRetired: (GuidedShot) -> Void
     let onReclassify: (GuidedShot, String, String, String) -> Void
     var onScrollActivityChanged: ((Bool) -> Void)? = nil
+    var photoResolver: any GuidedPhotoResolving = LocalGuidedPhotoResolver()
 
     @State private var skipTarget: GuidedShot? = nil
     @State private var showSkipReasonDialog: Bool = false
@@ -1081,70 +1082,50 @@ struct GuidedChecklistOverlay: View {
             .frame(height: 1)
     }
 
-    private func showImagePreview(localIdentifier: String?, title: String, detailId: String) {
-        let trimmed = localIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !trimmed.isEmpty else { return }
-
-        guard let asset = ContentView.reportAsset(from: trimmed) else { return }
-        guidedViewerState = GuidedViewerState(
-            title: title,
-            detailId: detailId,
-            assets: [asset],
-            startIndex: 0,
-            viewerToken: trimmed.hashValue
-        )
-    }
-
-    private func showRetiredImagePreview(localIdentifier: String?, title: String, detailId: String) {
-        let trimmed = localIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !trimmed.isEmpty else { return }
-
-        guard let asset = ContentView.reportAsset(from: trimmed) ?? ContentView.reportAsset(fromPath: trimmed) else { return }
-        retiredGuidedViewerState = GuidedViewerState(
-            title: title,
-            detailId: detailId,
-            assets: [asset],
-            startIndex: 0,
-            viewerToken: trimmed.hashValue
-        )
-    }
-
     private func showGuidedReferencePreview(for guidedShot: GuidedShot) {
-        guard let source = referencePathByID[guidedShot.id]?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !source.isEmpty else {
-            showInlineToast("No reference available")
-            return
-        }
-        showImagePreview(
-            localIdentifier: source,
-            title: "Reference Image",
-            detailId: guidedDisplayLabel(for: guidedShot)
-        )
+        showGuidedPhoto(.reference, for: guidedShot)
     }
 
     private func showGuidedCapturedPreview(for guidedShot: GuidedShot) {
-        guard isCapturedInCurrentSession(guidedShot) else {
-            showInlineToast("No captured image yet.")
-            return
-        }
-        showImagePreview(
-            localIdentifier: guidedShot.shot?.imageLocalIdentifier,
-            title: "Captured Image",
-            detailId: guidedDisplayLabel(for: guidedShot)
-        )
+        showGuidedPhoto(.captured, for: guidedShot)
     }
 
     private func showRetiredGuidedCapturedPreview(for guidedShot: GuidedShot) {
-        let path = guidedShot.shot?.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !path.isEmpty else {
-            showInlineToast("No captured image yet.")
-            return
-        }
-        showRetiredImagePreview(
-            localIdentifier: path,
-            title: "Retired Image",
-            detailId: guidedDisplayLabel(for: guidedShot)
+        showGuidedPhoto(.retired, for: guidedShot)
+    }
+
+    private var photoCaptureContext: GuidedPhotoCaptureContext {
+        GuidedPhotoCaptureContext(
+            sessionShotIDs: currentSessionShotIDs,
+            sessionStartedAt: currentSessionStartedAt,
+            sessionEndedAt: currentSessionEndedAt
         )
+    }
+
+    private func showGuidedPhoto(_ target: GuidedPhotoViewTarget, for guidedShot: GuidedShot) {
+        switch photoResolver.resolve(
+            target,
+            guidedShot: guidedShot,
+            referencePath: referencePathByID[guidedShot.id],
+            detailID: guidedDisplayLabel(for: guidedShot),
+            context: photoCaptureContext
+        ) {
+        case .preview(let preview):
+            let state = GuidedViewerState(
+                title: preview.title,
+                detailId: preview.detailID,
+                assets: [preview.asset],
+                startIndex: 0,
+                viewerToken: preview.viewerToken
+            )
+            if target == .retired {
+                retiredGuidedViewerState = state
+            } else {
+                guidedViewerState = state
+            }
+        case .unavailable(let message):
+            showInlineToast(message)
+        }
     }
 
     private func showInlineToast(_ text: String) {
@@ -1168,20 +1149,7 @@ struct GuidedChecklistOverlay: View {
     }
 
     private func isCapturedInCurrentSession(_ guidedShot: GuidedShot) -> Bool {
-        guard let shot = guidedShot.shot else { return false }
-        guard currentSessionShotIDs.contains(shot.id) else { return false }
-        guard let startedAt = currentSessionStartedAt else { return false }
-        if shot.capturedAt < startedAt {
-            return false
-        }
-        if let endedAt = currentSessionEndedAt, shot.capturedAt > endedAt {
-            return false
-        }
-        let path = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !path.isEmpty, ContentView.reportAsset(from: path) != nil else {
-            return false
-        }
-        return true
+        photoResolver.isCapturedInCurrentSession(guidedShot, context: photoCaptureContext)
     }
 
     private func refreshOrientation() {
