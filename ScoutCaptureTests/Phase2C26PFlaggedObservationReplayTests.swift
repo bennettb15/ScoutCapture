@@ -2075,7 +2075,7 @@ final class Phase2C26PFlaggedObservationReplayTests: XCTestCase {
     }
 
     @MainActor
-    func testNilSupabaseClientDoesNotReportInsertedObservation() async throws {
+    func testMissingIssueWriterDoesNotReportInsertedObservation() async throws {
         let fixture = try makeAppFixture()
         defer { tearDownAppFixture(fixture) }
         let plan = replayPlan()
@@ -2090,7 +2090,7 @@ final class Phase2C26PFlaggedObservationReplayTests: XCTestCase {
         XCTAssertEqual(result.upsertedCount, 0)
         XCTAssertEqual(result.skippedCount, 0)
         XCTAssertEqual(result.failedCount, 1)
-        XCTAssertTrue(result.message.contains("Missing Supabase client"))
+        XCTAssertTrue(result.message.contains("Missing issue writer"))
     }
 
     @MainActor
@@ -2523,7 +2523,7 @@ final class Phase2C26PFlaggedObservationReplayTests: XCTestCase {
         XCTAssertEqual(result.result, .remoteMatchesLocal)
     }
 
-    func testCanonicalDiagnosticsMissingObservationUpdateProducesMissingRemoteChildren() {
+    func testCanonicalDiagnosticsMissingObservationUpdateProducesPartialShadowWrite() {
         let local = canonicalLocalSnapshot()
         let remote = canonicalRemoteSnapshotWithObservationUpdates(
             observations: [canonicalRemoteObservation()],
@@ -2540,7 +2540,8 @@ final class Phase2C26PFlaggedObservationReplayTests: XCTestCase {
 
         XCTAssertEqual(result.remoteIssueObservationCount, 0)
         XCTAssertEqual(result.result, .divergentConflict)
-        XCTAssertTrue(report.taxonomy.contains(.missingRemoteChildren))
+        XCTAssertTrue(report.taxonomy.contains(.partialShadowWrite))
+        XCTAssertFalse(report.taxonomy.contains(.missingRemoteChildren))
         XCTAssertEqual(report.missingChildCount, 1)
     }
 

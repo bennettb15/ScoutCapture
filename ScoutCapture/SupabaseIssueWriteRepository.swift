@@ -89,6 +89,46 @@ struct SupabaseIssueWriteRepository: IssueWriteRepository {
         }
     }
 
+    func insertObservation(_ row: ObservationReplayRow) async throws {
+        try await client.from("observations")
+            .insert(ObservationPayload(row), returning: .minimal)
+            .execute()
+    }
+
+    func updateObservationLineage(_ row: ObservationReplayRow) async throws -> ObservationLineageConfirmation? {
+        let rows: [ObservationLineageResult] = try await client.from("observations")
+            .update(ObservationLineagePayload(row), returning: .representation)
+            .eq("id", value: row.id.uuidString.lowercased())
+            .eq("org_id", value: row.orgID.uuidString.lowercased())
+            .eq("property_id", value: row.propertyID.uuidString.lowercased())
+            .is("deleted_at", value: nil)
+            .execute().value
+        guard rows.count == 1 else { return nil }
+        let saved = rows[0]
+        return ObservationLineageConfirmation(
+            id: saved.id, orgID: saved.orgID,
+            propertyID: saved.propertyID, status: saved.status
+        )
+    }
+
+    func insertObservationUpdate(_ row: ObservationUpdateReplayRow) async throws {
+        try await client.from("observation_updates")
+            .insert(ObservationUpdatePayload(row), returning: .minimal)
+            .execute()
+    }
+
+    func upsertObservation(_ row: ObservationReplayRow) async throws {
+        try await client.from("observations")
+            .upsert(ObservationPayload(row), onConflict: "id", returning: .minimal)
+            .execute()
+    }
+
+    func upsertObservationUpdate(_ row: ObservationUpdateReplayRow) async throws {
+        try await client.from("observation_updates")
+            .upsert(ObservationUpdatePayload(row), onConflict: "id", returning: .minimal)
+            .execute()
+    }
+
     private static func timestamp(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
@@ -179,5 +219,148 @@ private struct IssueActivityPayload: Encodable {
             try container.encodeNil(forKey: .toValue)
         }
         try container.encode(createdBy, forKey: .createdBy)
+    }
+}
+
+private struct ObservationPayload: Encodable {
+    let id: UUID
+    let orgID: UUID
+    let propertyID: UUID
+    let sessionID: UUID
+    let shotID: UUID?
+    let category: String
+    let status: String
+    let title: String?
+    let detail: String?
+    let createdAt: String
+    let updatedAt: String
+    let updatedBy: UUID?
+
+    init(_ row: ObservationReplayRow) {
+        id = row.id
+        orgID = row.orgID
+        propertyID = row.propertyID
+        sessionID = row.sessionID
+        shotID = row.shotID
+        category = row.category
+        status = row.status
+        title = row.title
+        detail = row.detail
+        createdAt = row.createdAt.ISO8601Format()
+        updatedAt = row.updatedAt.ISO8601Format()
+        updatedBy = row.updatedBy
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case orgID = "org_id"
+        case propertyID = "property_id"
+        case sessionID = "session_id"
+        case shotID = "shot_id"
+        case category, status, title, detail
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case updatedBy = "updated_by"
+    }
+}
+
+private struct ObservationLineagePayload: Encodable {
+    let status: String
+    let title: String? = nil
+    let detail: String? = nil
+    let updatedAt: String
+    let updatedBy: UUID? = nil
+    let priority: String? = nil
+    let trade: String? = nil
+    let lastUpdateSessionID: UUID
+    let lastSeenAt: String?
+    let resolvedSessionID: UUID?
+    let resolvedAt: String?
+
+    init(_ row: ObservationReplayRow) {
+        status = row.status
+        updatedAt = row.updatedAt.ISO8601Format()
+        lastUpdateSessionID = row.sessionID
+        lastSeenAt = row.updatedAt.ISO8601Format()
+        resolvedSessionID = row.status == "resolved" ? row.sessionID : nil
+        resolvedAt = row.status == "resolved" ? row.updatedAt.ISO8601Format() : nil
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case status, title, detail
+        case updatedAt = "updated_at"
+        case updatedBy = "updated_by"
+        case priority, trade
+        case lastUpdateSessionID = "last_update_session_id"
+        case lastSeenAt = "last_seen_at"
+        case resolvedSessionID = "resolved_session_id"
+        case resolvedAt = "resolved_at"
+    }
+}
+
+private struct ObservationLineageResult: Decodable {
+    let id: UUID
+    let orgID: UUID?
+    let propertyID: UUID?
+    let status: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case orgID = "org_id"
+        case propertyID = "property_id"
+        case status
+    }
+}
+
+private struct ObservationUpdatePayload: Encodable {
+    let id: UUID
+    let orgID: UUID
+    let propertyID: UUID
+    let observationID: UUID
+    let sessionID: UUID
+    let shotID: UUID?
+    let updateType: String
+    let status: String
+    let message: String?
+    let note: String?
+    let priority: String?
+    let trade: String?
+    let capturedAt: String?
+    let createdAt: String
+    let updatedAt: String
+    let updatedBy: UUID?
+
+    init(_ row: ObservationUpdateReplayRow) {
+        id = row.id
+        orgID = row.orgID
+        propertyID = row.propertyID
+        observationID = row.observationID
+        sessionID = row.sessionID
+        shotID = row.shotID
+        updateType = row.updateType
+        status = row.status
+        message = row.message
+        note = row.note
+        priority = row.priority
+        trade = row.trade
+        capturedAt = row.capturedAt?.ISO8601Format()
+        createdAt = row.createdAt.ISO8601Format()
+        updatedAt = row.updatedAt.ISO8601Format()
+        updatedBy = row.updatedBy
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case orgID = "org_id"
+        case propertyID = "property_id"
+        case observationID = "observation_id"
+        case sessionID = "session_id"
+        case shotID = "shot_id"
+        case updateType = "update_type"
+        case status, message, note, priority, trade
+        case capturedAt = "captured_at"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case updatedBy = "updated_by"
     }
 }

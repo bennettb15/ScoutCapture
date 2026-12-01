@@ -3603,39 +3603,8 @@ final class AppState: ObservableObject {
         let noBehaviorChangedText: String
     }
 
-    struct NormalizedObservationReplayRow: Equatable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID
-        let sessionID: UUID
-        let shotID: UUID?
-        let category: String
-        let status: String
-        let title: String?
-        let detail: String?
-        let createdAt: Date
-        let updatedAt: Date
-        let updatedBy: UUID?
-    }
-
-    struct NormalizedObservationUpdateReplayRow: Equatable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID
-        let observationID: UUID
-        let sessionID: UUID
-        let shotID: UUID?
-        let updateType: String
-        let status: String
-        let message: String?
-        let note: String?
-        let priority: String?
-        let trade: String?
-        let capturedAt: Date?
-        let createdAt: Date
-        let updatedAt: Date
-        let updatedBy: UUID?
-    }
+    typealias NormalizedObservationReplayRow = ObservationReplayRow
+    typealias NormalizedObservationUpdateReplayRow = ObservationUpdateReplayRow
 
     struct CanonicalReadRemoteObservationUpdateRow: Equatable {
         let id: UUID
@@ -5992,116 +5961,6 @@ final class AppState: ObservableObject {
     }
 
 
-
-    private struct SupabaseObservationPayload: Encodable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID
-        let sessionID: UUID
-        let shotID: UUID?
-        let category: String
-        let status: String
-        let title: String?
-        let detail: String?
-        let createdAt: String
-        let updatedAt: String
-        let updatedBy: UUID?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case sessionID = "session_id"
-            case shotID = "shot_id"
-            case category
-            case status
-            case title
-            case detail
-            case createdAt = "created_at"
-            case updatedAt = "updated_at"
-            case updatedBy = "updated_by"
-        }
-    }
-
-    private struct SupabaseObservationLineageUpdatePayload: Encodable {
-        let status: String
-        let title: String?
-        let detail: String?
-        let updatedAt: String
-        let updatedBy: UUID?
-        let priority: String?
-        let trade: String?
-        let lastUpdateSessionID: UUID
-        let lastSeenAt: String?
-        let resolvedSessionID: UUID?
-        let resolvedAt: String?
-
-        enum CodingKeys: String, CodingKey {
-            case status
-            case title
-            case detail
-            case updatedAt = "updated_at"
-            case updatedBy = "updated_by"
-            case priority
-            case trade
-            case lastUpdateSessionID = "last_update_session_id"
-            case lastSeenAt = "last_seen_at"
-            case resolvedSessionID = "resolved_session_id"
-            case resolvedAt = "resolved_at"
-        }
-    }
-
-    private struct SupabaseObservationLineageReplayUpdateResult: Decodable {
-        let id: UUID
-        let orgID: UUID?
-        let propertyID: UUID?
-        let status: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case status
-        }
-    }
-
-    private struct SupabaseObservationUpdatePayload: Encodable {
-        let id: UUID
-        let orgID: UUID
-        let propertyID: UUID
-        let observationID: UUID
-        let sessionID: UUID
-        let shotID: UUID?
-        let updateType: String
-        let status: String
-        let message: String?
-        let note: String?
-        let priority: String?
-        let trade: String?
-        let capturedAt: String?
-        let createdAt: String
-        let updatedAt: String
-        let updatedBy: UUID?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case observationID = "observation_id"
-            case sessionID = "session_id"
-            case shotID = "shot_id"
-            case updateType = "update_type"
-            case status
-            case message
-            case note
-            case priority
-            case trade
-            case capturedAt = "captured_at"
-            case createdAt = "created_at"
-            case updatedAt = "updated_at"
-            case updatedBy = "updated_by"
-        }
-    }
 
     private struct SupabaseCaptureProfileUpdatePayload: Encodable {
         let captureProfile: String
@@ -35664,9 +35523,9 @@ final class AppState: ObservableObject {
     }
 
     private func insertObservationRowToSupabase(_ row: NormalizedObservationReplayRow) async throws {
-        guard let client = supabaseClient else {
+        guard let repository = issueWriteRepository else {
             throw NSError(domain: "ScoutCapture.ObservationReplay", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "Missing Supabase client for observation replay insert."
+                NSLocalizedDescriptionKey: "Missing issue writer for observation replay insert."
             ])
         }
         guard canAccessOrganization(row.orgID) else {
@@ -35674,24 +35533,7 @@ final class AppState: ObservableObject {
                 NSLocalizedDescriptionKey: "Blocked observation replay outside the active organization."
             ])
         }
-        let payload = SupabaseObservationPayload(
-            id: row.id,
-            orgID: row.orgID,
-            propertyID: row.propertyID,
-            sessionID: row.sessionID,
-            shotID: row.shotID,
-            category: row.category,
-            status: row.status,
-            title: row.title,
-            detail: row.detail,
-            createdAt: row.createdAt.ISO8601Format(),
-            updatedAt: row.updatedAt.ISO8601Format(),
-            updatedBy: row.updatedBy
-        )
-        try await client
-            .from("observations")
-            .insert(payload, returning: .minimal)
-            .execute()
+        try await repository.insertObservation(row)
     }
 
     private func insertObservationLineageRowsToSupabaseFailClosed(
@@ -35756,9 +35598,9 @@ final class AppState: ObservableObject {
     private func updateObservationLineageRowsToSupabaseFailClosed(
         _ rows: [NormalizedObservationReplayRow]
     ) async throws -> NormalizedObservationLineageReplayWriteSummary {
-        guard let client = supabaseClient else {
+        guard let repository = issueWriteRepository else {
             throw NSError(domain: "ScoutCapture.ObservationReplay", code: 3, userInfo: [
-                NSLocalizedDescriptionKey: "Missing Supabase client for observation lineage replay update."
+                NSLocalizedDescriptionKey: "Missing issue writer for observation lineage replay update."
             ])
         }
         var updatedCount = 0
@@ -35798,34 +35640,12 @@ final class AppState: ObservableObject {
                 continue
             }
 
-            let resolvedAt = row.status == "resolved" ? row.updatedAt.ISO8601Format() : nil
-            let payload = SupabaseObservationLineageUpdatePayload(
-                status: row.status,
-                title: nil,
-                detail: nil,
-                updatedAt: row.updatedAt.ISO8601Format(),
-                updatedBy: nil,
-                priority: nil,
-                trade: nil,
-                lastUpdateSessionID: row.sessionID,
-                lastSeenAt: row.updatedAt.ISO8601Format(),
-                resolvedSessionID: row.status == "resolved" ? row.sessionID : nil,
-                resolvedAt: resolvedAt
-            )
-            let updatedRows = try await client
-                .from("observations")
-                .update(payload, returning: .representation)
-                .eq("id", value: row.id.uuidString.lowercased())
-                .eq("org_id", value: row.orgID.uuidString.lowercased())
-                .eq("property_id", value: row.propertyID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .execute()
-                .value as [SupabaseObservationLineageReplayUpdateResult]
-            guard updatedRows.count == 1,
-                  updatedRows[0].id == row.id,
-                  updatedRows[0].orgID == row.orgID,
-                  updatedRows[0].propertyID == row.propertyID,
-                  Self.normalizedReplayStatus(updatedRows[0].status) == Self.normalizedReplayStatus(row.status) else {
+            let confirmation = try await repository.updateObservationLineage(row)
+            guard let confirmation,
+                  confirmation.id == row.id,
+                  confirmation.orgID == row.orgID,
+                  confirmation.propertyID == row.propertyID,
+                  Self.normalizedReplayStatus(confirmation.status) == Self.normalizedReplayStatus(row.status) else {
                 failedCount += 1
                 lastMessage = "remote_observation_lifecycle_update_not_confirmed"
                 continue
@@ -35903,9 +35723,9 @@ final class AppState: ObservableObject {
     }
 
     private func insertObservationUpdateRowToSupabase(_ row: NormalizedObservationUpdateReplayRow) async throws {
-        guard let client = supabaseClient else {
+        guard let repository = issueWriteRepository else {
             throw NSError(domain: "ScoutCapture.ObservationReplay", code: 4, userInfo: [
-                NSLocalizedDescriptionKey: "Missing Supabase client for observation update replay insert."
+                NSLocalizedDescriptionKey: "Missing issue writer for observation update replay insert."
             ])
         }
         guard canAccessOrganization(row.orgID) else {
@@ -35913,28 +35733,7 @@ final class AppState: ObservableObject {
                 NSLocalizedDescriptionKey: "Blocked observation update replay outside the active organization."
             ])
         }
-        let payload = SupabaseObservationUpdatePayload(
-            id: row.id,
-            orgID: row.orgID,
-            propertyID: row.propertyID,
-            observationID: row.observationID,
-            sessionID: row.sessionID,
-            shotID: row.shotID,
-            updateType: row.updateType,
-            status: row.status,
-            message: row.message,
-            note: row.note,
-            priority: row.priority,
-            trade: row.trade,
-            capturedAt: row.capturedAt?.ISO8601Format(),
-            createdAt: row.createdAt.ISO8601Format(),
-            updatedAt: row.updatedAt.ISO8601Format(),
-            updatedBy: row.updatedBy
-        )
-        try await client
-            .from("observation_updates")
-            .insert(payload, returning: .minimal)
-            .execute()
+        try await repository.insertObservationUpdate(row)
     }
 
 #if DEBUG
@@ -35942,6 +35741,15 @@ final class AppState: ObservableObject {
         _ rows: [NormalizedObservationReplayRow]
     ) async throws -> NormalizedObservationReplayWriteSummary {
         try await insertObservationRowsToSupabaseFailClosed(rows)
+    }
+
+    func _debugUpsertObservationLineageForTests(
+        observation: NormalizedObservationReplayRow,
+        update: NormalizedObservationUpdateReplayRow
+    ) async throws -> NormalizedObservationLineageReplayWriteSummary {
+        try await upsertFastRuntimeCompleteObservationLineageRows(
+            (observations: [observation], updates: [update])
+        )
     }
 #endif
 
@@ -46040,73 +45848,31 @@ final class AppState: ObservableObject {
     private func upsertFastRuntimeCompleteObservationLineageRows(
         _ rows: (observations: [NormalizedObservationReplayRow], updates: [NormalizedObservationUpdateReplayRow])
     ) async throws -> NormalizedObservationLineageReplayWriteSummary {
-        guard let client = supabaseClient else {
+        guard let repository = issueWriteRepository else {
             throw NSError(domain: "ScoutCapture.FastRuntimeObservationReplay", code: 6, userInfo: [
-                NSLocalizedDescriptionKey: "Missing Supabase client for fast-lane observation replay."
+                NSLocalizedDescriptionKey: "Missing issue writer for fast-lane observation replay."
             ])
         }
-
         var upsertedObservationCount = 0
         var upsertedUpdateCount = 0
-
         for row in rows.observations {
             guard canAccessOrganization(row.orgID) else {
                 throw NSError(domain: "ScoutCapture.FastRuntimeObservationReplay", code: 7, userInfo: [
                     NSLocalizedDescriptionKey: "Blocked fast-lane observation replay outside active organization."
                 ])
             }
-            let payload = SupabaseObservationPayload(
-                id: row.id,
-                orgID: row.orgID,
-                propertyID: row.propertyID,
-                sessionID: row.sessionID,
-                shotID: row.shotID,
-                category: row.category,
-                status: row.status,
-                title: row.title,
-                detail: row.detail,
-                createdAt: row.createdAt.ISO8601Format(),
-                updatedAt: row.updatedAt.ISO8601Format(),
-                updatedBy: row.updatedBy
-            )
-            try await client
-                .from("observations")
-                .upsert(payload, onConflict: "id", returning: .minimal)
-                .execute()
+            try await repository.upsertObservation(row)
             upsertedObservationCount += 1
         }
-
         for row in rows.updates {
             guard canAccessOrganization(row.orgID) else {
                 throw NSError(domain: "ScoutCapture.FastRuntimeObservationReplay", code: 8, userInfo: [
                     NSLocalizedDescriptionKey: "Blocked fast-lane observation update replay outside active organization."
                 ])
             }
-            let payload = SupabaseObservationUpdatePayload(
-                id: row.id,
-                orgID: row.orgID,
-                propertyID: row.propertyID,
-                observationID: row.observationID,
-                sessionID: row.sessionID,
-                shotID: row.shotID,
-                updateType: row.updateType,
-                status: row.status,
-                message: row.message,
-                note: row.note,
-                priority: row.priority,
-                trade: row.trade,
-                capturedAt: row.capturedAt?.ISO8601Format(),
-                createdAt: row.createdAt.ISO8601Format(),
-                updatedAt: row.updatedAt.ISO8601Format(),
-                updatedBy: row.updatedBy
-            )
-            try await client
-                .from("observation_updates")
-                .upsert(payload, onConflict: "id", returning: .minimal)
-                .execute()
+            try await repository.upsertObservationUpdate(row)
             upsertedUpdateCount += 1
         }
-
         return NormalizedObservationLineageReplayWriteSummary(
             insertedObservationCount: upsertedObservationCount,
             insertedUpdateCount: upsertedUpdateCount,
