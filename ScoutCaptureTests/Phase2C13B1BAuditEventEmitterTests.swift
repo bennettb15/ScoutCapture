@@ -10,7 +10,7 @@ final class Phase2C13B1BAuditEventEmitterTests: XCTestCase {
         let appState: AppState
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(organizationAccessRepository: (any OrganizationAccessRepository)? = nil) throws -> Fixture {
         let suiteName = "Phase2C13B1BAuditEventEmitterTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
@@ -27,7 +27,8 @@ final class Phase2C13B1BAuditEventEmitterTests: XCTestCase {
 
         let appState = AppState(
             localStore: LocalStore(testStorageRootURL: storageRoot),
-            userDefaults: defaults
+            userDefaults: defaults,
+            organizationAccessRepository: organizationAccessRepository
         )
 
         return Fixture(
@@ -100,16 +101,20 @@ final class Phase2C13B1BAuditEventEmitterTests: XCTestCase {
     }
 
     func testNoGrantEventEmittedWhenSaveIsNoOp() async throws {
-        let fixture = try makeFixture()
-        defer { tearDownFixture(fixture) }
-
         let orgID = UUID()
         let targetUserID = UUID()
         let propertyID = UUID()
+        let actorID = UUID()
+        let repository = FakeOrganizationAccessRepository(
+            ownerID: actorID, orgID: orgID, propertyID: propertyID
+        )
+        let fixture = try makeFixture(organizationAccessRepository: repository)
+        defer { tearDownFixture(fixture) }
+
         var emittedEventTypes: [String] = []
         var grantCalls = 0
 
-        await configureAuthenticatedContext(fixture.appState, orgID: orgID)
+        await configureAuthenticatedContext(fixture.appState, orgID: orgID, authenticatedUserID: actorID)
 
         fixture.appState._debugSetAuditEventEmitOverrideForTests { _, eventType, _, _, _ in
             emittedEventTypes.append(eventType)

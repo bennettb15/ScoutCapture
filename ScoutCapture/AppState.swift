@@ -5724,46 +5724,6 @@ final class AppState: ObservableObject {
     typealias SupabaseShotRichMetadataPayload = ShotRichWriteRecord
 
 
-    private struct SupabaseSessionEventRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let sessionID: UUID?
-        let propertyID: UUID?
-        let actorUserID: UUID?
-        let eventType: String
-        let payload: [String: AnyJSON]
-        let createdAt: String
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case sessionID = "session_id"
-            case propertyID = "property_id"
-            case actorUserID = "actor_user_id"
-            case eventType = "event_type"
-            case payload
-            case createdAt = "created_at"
-        }
-    }
-
-    private struct SupabaseSessionEventInsertPayload: Encodable {
-        let orgID: UUID
-        let sessionID: UUID?
-        let propertyID: UUID?
-        let eventType: String
-        let payload: [String: AnyJSON]
-
-        enum CodingKeys: String, CodingKey {
-            case orgID = "org_id"
-            case sessionID = "session_id"
-            case propertyID = "property_id"
-            case eventType = "event_type"
-            case payload
-        }
-    }
-
-
-
     private struct SessionIDOnlyRecord: Decodable {
         let id: UUID
     }
@@ -6861,6 +6821,11 @@ final class AppState: ObservableObject {
         if let issueReadRepositoryOverride { return issueReadRepositoryOverride }
         return supabaseClient.map { SupabaseIssueReadRepository(client: $0) }
     }
+    private let activityEventRepositoryOverride: (any ActivityEventRepository)?
+    private var activityEventRepository: (any ActivityEventRepository)? {
+        if let activityEventRepositoryOverride { return activityEventRepositoryOverride }
+        return supabaseClient.map { SupabaseActivityEventRepository(client: $0) }
+    }
     private let reportPackageRepositoryOverride: (any ReportPackageRepository)?
     private var reportPackageRepository: (any ReportPackageRepository)? {
         if let reportPackageRepositoryOverride { return reportPackageRepositoryOverride }
@@ -7351,6 +7316,7 @@ final class AppState: ObservableObject {
         reportPackageRepository: (any ReportPackageRepository)? = nil,
         issueWriteRepository: (any IssueWriteRepository)? = nil,
         issueReadRepository: (any IssueReadRepository)? = nil,
+        activityEventRepository: (any ActivityEventRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -7401,6 +7367,7 @@ final class AppState: ObservableObject {
         self.reportPackageRepositoryOverride = reportPackageRepository
         self.issueWriteRepositoryOverride = issueWriteRepository
         self.issueReadRepositoryOverride = issueReadRepository
+        self.activityEventRepositoryOverride = activityEventRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -8713,46 +8680,26 @@ final class AppState: ObservableObject {
             return try await activityFeedFetchOverride(orgID, propertyID, normalizedLimit)
         }
 #endif
-        guard let client = supabaseClient else { return [] }
+        guard let activityEventRepository else { return [] }
 
-        let orgValue = orgID.uuidString.lowercased()
-
-        let sessionIDFilterValues: [String]
+        let sessionIDFilterValues: [UUID]
         if let propertyID {
-            let propertySessionIDs = try await sessionReadRepository!.ids(organizationID: orgID, propertyID: propertyID, sessionID: nil)
-
-            sessionIDFilterValues = propertySessionIDs.map { $0.uuidString.lowercased() }
+            sessionIDFilterValues = try await sessionReadRepository!.ids(
+                organizationID: orgID, propertyID: propertyID, sessionID: nil
+            )
         } else {
             sessionIDFilterValues = []
         }
 
-        let baseEventQuery = client
-            .from("session_events")
-            .select("id, org_id, session_id, property_id, actor_user_id, event_type, payload, created_at")
-            .eq("org_id", value: orgValue)
-
-        let eventRecords: [SupabaseSessionEventRecord]
+        let eventRecords: [ActivityEventRecord]
         if let propertyID {
-            let propertyRecords = try await baseEventQuery
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .order("created_at", ascending: false)
-                .order("id", ascending: false)
-                .limit(normalizedLimit)
-                .execute()
-                .value as [SupabaseSessionEventRecord]
-            let sessionRecords: [SupabaseSessionEventRecord]
-            if sessionIDFilterValues.isEmpty {
-                sessionRecords = []
-            } else {
-                sessionRecords = try await baseEventQuery
-                    .in("session_id", values: sessionIDFilterValues)
-                    .order("created_at", ascending: false)
-                    .order("id", ascending: false)
-                    .limit(normalizedLimit)
-                    .execute()
-                    .value as [SupabaseSessionEventRecord]
-            }
-            var mergedByID: [UUID: SupabaseSessionEventRecord] = [:]
+            let propertyRecords = try await activityEventRepository.propertyEvents(
+                organizationID: orgID, propertyID: propertyID, limit: normalizedLimit
+            )
+            let sessionRecords = try await activityEventRepository.sessionEvents(
+                organizationID: orgID, sessionIDs: sessionIDFilterValues, limit: normalizedLimit
+            )
+            var mergedByID: [UUID: ActivityEventRecord] = [:]
             for record in propertyRecords + sessionRecords {
                 mergedByID[record.id] = record
             }
@@ -8764,12 +8711,12 @@ final class AppState: ObservableObject {
                 .prefix(normalizedLimit)
                 .map { $0 }
         } else {
-            eventRecords = try await baseEventQuery
-                .order("created_at", ascending: false)
-                .order("id", ascending: false)
-                .limit(normalizedLimit)
-                .execute()
-                .value as [SupabaseSessionEventRecord]
+            eventRecords = try await activityEventRepository.organizationEvents(
+                organizationID: orgID, limit: normalizedLimit
+            )
+        }
+        let decodedEventRecords = try eventRecords.map { record in
+            (record, try JSONDecoder().decode([String: AnyJSON].self, from: record.payloadJSON))
         }
 
         let localRecords = cachedLocalActivityFeedRecords().filter { record in
@@ -8777,7 +8724,7 @@ final class AppState: ObservableObject {
             guard let propertyID else { return true }
             if record.propertyID == propertyID { return true }
             if let sessionID = record.sessionID {
-                return sessionIDFilterValues.contains(sessionID.uuidString.lowercased())
+                return sessionIDFilterValues.contains(sessionID)
             }
             return false
         }
@@ -8785,21 +8732,24 @@ final class AppState: ObservableObject {
         let eventSessionIDs = Array(Set(eventRecords.compactMap(\.sessionID) + localRecords.compactMap(\.sessionID)))
         let sessionLookupByID = try await fetchActivitySessionLookupByID(sessionIDs: eventSessionIDs)
 
-        let remoteItems = eventRecords.map { record in
-            makeActivityFeedItem(
+        let remoteItems = decodedEventRecords.map { entry in
+            let (record, payload) = entry
+            return makeActivityFeedItem(
                 id: record.id,
-                orgID: record.orgID,
+                orgID: record.organizationID,
                 sessionID: record.sessionID,
                 propertyID: record.propertyID,
                 actorUserID: record.actorUserID,
                 eventType: record.eventType,
-                payload: record.payload,
-                createdAt: parseSupabaseDateString(record.createdAt) ?? Date(),
+                payload: payload,
+                createdAt: record.createdAt,
                 sessionLookup: record.sessionID.flatMap { sessionLookupByID[$0] }
             )
         }
         let remoteClientEventIDs = Set(
-            eventRecords.compactMap { activityPayloadString($0.payload, keys: ["client_event_id", "clientEventID"]) }
+            decodedEventRecords.compactMap { entry in
+                activityPayloadString(entry.1, keys: ["client_event_id", "clientEventID"])
+            }
         )
         let localItems = localRecords
             .filter { record in
@@ -8884,21 +8834,16 @@ final class AppState: ObservableObject {
             return
         }
 #endif
-        guard let client = supabaseClient else { return }
-
-        let insertPayload = SupabaseSessionEventInsertPayload(
-            orgID: orgID,
-            sessionID: sessionID,
-            propertyID: propertyID,
-            eventType: eventType,
-            payload: normalizedPayload
-        )
+        guard let activityEventRepository else { return }
 
         do {
-            try await client
-                .from("session_events")
-                .insert(insertPayload, returning: .minimal)
-                .execute()
+            try await activityEventRepository.insert(ActivityEventWrite(
+                organizationID: orgID,
+                sessionID: sessionID,
+                propertyID: propertyID,
+                eventType: eventType,
+                payloadJSON: try JSONEncoder().encode(normalizedPayload)
+            ))
         } catch {
             print("[AuditEvent] insert_failed eventType=\(eventType) error=\(error.localizedDescription)")
         }
