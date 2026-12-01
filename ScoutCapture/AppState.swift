@@ -6814,6 +6814,7 @@ final class AppState: ObservableObject {
     private let hubCacheBuilder: any HubCacheBuilding
     private let hubCacheStateReducer: any HubCacheStateReducing
     private let organizationContactPreserver: any OrganizationContactPreserving
+    private let propertyCanonicalizer: any PropertyCanonicalizing
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7237,6 +7238,7 @@ final class AppState: ObservableObject {
         hubCacheBuilder: any HubCacheBuilding = HubCacheBuilder(),
         hubCacheStateReducer: any HubCacheStateReducing = HubCacheStateReducer(),
         organizationContactPreserver: any OrganizationContactPreserving = OrganizationContactPreserver(),
+        propertyCanonicalizer: any PropertyCanonicalizing = PropertyCanonicalizer(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7300,6 +7302,7 @@ final class AppState: ObservableObject {
         self.hubCacheBuilder = hubCacheBuilder
         self.hubCacheStateReducer = hubCacheStateReducer
         self.organizationContactPreserver = organizationContactPreserver
+        self.propertyCanonicalizer = propertyCanonicalizer
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -9604,7 +9607,7 @@ final class AppState: ObservableObject {
     }
 
     private func scopedProperties(from properties: [Property]) -> [Property] {
-        let uniqueProperties = Self.uniquePropertiesByID(properties)
+        let uniqueProperties = propertyCanonicalizer.canonicalize(properties)
         guard requiresAuthentication else { return uniqueProperties.filter { $0.deletedAt == nil } }
         guard let activeOrganizationID else { return [] }
         let orgScoped = uniqueProperties.filter { $0.orgId == activeOrganizationID && $0.deletedAt == nil }
@@ -9631,7 +9634,7 @@ final class AppState: ObservableObject {
                 }
                 .map(\.id)
         )
-        let recoverableLegacyArchived = Self.uniquePropertiesByID(properties).filter { property in
+        let recoverableLegacyArchived = propertyCanonicalizer.canonicalize(properties).filter { property in
             guard property.deletedAt == nil,
                   property.isArchived,
                   !visibleIDs.contains(property.id) else {
@@ -9642,7 +9645,7 @@ final class AppState: ObservableObject {
         }
 
         return (scopedArchived + recoverableLegacyArchived)
-            .sorted(by: Self.propertyIsOrderedBefore)
+            .sorted(by: propertyCanonicalizer.isOrderedBefore)
     }
 
     private func scopedRecentlyDeletedProperties(from properties: [Property]) -> [Property] {
@@ -51711,17 +51714,6 @@ final class AppState: ObservableObject {
         lhs.deletedAt == rhs.deletedAt
     }
 
-    private static func propertyIsOrderedBefore(_ lhs: Property, _ rhs: Property) -> Bool {
-        if lhs.createdAt != rhs.createdAt {
-            return lhs.createdAt < rhs.createdAt
-        }
-        let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
-        if nameOrder != .orderedSame {
-            return nameOrder == .orderedAscending
-        }
-        return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
-    }
-
     private func mergedBackingRefreshPayload(
         replacingOrganizationID organizationID: UUID,
         with payload: PropertyRefreshPayload
@@ -57164,7 +57156,7 @@ final class AppState: ObservableObject {
 
     func recentlyDeletedProperties() -> [Property] {
         scopedRecentlyDeletedProperties(from: allProperties)
-            .sorted(by: Self.propertyIsOrderedBefore)
+            .sorted(by: propertyCanonicalizer.isOrderedBefore)
     }
 
     func activeProperties() -> [Property] {
@@ -57351,7 +57343,7 @@ final class AppState: ObservableObject {
         } else {
             allProperties.append(updated)
         }
-        allProperties.sort(by: Self.propertyIsOrderedBefore)
+        allProperties.sort(by: propertyCanonicalizer.isOrderedBefore)
 
         let caches = makeHubCaches(for: allProperties)
         do {
@@ -59756,7 +59748,7 @@ final class AppState: ObservableObject {
         organizations: [Organization],
         caches: HubCachePayload
     ) {
-        let canonicalProperties = Self.uniquePropertiesByID(properties)
+        let canonicalProperties = propertyCanonicalizer.canonicalize(properties)
         let preservedOrganizations = mergeOrganizationContacts(into: organizations)
         let canonicalCaches = hubCacheReconciler.normalize(caches)
         let next = hubCacheStateReducer.reduce(
@@ -60103,7 +60095,7 @@ final class AppState: ObservableObject {
             sessionIndex: sessionsByProperty,
             drafts: [:],
             pending: pendingByProperty,
-            meta: Dictionary(uniqueKeysWithValues: Self.uniquePropertiesByID(properties).map {
+            meta: Dictionary(uniqueKeysWithValues: propertyCanonicalizer.canonicalize(properties).map {
                 ($0.id, makeHubMeta(for: $0, organizations: organizations))
             }),
             includesSessionDetails: true
@@ -61647,39 +61639,6 @@ final class AppState: ObservableObject {
             uniqueByID[session.id] = session
         }
         return Array(uniqueByID.values)
-    }
-
-    private static func uniquePropertiesByID(_ properties: [Property]) -> [Property] {
-        var uniqueByID: [UUID: Property] = [:]
-        var positionByID: [UUID: Int] = [:]
-        for (index, property) in properties.enumerated() {
-            guard let existing = uniqueByID[property.id] else {
-                uniqueByID[property.id] = property
-                positionByID[property.id] = index
-                continue
-            }
-            let existingPosition = positionByID[property.id] ?? -1
-            if shouldPreferProperty(property, over: existing, newPosition: index, existingPosition: existingPosition) {
-                uniqueByID[property.id] = property
-                positionByID[property.id] = index
-            }
-        }
-        return Array(uniqueByID.values).sorted(by: Self.propertyIsOrderedBefore)
-    }
-
-    private static func shouldPreferProperty(
-        _ candidate: Property,
-        over existing: Property,
-        newPosition: Int,
-        existingPosition: Int
-    ) -> Bool {
-        if candidate.updatedAt != existing.updatedAt {
-            return candidate.updatedAt > existing.updatedAt
-        }
-        if candidate.createdAt != existing.createdAt {
-            return candidate.createdAt > existing.createdAt
-        }
-        return newPosition > existingPosition
     }
 
     private func reloadSessionCache(for propertyID: UUID) {
