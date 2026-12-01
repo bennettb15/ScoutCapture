@@ -2648,6 +2648,7 @@ struct ActiveIssuesSheet: View {
         let onNotesChanged: () -> Void
 
         @State private var notes: [PortalPunchlistNote]? = nil
+        @State private var notesRequestID = 0
         @State private var showingNoteComposer = false
         @State private var draftNote = ""
         @State private var noteSaveError: String? = nil
@@ -2735,12 +2736,17 @@ struct ActiveIssuesSheet: View {
                 }
             }
             .task(id: observation.id) { await reloadNotes() }
+            .onReceive(NotificationCenter.default.publisher(for: .scoutPersistentDataDidChange)) { _ in
+                Task { await reloadNotes() }
+            }
         }
 
         private func reloadNotes() async {
+            notesRequestID += 1
+            let requestID = notesRequestID
             let angleMap = angleIndex.map { [observation.id: $0] } ?? [:]
             let loaded = await loadPortalNotes([observation], angleMap)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, requestID == notesRequestID else { return }
             notes = loaded[observation.id] ?? []
         }
 
@@ -2788,10 +2794,17 @@ struct ActiveIssuesSheet: View {
 
                                         Spacer(minLength: 0)
 
-                                        if note.isPendingUpload {
-                                            Text("Pending upload")
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundColor(.orange)
+                                        if note.isAppNote {
+                                            if note.isPendingUpload {
+                                                Text("Saved on device · Pending cloud")
+                                                    .font(.system(size: 11, weight: .medium))
+                                                    .foregroundColor(.orange)
+                                            } else {
+                                                Image(systemName: "checkmark.icloud.fill")
+                                                    .font(.system(size: 18, weight: .medium))
+                                                    .foregroundColor(.blue)
+                                                    .accessibilityLabel("Uploaded")
+                                            }
                                         }
 
                                         if let createdAt = note.createdAt {
