@@ -1833,15 +1833,7 @@ final class AppState: ObservableObject {
         var lastError: DiagnosticErrorSnapshot?
     }
 
-    enum PropertyOpenFreshnessStatus: String, CaseIterable, Equatable {
-        case checkingCloudStatus = "checking_cloud_status"
-        case current
-        case usingLocalCache = "using_local_cache"
-        case remoteUpdatesAvailable = "remote_updates_available"
-        case needsReview = "needs_review"
-        case offline
-        case unknown
-    }
+    typealias PropertyOpenFreshnessStatus = PropertyFreshnessStatus
 
     enum CompletenessGateState: String, CaseIterable, Equatable {
         case localOnly = "local_only"
@@ -52880,28 +52872,10 @@ final class AppState: ObservableObject {
         guard let propertySupportReadRepository else {
             throw RemotePropertyFetchError.missingClient
         }
-
-        let records = try await withThrowingTaskGroup(of: [RemotePropertyFreshnessRecord].self) { group in
-            group.addTask {
-                if let record = try await propertySupportReadRepository.freshness(
-                    propertyID: propertyID, organizationID: activeOrganizationID
-                ) { return [record] }
-                return []
-            }
-
-            group.addTask {
-                try await Task.sleep(nanoseconds: 3_000_000_000)
-                throw RemotePropertyFetchError.timedOut
-            }
-
-            guard let firstResult = try await group.next() else {
-                throw RemotePropertyFetchError.timedOut
-            }
-            group.cancelAll()
-            return firstResult
+        guard let record = try await PropertyFreshnessUseCase(repository: propertySupportReadRepository)
+            .fetchRemote(propertyID: propertyID, organizationID: activeOrganizationID) else {
+            return nil
         }
-
-        guard let record = records.first else { return nil }
         return PropertyOpenFreshnessRemoteSnapshot(
             propertyID: record.id,
             orgID: record.orgID,
@@ -52955,28 +52929,8 @@ final class AppState: ObservableObject {
         guard let propertySupportReadRepository else {
             throw RemotePropertyFetchError.missingClient
         }
-
-        let records = try await withThrowingTaskGroup(of: [RemotePropertyDeltaRecord].self) { group in
-            group.addTask {
-                if let record = try await propertySupportReadRepository.delta(
-                    propertyID: propertyID, organizationID: activeOrganizationID
-                ) { return [record] }
-                return []
-            }
-
-            group.addTask {
-                try await Task.sleep(nanoseconds: 3_000_000_000)
-                throw RemotePropertyFetchError.timedOut
-            }
-
-            guard let firstResult = try await group.next() else {
-                throw RemotePropertyFetchError.timedOut
-            }
-            group.cancelAll()
-            return firstResult
-        }
-
-        return records.first
+        return try await PropertyFreshnessUseCase(repository: propertySupportReadRepository)
+            .fetchDelta(propertyID: propertyID, organizationID: activeOrganizationID)
     }
 
     private struct ReferenceFreshnessResult {
@@ -55362,38 +55316,22 @@ final class AppState: ObservableObject {
         remote: PropertyOpenFreshnessRemoteSnapshot?,
         hasUnsyncedLocalPropertyWork: Bool
     ) -> (status: PropertyOpenFreshnessStatus, reason: String) {
-        guard let remote else {
-            return (.needsReview, "remote_property_missing")
+        let record = remote.map {
+            RemotePropertyFreshnessRecord(
+                id: $0.propertyID, orgID: $0.orgID, updatedAt: $0.updatedAt,
+                revision: $0.revision, deletedAt: $0.deletedAt,
+                isArchived: $0.isArchived, captureProfile: $0.captureProfile
+            )
         }
-        guard remote.propertyID == localPropertyID else {
-            return (.needsReview, "remote_property_id_mismatch")
-        }
-        if let activeOrganizationID, remote.orgID != activeOrganizationID {
-            return (.needsReview, "remote_org_mismatch")
-        }
-        if let localOrgID, remote.orgID != localOrgID {
-            return (.needsReview, "local_org_mismatch")
-        }
-        if remote.deletedAt != nil {
-            return (.needsReview, "remote_deleted")
-        }
-        if remote.isArchived != localIsArchived {
-            return (.needsReview, "remote_archived_conflict")
-        }
-        guard let localUpdatedAt else {
-            return hasUnsyncedLocalPropertyWork
-                ? (.needsReview, "local_updated_at_missing_with_unsynced_work")
-                : (.remoteUpdatesAvailable, "local_updated_at_missing")
-        }
-
-        if remote.updatedAt.timeIntervalSince(localUpdatedAt) > 0.001 {
-            if hasUnsyncedLocalPropertyWork {
-                return (.needsReview, "remote_newer_with_unsynced_local_property_work")
-            }
-            return (.remoteUpdatesAvailable, "remote_updated_at_newer")
-        }
-
-        return (.current, "remote_not_newer")
+        return PropertyFreshnessUseCase.evaluate(
+            localPropertyID: localPropertyID,
+            localOrgID: localOrgID,
+            localUpdatedAt: localUpdatedAt,
+            localIsArchived: localIsArchived,
+            activeOrganizationID: activeOrganizationID,
+            remote: record,
+            hasUnsyncedLocalPropertyWork: hasUnsyncedLocalPropertyWork
+        )
     }
 
     nonisolated static func hasUnsyncedLocalPropertyWork(
