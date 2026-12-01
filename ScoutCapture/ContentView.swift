@@ -5540,14 +5540,6 @@ struct ContentView: View {
         let existingOriginalFilename: String?
     }
 
-    struct FlaggedHistoryDisplayEvent: Identifiable {
-        let id: String
-        let title: String
-        let timestamp: Date
-        let previousReason: String?
-        let currentReason: String?
-    }
-
     private var flaggedActionTargetObservationTextForPopup: String? {
         guard let observation = flaggedActionTargetObservation else { return nil }
         return Self.observationCurrentReasonText(observation)

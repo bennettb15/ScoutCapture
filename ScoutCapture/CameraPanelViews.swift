@@ -1972,6 +1972,7 @@ struct ActiveIssuesSheet: View {
     let buildingDisplayNameForOption: (String) -> String
     let cache: AssetImageCache
     var photoResolver: any IssuePhotoResolving = LocalIssuePhotoResolver()
+    var historyProjector: any IssueHistoryProjecting = IssueHistoryProjector()
     var compactContextAngle: Bool = false
     var selectionDisabledIssueIDs: Set<UUID> = []
     let onClose: () -> Void
@@ -2233,7 +2234,9 @@ struct ActiveIssuesSheet: View {
                     )
                 }
                 .sheet(item: $historyTargetObservation) { target in
-                    FlaggedHistorySheet(observation: target, tradeOptions: tradeOptions)
+                    FlaggedHistorySheet(projection: historyProjector.project(
+                        observation: target, preferredTrades: tradeOptions
+                    ))
                 }
                 .sheet(item: $portalNotesTargetObservation) { target in
                     PortalIssueNotesSheet(
@@ -2458,87 +2461,26 @@ struct ActiveIssuesSheet: View {
 
     private struct FlaggedHistorySheet: View {
         @Environment(\.dismiss) private var dismiss
-        let observation: Observation
-        let tradeOptions: [String]
-
-        private var rawEvents: [ObservationHistoryEvent] {
-            observation.historyEvents.sorted { lhs, rhs in
-                if lhs.timestamp == rhs.timestamp {
-                    return lhs.id.uuidString < rhs.id.uuidString
-                }
-                return lhs.timestamp < rhs.timestamp
-            }
-        }
-
-        private var normalizedPriority: String {
-            ContentView.normalizedPriority(observation.priority)
-        }
-
-        private var normalizedTrade: String {
-            ContentView.canonicalTradeLabel(observation.trade, preferredOptions: tradeOptions)
-        }
-
-        private var events: [ContentView.FlaggedHistoryDisplayEvent] {
-            var displayEvents: [ContentView.FlaggedHistoryDisplayEvent] = []
-            let captures = rawEvents.filter { $0.kind == .captured || $0.kind == .retake }
-            let reasonsByShotID = Dictionary(
-                uniqueKeysWithValues: rawEvents.compactMap { event -> (UUID, ObservationHistoryEvent)? in
-                    guard event.kind == .reasonUpdated, let shotID = event.shotID else { return nil }
-                    return (shotID, event)
-                }
-            )
-            let createdEvent = rawEvents.first(where: { $0.kind == .created })
-            if let createdEvent {
-                displayEvents.append(
-                    ContentView.FlaggedHistoryDisplayEvent(
-                        id: createdEvent.id.uuidString,
-                        title: "Created",
-                        timestamp: createdEvent.timestamp,
-                        previousReason: nil,
-                        currentReason: createdEvent.afterValue
-                    )
-                )
-            }
-
-            for capture in captures {
-                if let createdEvent,
-                   capture.timestamp == createdEvent.timestamp,
-                   capture.shotID == createdEvent.shotID {
-                    continue
-                }
-                let reasonEvent = capture.shotID.flatMap { reasonsByShotID[$0] }
-                displayEvents.append(
-                    ContentView.FlaggedHistoryDisplayEvent(
-                        id: capture.id.uuidString,
-                        title: "Follow-Up Captured",
-                        timestamp: capture.timestamp,
-                        previousReason: reasonEvent?.beforeValue,
-                        currentReason: reasonEvent?.afterValue
-                    )
-                )
-            }
-
-            return displayEvents.sorted { $0.timestamp > $1.timestamp }
-        }
+        let projection: IssueHistoryProjection
 
         var body: some View {
             NavigationStack {
                 List {
-                    if !normalizedPriority.isEmpty || !normalizedTrade.isEmpty {
+                    if !projection.priority.isEmpty || !projection.trade.isEmpty {
                         Section("Details") {
                             HStack(spacing: 12) {
-                                if !normalizedPriority.isEmpty {
-                                    Label(normalizedPriority, systemImage: "exclamationmark.circle.fill")
+                                if !projection.priority.isEmpty {
+                                    Label(projection.priority, systemImage: "exclamationmark.circle.fill")
                                 }
-                                if !normalizedTrade.isEmpty {
-                                    Label(normalizedTrade, systemImage: "wrench.adjustable")
+                                if !projection.trade.isEmpty {
+                                    Label(projection.trade, systemImage: "wrench.adjustable")
                                 }
                             }
                             .font(.system(size: 14, weight: .medium))
                         }
                     }
 
-                    if let currentReason = ContentView.observationCurrentReasonText(observation) {
+                    if let currentReason = projection.currentReason {
                         Section("Current Reason") {
                             Text(currentReason)
                                 .font(.system(size: 14, weight: .medium))
@@ -2546,11 +2488,11 @@ struct ActiveIssuesSheet: View {
                     }
 
                     Section("History") {
-                        if events.isEmpty {
+                        if projection.events.isEmpty {
                             Text("No history yet")
                                 .foregroundColor(.secondary)
                         } else {
-                            ForEach(events) { event in
+                            ForEach(projection.events) { event in
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                                         Text(event.title)
