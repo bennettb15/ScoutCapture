@@ -1980,8 +1980,7 @@ struct ActiveIssuesSheet: View {
     let onRetakeIssue: (Observation) -> Void
     let onReclassifyIssue: (Observation, String, String, String) -> Void
     var onReopenIssue: ((Observation) -> Void)? = nil
-    let loadPortalNotes: ([Observation], [UUID: Int]) async -> [UUID: [PortalPunchlistNote]]
-    let onAddNote: (Observation, String) throws -> PortalPunchlistNote
+    let notesService: any IssueNotesServing
     @State private var lastValidOrientation: UIDeviceOrientation = .portrait
     @State private var reclassifyTargetObservation: Observation? = nil
     @State private var historyTargetObservation: Observation? = nil
@@ -2244,8 +2243,7 @@ struct ActiveIssuesSheet: View {
                         resolvedThumbnailPath: resolvedThumbnailPathByID[target.id],
                         angleIndex: angleIndexByIssueID[target.id],
                         cache: cache,
-                        loadPortalNotes: loadPortalNotes,
-                        onAddNote: onAddNote,
+                        notesService: notesService,
                         onNotesChanged: {
                             portalNoteCountByIssueID[target.id, default: 0] += 1
                             Task { await refreshPortalNoteCounts() }
@@ -2390,7 +2388,9 @@ struct ActiveIssuesSheet: View {
             portalNoteCountByIssueID = [:]
             return
         }
-        let notesByIssueID = await loadPortalNotes(observations, angleIndexByIssueID)
+        let notesByIssueID = await notesService.load(
+            observations: observations, angleIndexByIssueID: angleIndexByIssueID
+        )
         guard !Task.isCancelled else { return }
         portalNoteCountByIssueID = notesByIssueID.reduce(into: [UUID: Int]()) { partial, item in
             let count = item.value.count
@@ -2541,8 +2541,7 @@ struct ActiveIssuesSheet: View {
         let resolvedThumbnailPath: String?
         let angleIndex: Int?
         let cache: AssetImageCache
-        let loadPortalNotes: ([Observation], [UUID: Int]) async -> [UUID: [PortalPunchlistNote]]
-        let onAddNote: (Observation, String) throws -> PortalPunchlistNote
+        let notesService: any IssueNotesServing
         let onNotesChanged: () -> Void
 
         @State private var notes: [PortalPunchlistNote]? = nil
@@ -2643,14 +2642,16 @@ struct ActiveIssuesSheet: View {
             notesRequestID += 1
             let requestID = notesRequestID
             let angleMap = angleIndex.map { [observation.id: $0] } ?? [:]
-            let loaded = await loadPortalNotes([observation], angleMap)
+            let loaded = await notesService.load(
+                observations: [observation], angleIndexByIssueID: angleMap
+            )
             guard !Task.isCancelled, requestID == notesRequestID else { return }
             notes = loaded[observation.id] ?? []
         }
 
         private func saveNote() {
             do {
-                let saved = try onAddNote(observation, draftNote)
+                let saved = try notesService.add(draftNote, to: observation)
                 notes = ([saved] + (notes ?? [])).sorted {
                     ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast)
                 }

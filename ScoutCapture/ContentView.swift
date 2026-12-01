@@ -7202,21 +7202,10 @@ struct ContentView: View {
                     detailType: detailType
                 )
             },
-            loadPortalNotes: { observations, angleIndexByIssueID in
-                guard let propertyID = appState.selectedPropertyID,
-                      let activeOrganizationID = appState.activeOrganizationID else {
-                    return [:]
-                }
-                return await appState.fetchPortalPunchlistNotes(
-                    propertyID: propertyID,
-                    activeOrganizationID: activeOrganizationID,
-                    observations: observations,
-                    angleIndexByIssueID: angleIndexByIssueID
-                )
-            },
-            onAddNote: { observation, text in
-                try appState.addAppIssueNote(text, to: observation)
-            }
+            notesService: AppStateIssueNotesService(
+                appState: appState,
+                propertyID: { appState.selectedPropertyID }
+            )
         )
     }
 
@@ -7259,21 +7248,10 @@ struct ContentView: View {
             onReopenIssue: { observation in
                 reopenResolutionRequiredIssue(observation)
             },
-            loadPortalNotes: { observations, angleIndexByIssueID in
-                guard let propertyID = appState.selectedPropertyID,
-                      let activeOrganizationID = appState.activeOrganizationID else {
-                    return [:]
-                }
-                return await appState.fetchPortalPunchlistNotes(
-                    propertyID: propertyID,
-                    activeOrganizationID: activeOrganizationID,
-                    observations: observations,
-                    angleIndexByIssueID: angleIndexByIssueID
-                )
-            },
-            onAddNote: { observation, text in
-                try appState.addAppIssueNote(text, to: observation)
-            }
+            notesService: AppStateIssueNotesService(
+                appState: appState,
+                propertyID: { appState.selectedPropertyID }
+            )
         )
     }
 

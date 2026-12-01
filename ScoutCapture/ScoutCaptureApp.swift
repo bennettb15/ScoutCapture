@@ -15196,15 +15196,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                         detailType: detailType
                     )
                 },
-                loadPortalNotes: { observations, angleIndexByIssueID in
-                    await fastLaneLoadPortalNotes(
-                        observations: observations,
-                        angleIndexByIssueID: angleIndexByIssueID
-                    )
-                },
-                onAddNote: { observation, text in
-                    try appState.addAppIssueNote(text, to: observation)
-                }
+                notesService: AppStateIssueNotesService(
+                    appState: appState,
+                    propertyID: { context.propertyID }
+                )
             )
         case .guided:
             GuidedChecklistOverlay(
@@ -15376,21 +15371,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         fastLaneSideControlPayload = payload
         fastLaneSideControlCounts = fastLaneSideControlCounts(from: payload)
         refreshFastLaneSideControlMediaMaps(for: payload)
-    }
-
-    private func fastLaneLoadPortalNotes(
-        observations: [Observation],
-        angleIndexByIssueID: [UUID: Int]
-    ) async -> [UUID: [PortalPunchlistNote]] {
-        guard let activeOrganizationID = appState.activeOrganizationID else {
-            return [:]
-        }
-        return await appState.fetchPortalPunchlistNotes(
-            propertyID: context.propertyID,
-            activeOrganizationID: activeOrganizationID,
-            observations: observations,
-            angleIndexByIssueID: angleIndexByIssueID
-        )
     }
 
     private func updateFastLaneGuidedSkip(
