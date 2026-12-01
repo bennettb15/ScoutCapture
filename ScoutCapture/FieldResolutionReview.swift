@@ -1,14 +1,6 @@
 import Foundation
 
 enum FieldResolutionReviewPolicy {
-    struct RemoteRow: Decodable {
-        let requiresReview: Bool?
-
-        enum CodingKeys: String, CodingKey {
-            case requiresReview = "require_review_for_field_resolutions"
-        }
-    }
-
     static func requiresReview(organizationID: UUID?, defaults: UserDefaults) -> Bool {
         guard let organizationID else { return true }
         return defaults.object(forKey: cacheKey(organizationID)) as? Bool ?? true

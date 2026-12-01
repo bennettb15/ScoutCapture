@@ -2344,11 +2344,7 @@ extension ClientPortalPriorityTradeSyncTests {
         XCTAssertTrue(FieldResolutionReviewPolicy.requiresReview(organizationID: nil, defaults: defaults))
         XCTAssertTrue(FieldResolutionReviewPolicy.requiresReview(organizationID: organizationID, defaults: defaults))
 
-        let decoded = try JSONDecoder().decode(
-            FieldResolutionReviewPolicy.RemoteRow.self,
-            from: Data(#"{"require_review_for_field_resolutions":false}"#.utf8)
-        )
-        FieldResolutionReviewPolicy.cache(decoded.requiresReview, organizationID: organizationID, defaults: defaults)
+        FieldResolutionReviewPolicy.cache(false, organizationID: organizationID, defaults: defaults)
 
         // A new app instance can still read its last policy without a network response.
         let offlineDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -2358,8 +2354,7 @@ extension ClientPortalPriorityTradeSyncTests {
         FieldResolutionReviewPolicy.cache(true, organizationID: organizationID, defaults: defaults)
         XCTAssertTrue(FieldResolutionReviewPolicy.requiresReview(organizationID: organizationID, defaults: offlineDefaults))
         FieldResolutionReviewPolicy.cache(false, organizationID: organizationID, defaults: defaults)
-        let missing = try JSONDecoder().decode(FieldResolutionReviewPolicy.RemoteRow.self, from: Data("{}".utf8))
-        FieldResolutionReviewPolicy.cache(missing.requiresReview, organizationID: organizationID, defaults: defaults)
+        FieldResolutionReviewPolicy.cache(nil, organizationID: organizationID, defaults: defaults)
         XCTAssertTrue(FieldResolutionReviewPolicy.requiresReview(organizationID: organizationID, defaults: offlineDefaults))
     }
 

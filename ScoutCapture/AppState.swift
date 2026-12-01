@@ -6795,6 +6795,11 @@ final class AppState: ObservableObject {
         if let issueReadRepositoryOverride { return issueReadRepositoryOverride }
         return supabaseClient.map { SupabaseIssueReadRepository(client: $0) }
     }
+    private let fieldResolutionPolicyRepositoryOverride: (any FieldResolutionPolicyRepository)?
+    private var fieldResolutionPolicyRepository: (any FieldResolutionPolicyRepository)? {
+        if let fieldResolutionPolicyRepositoryOverride { return fieldResolutionPolicyRepositoryOverride }
+        return supabaseClient.map { SupabaseFieldResolutionPolicyRepository(client: $0) }
+    }
     private let sessionUploadIntentRepositoryOverride: (any SessionUploadIntentRepository)?
     private var sessionUploadIntentRepository: (any SessionUploadIntentRepository)? {
         if let sessionUploadIntentRepositoryOverride { return sessionUploadIntentRepositoryOverride }
@@ -7308,6 +7313,7 @@ final class AppState: ObservableObject {
         issueReadRepository: (any IssueReadRepository)? = nil,
         activityEventRepository: (any ActivityEventRepository)? = nil,
         sessionUploadIntentRepository: (any SessionUploadIntentRepository)? = nil,
+        fieldResolutionPolicyRepository: (any FieldResolutionPolicyRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -7361,6 +7367,7 @@ final class AppState: ObservableObject {
         self.issueReadRepositoryOverride = issueReadRepository
         self.activityEventRepositoryOverride = activityEventRepository
         self.sessionUploadIntentRepositoryOverride = sessionUploadIntentRepository
+        self.fieldResolutionPolicyRepositoryOverride = fieldResolutionPolicyRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -53412,23 +53419,14 @@ final class AppState: ObservableObject {
 
     private func refreshFieldResolutionReviewPolicy(organizationID: UUID) async {
         guard isNetworkAvailable, canAccessOrganization(organizationID),
-              let userID = authenticatedSupabaseUser?.id, let client = supabaseClient,
+              let userID = authenticatedSupabaseUser?.id,
+              let repository = fieldResolutionPolicyRepository,
               fieldResolutionPolicyRefreshInFlight.insert(organizationID).inserted else { return }
         defer { fieldResolutionPolicyRefreshInFlight.remove(organizationID) }
 
         let requiresReview: Bool?
         do {
-            let rows: [FieldResolutionReviewPolicy.RemoteRow] = try await client.from("orgs")
-                .select("require_review_for_field_resolutions")
-                .eq("id", value: organizationID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .limit(1)
-                .execute()
-                .value
-            requiresReview = rows.first?.requiresReview
-        } catch let error as PostgrestError where error.code == "42703" || error.code == "PGRST204" {
-            // A server without this setting retains the existing review workflow.
-            requiresReview = nil
+            requiresReview = try await repository.requiresReview(organizationID: organizationID)
         } catch {
             // An unreachable server leaves the last known policy available offline.
             return
@@ -53437,6 +53435,12 @@ final class AppState: ObservableObject {
         guard authenticatedSupabaseUser?.id == userID, canAccessOrganization(organizationID) else { return }
         FieldResolutionReviewPolicy.cache(requiresReview, organizationID: organizationID, defaults: userDefaults)
     }
+
+#if DEBUG
+    func _debugRefreshFieldResolutionReviewPolicyForTests(organizationID: UUID) async {
+        await refreshFieldResolutionReviewPolicy(organizationID: organizationID)
+    }
+#endif
 
     @discardableResult
     func syncPortalPunchlistOperationalOverlaysForPropertyOpen(
