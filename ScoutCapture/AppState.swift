@@ -6811,6 +6811,7 @@ final class AppState: ObservableObject {
     private let propertyRefreshMerger: any PropertyRefreshMerging
     private let propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing
     private let hubCacheReconciler: any HubCacheReconciling
+    private let hubCacheBuilder: any HubCacheBuilding
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7231,6 +7232,7 @@ final class AppState: ObservableObject {
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
         propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing = PropertyRefreshAuthorityManager(),
         hubCacheReconciler: any HubCacheReconciling = HubCacheReconciler(),
+        hubCacheBuilder: any HubCacheBuilding = HubCacheBuilder(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7291,6 +7293,7 @@ final class AppState: ObservableObject {
         self.propertyRefreshMerger = propertyRefreshMerger
         self.propertyRefreshAuthorityManager = propertyRefreshAuthorityManager
         self.hubCacheReconciler = hubCacheReconciler
+        self.hubCacheBuilder = hubCacheBuilder
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -61138,56 +61141,31 @@ final class AppState: ObservableObject {
         for properties: [Property],
         includeSessionDetails: Bool = true
     ) -> HubCachePayload {
-        var sessionIndex: [UUID: [Session]] = [:]
-        var drafts: [UUID: Session] = [:]
-        var pending: [UUID: Session] = [:]
-        var meta: [UUID: HubPropertyMeta] = [:]
-        let lookupOrganizations = allOrganizations.isEmpty ? ((try? localStore.fetchOrganizations()) ?? []) : allOrganizations
-
-        for property in properties {
-            if includeSessionDetails {
-                let sessions = loadAndNormalizeSessions(propertyID: property.id)
-                sessionIndex[property.id] = sessions
-
-                if let draft = latestVisibleDraft(in: sessions) {
-                    drafts[property.id] = draft
+        let lookupOrganizations = allOrganizations.isEmpty
+            ? ((try? localStore.fetchOrganizations()) ?? [])
+            : allOrganizations
+        let rows = properties.map { property in
+            let sessions = includeSessionDetails
+                ? loadAndNormalizeSessions(propertyID: property.id)
+                : []
+            return HubCacheBuildRow(
+                property: property,
+                sessions: sessions,
+                visibleDraftCandidates: sessions.filter { reusableDraftSession($0) },
+                pendingDeliveryCandidates: sessions.filter {
+                    $0.deletedAt == nil && isPendingDelivery($0) && sessionHasCaptures($0)
                 }
-
-                if let pendingSession = sessions
-                    .filter({ $0.deletedAt == nil && isPendingDelivery($0) && sessionHasCaptures($0) })
-                    .sorted(by: { $0.startedAt > $1.startedAt })
-                    .first {
-                    pending[property.id] = pendingSession
-                }
-            }
-
-            meta[property.id] = makeHubMeta(for: property, organizations: lookupOrganizations)
+            )
         }
-
-        return HubCachePayload(
-            sessionIndex: sessionIndex,
-            drafts: drafts,
-            pending: pending,
-            meta: meta,
-            includesSessionDetails: includeSessionDetails
+        return hubCacheBuilder.build(
+            rows: rows,
+            organizations: lookupOrganizations,
+            includeSessionDetails: includeSessionDetails
         )
     }
 
     private func makeHubMeta(for property: Property, organizations: [Organization]? = nil) -> HubPropertyMeta {
-        let client = property.clientName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let lookupOrganizations = organizations ?? self.organizations
-        let organization = lookupOrganizations.first(where: { $0.id == property.orgId })?.name
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let address = normalizedAddressLine(property.address)
-        let name = property.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return HubPropertyMeta(
-            clientLine: client.isEmpty ? nil : client,
-            addressLine: address.isEmpty ? nil : address,
-            normalizedNameToken: name.lowercased(),
-            normalizedClientToken: client.lowercased(),
-            normalizedOrganizationToken: organization.lowercased(),
-            normalizedAddressToken: address.lowercased()
-        )
+        hubCacheBuilder.meta(for: property, organizations: organizations ?? self.organizations)
     }
 
     private func loadAndNormalizeSessions(propertyID: UUID) -> [Session] {
@@ -61708,13 +61686,6 @@ final class AppState: ObservableObject {
             return candidate.createdAt > existing.createdAt
         }
         return newPosition > existingPosition
-    }
-
-    private func normalizedAddressLine(_ rawAddress: String?) -> String {
-        (rawAddress ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ", United States", with: "", options: [.caseInsensitive, .anchored, .backwards], range: nil)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func reloadSessionCache(for propertyID: UUID) {
