@@ -6813,6 +6813,7 @@ final class AppState: ObservableObject {
     private let hubCacheReconciler: any HubCacheReconciling
     private let hubCacheBuilder: any HubCacheBuilding
     private let hubCacheStateReducer: any HubCacheStateReducing
+    private let organizationContactPreserver: any OrganizationContactPreserving
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7235,6 +7236,7 @@ final class AppState: ObservableObject {
         hubCacheReconciler: any HubCacheReconciling = HubCacheReconciler(),
         hubCacheBuilder: any HubCacheBuilding = HubCacheBuilder(),
         hubCacheStateReducer: any HubCacheStateReducing = HubCacheStateReducer(),
+        organizationContactPreserver: any OrganizationContactPreserving = OrganizationContactPreserver(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7297,6 +7299,7 @@ final class AppState: ObservableObject {
         self.hubCacheReconciler = hubCacheReconciler
         self.hubCacheBuilder = hubCacheBuilder
         self.hubCacheStateReducer = hubCacheStateReducer
+        self.organizationContactPreserver = organizationContactPreserver
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -59797,38 +59800,15 @@ final class AppState: ObservableObject {
     }
 
     private func mergeOrganizationContacts(into organizations: [Organization]) -> [Organization] {
-        let existingOrganizations = ((try? localStore.fetchOrganizations()) ?? allOrganizations)
-        let existingContactsByOrganizationID = Dictionary(
-            uniqueKeysWithValues: existingOrganizations.map { ($0.id, $0.contacts) }
-        )
-
-        return organizations.map { organization in
-            guard organization.contacts.isEmpty else {
-                return organization
-            }
-
-            if let preservedContacts = existingContactsByOrganizationID[organization.id],
-               !preservedContacts.isEmpty {
-                return Organization(
-                    id: organization.id,
-                    name: organization.name,
-                    contacts: preservedContacts
-                )
-            }
-
-            let legacyContacts = (try? localStore.legacySessionContacts(
-                organizationID: organization.id,
-                organizationName: organization.name
+        let existingOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+        return organizationContactPreserver.merge(
+            incoming: organizations,
+            existing: existingOrganizations
+        ) { organizationID, organizationName in
+            (try? localStore.legacySessionContacts(
+                organizationID: organizationID,
+                organizationName: organizationName
             )) ?? []
-            guard !legacyContacts.isEmpty else {
-                return organization
-            }
-
-            return Organization(
-                id: organization.id,
-                name: organization.name,
-                contacts: legacyContacts
-            )
         }
     }
 
