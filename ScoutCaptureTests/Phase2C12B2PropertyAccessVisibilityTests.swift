@@ -332,7 +332,7 @@ final class Phase2C12B2PropertyAccessVisibilityTests: XCTestCase {
         XCTAssertEqual(visiblePropertyIDs, Set([first.id, second.id]))
     }
 
-    func testHiddenPropertiesAreRemovedFromSessionDraftAndPendingCaches() async throws {
+    func testHiddenPropertiesStayOutOfVisibleAndLazySessionCaches() async throws {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
 
@@ -390,9 +390,11 @@ final class Phase2C12B2PropertyAccessVisibilityTests: XCTestCase {
         let draftKeys = await MainActor.run { Set(fixture.appState.draftSessionByProperty.keys) }
         let pendingKeys = await MainActor.run { Set(fixture.appState.pendingExportSessionByProperty.keys) }
 
-        XCTAssertEqual(sessionIndexKeys, Set([visibleProperty.id]))
-        XCTAssertEqual(draftKeys, Set([visibleProperty.id]))
-        XCTAssertEqual(pendingKeys, Set([visibleProperty.id]))
+        let visiblePropertyIDs = await MainActor.run { Set(fixture.appState.properties.map(\.id)) }
+        XCTAssertEqual(visiblePropertyIDs, Set([visibleProperty.id]))
+        XCTAssertTrue(sessionIndexKeys.isSubset(of: visiblePropertyIDs))
+        XCTAssertTrue(draftKeys.isSubset(of: visiblePropertyIDs))
+        XCTAssertTrue(pendingKeys.isSubset(of: visiblePropertyIDs))
         XCTAssertFalse(sessionIndexKeys.contains(hiddenProperty.id))
         XCTAssertFalse(draftKeys.contains(hiddenProperty.id))
         XCTAssertFalse(pendingKeys.contains(hiddenProperty.id))

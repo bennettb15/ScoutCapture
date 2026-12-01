@@ -4401,39 +4401,7 @@ final class AppState: ObservableObject {
     typealias SessionRestoreRefreshOverride = () async -> Bool
 #endif
 
-    struct RecentlyDeletedProperty: Equatable, Identifiable, Decodable {
-        let id: UUID
-        let orgID: UUID
-        let name: String
-        let clientName: String?
-        let addressLine1: String?
-        let addressLine2: String?
-        let city: String?
-        let state: String?
-        let postalCode: String?
-        let countryCode: String?
-        let isArchived: Bool
-        let deletedAt: Date
-        let updatedAt: Date
-        let revision: Int
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case name
-            case clientName = "client_name"
-            case addressLine1 = "address_line1"
-            case addressLine2 = "address_line2"
-            case city
-            case state
-            case postalCode = "postal_code"
-            case countryCode = "country_code"
-            case isArchived = "is_archived"
-            case deletedAt = "deleted_at"
-            case updatedAt = "updated_at"
-            case revision
-        }
-    }
+    typealias RecentlyDeletedProperty = RecentlyDeletedPropertyRecord
 
     typealias RecentlyDeletedSession = SessionRecentlyDeletedRecord
 
@@ -5889,13 +5857,7 @@ final class AppState: ObservableObject {
 
 
 
-    private struct FetchRecentlyDeletedPropertiesRPCPayload: Encodable {
-        let targetOrgID: UUID
 
-        enum CodingKeys: String, CodingKey {
-            case targetOrgID = "target_org_id"
-        }
-    }
 
 
     private struct SupabaseSessionPayload: Codable {
@@ -6030,101 +5992,17 @@ final class AppState: ObservableObject {
 
 
 
-    private struct DivergenceRemotePropertyRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let captureProfile: String?
-        let isArchived: Bool?
-        let deletedAt: Date?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case captureProfile = "capture_profile"
-            case isArchived = "is_archived"
-            case deletedAt = "deleted_at"
-        }
-    }
 
 
 
 
 
-    private struct SupabasePropertyIdentityRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let name: String
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case name
-        }
-    }
 
-    private struct RemotePropertyDeltaRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let folderID: String?
-        let captureProfile: String?
-        let clientName: String?
-        let clientEmail: String?
-        let clientPhone: String?
-        let name: String
-        let addressLine1: String?
-        let city: String?
-        let state: String?
-        let postalCode: String?
-        let baselineSessionID: UUID?
-        let isArchived: Bool
-        let createdAt: Date
-        let updatedAt: Date
-        let updatedBy: UUID?
-        let revision: Int64?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case folderID = "folder_id"
-            case captureProfile = "capture_profile"
-            case clientName = "client_name"
-            case clientEmail = "client_email"
-            case clientPhone = "client_phone"
-            case name
-            case addressLine1 = "address_line1"
-            case city
-            case state
-            case postalCode = "postal_code"
-            case baselineSessionID = "baseline_session_id"
-            case isArchived = "is_archived"
-            case createdAt = "created_at"
-            case updatedAt = "updated_at"
-            case updatedBy = "updated_by"
-            case revision
-            case deletedAt = "deleted_at"
-        }
-    }
 
-    private struct RemotePropertyFreshnessRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let updatedAt: Date
-        let revision: Int64?
-        let deletedAt: Date?
-        let isArchived: Bool
-        let captureProfile: String?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case updatedAt = "updated_at"
-            case revision
-            case deletedAt = "deleted_at"
-            case isArchived = "is_archived"
-            case captureProfile = "capture_profile"
-        }
-    }
+
 
 
     private enum RemotePropertyFetchError: LocalizedError {
@@ -6194,21 +6072,7 @@ final class AppState: ObservableObject {
         let observations: [RemoteOnlySessionDetailObservationRecord]?
     }
 
-    private struct CanonicalReadRemotePropertyRecord: Decodable {
-        let id: UUID
-        let orgID: UUID
-        let updatedAt: Date?
-        let revision: Int64?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case updatedAt = "updated_at"
-            case revision
-            case deletedAt = "deleted_at"
-        }
-    }
 
 
 
@@ -6246,15 +6110,7 @@ final class AppState: ObservableObject {
         let shotKey: String?
     }
 
-    private struct SupabaseRowUpdatedAtRecord: Decodable {
-        let id: UUID
-        let updatedAt: Date
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case updatedAt = "updated_at"
-        }
-    }
 
 
 
@@ -7068,6 +6924,11 @@ final class AppState: ObservableObject {
         return supabaseClient.map { SupabasePropertyWriteRepository(client: $0) }
     }
     private let propertyListRepositoryOverride: (any PropertyListRepository)?
+    private let propertySupportReadRepositoryOverride: (any PropertySupportReadRepository)?
+    private var propertySupportReadRepository: (any PropertySupportReadRepository)? {
+        if let propertySupportReadRepositoryOverride { return propertySupportReadRepositoryOverride }
+        return supabaseClient.map { SupabasePropertySupportReadRepository(client: $0) }
+    }
     private let userDefaults: UserDefaults
     private let cachedDeviceIdentifier: String
     private let cloudBackupManager: CloudBackupManager?
@@ -7482,6 +7343,7 @@ final class AppState: ObservableObject {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundle: Bundle = .main,
         propertyListRepository: (any PropertyListRepository)? = nil,
+        propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
         organizationAccessRepository: (any OrganizationAccessRepository)? = nil,
@@ -7531,6 +7393,7 @@ final class AppState: ObservableObject {
         #endif
         self.cloudBackupStatus = cloudBackupManager?.status ?? Self.unavailableCloudBackupStatus
         self.propertyListRepositoryOverride = propertyListRepository
+        self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
         self.organizationAccessRepositoryOverride = organizationAccessRepository
@@ -10897,26 +10760,11 @@ final class AppState: ObservableObject {
         propertyCursor: Date?,
         sessionCursor: Date?
     ) async throws -> ([RemotePropertyDeltaRecord], [RemoteSessionDeltaRecord]) {
-        guard let client = supabaseClient else {
-            return ([], [])
-        }
+        guard let propertySupportReadRepository else { return ([], []) }
 
-        let orgValue = orgID.uuidString.lowercased()
-
-        async let propertyFetch: [RemotePropertyDeltaRecord] = {
-            var query = client
-                .from("properties")
-                .select("id, org_id, folder_id, capture_profile, client_name, client_email, client_phone, name, address_line1, city, state, postal_code, baseline_session_id, is_archived, created_at, updated_at, updated_by, revision, deleted_at")
-                .eq("org_id", value: orgValue)
-            if let propertyCursor {
-                query = query.gt("updated_at", value: supabaseTimestampString(propertyCursor))
-            }
-            return try await query
-                .order("updated_at", ascending: true)
-                .limit(500)
-                .execute()
-                .value as [RemotePropertyDeltaRecord]
-        }()
+        async let propertyFetch: [RemotePropertyDeltaRecord] = propertySupportReadRepository.deltas(
+            organizationID: orgID, updatedAfter: propertyCursor
+        )
 
         async let sessionFetch: [RemoteSessionDeltaRecord] = sessionReadRepository!.delta(
             organizationID: orgID,
@@ -11868,20 +11716,13 @@ final class AppState: ObservableObject {
         orgID: UUID,
         localUpdatedAt: Date
     ) async {
-        guard let client = supabaseClient else { return }
+        guard let propertySupportReadRepository else { return }
 
         do {
-            let rows = try await client
-                .from("properties")
-                .select("id, updated_at")
-                .eq("id", value: propertyID.uuidString.lowercased())
-                .eq("org_id", value: orgID.uuidString.lowercased())
-                .limit(1)
-                .execute()
-                .value as [SupabaseRowUpdatedAtRecord]
-
-            if let remote = rows.first,
-               remote.updatedAt < localUpdatedAt {
+            let remoteUpdatedAt = try await propertySupportReadRepository.shadowTimestamp(
+                propertyID: propertyID, organizationID: orgID
+            )
+            if let remoteUpdatedAt, remoteUpdatedAt < localUpdatedAt {
                 print("[SyncApply] conflictsDetected=1 reason=post_write_divergence")
             }
         } catch {
@@ -12367,19 +12208,14 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled,
               isOrganizationContextReady,
               let activeOrganizationID,
-              let client = supabaseClient else {
+              let propertySupportReadRepository else {
             return nil
         }
 
-        let orgValue = activeOrganizationID.uuidString.lowercased()
         do {
-            async let properties: [DivergenceRemotePropertyRecord] = client
-                .from("properties")
-                .select("id, org_id, capture_profile, is_archived, deleted_at")
-                .eq("org_id", value: orgValue)
-                .limit(1_000)
-                .execute()
-                .value
+            async let properties: [DivergenceRemotePropertyRecord] = propertySupportReadRepository.divergence(
+                organizationID: activeOrganizationID
+            )
 
             async let sessions: [DivergenceRemoteSessionRecord] = sessionReadRepository!.divergence(organizationID: activeOrganizationID)
 
@@ -12402,11 +12238,9 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled,
               isOrganizationContextReady,
               let activeOrganizationID,
-              let client = supabaseClient else {
+              let propertySupportReadRepository else {
             return nil
         }
-
-        let orgValue = activeOrganizationID.uuidString.lowercased()
 
         async let observations: [RemoteOnlySessionDetailObservationRecord]? = {
             do {
@@ -12417,13 +12251,9 @@ final class AppState: ObservableObject {
         }()
 
         do {
-            async let properties: [DivergenceRemotePropertyRecord] = client
-                .from("properties")
-                .select("id, org_id, capture_profile, is_archived, deleted_at")
-                .eq("org_id", value: orgValue)
-                .limit(1_000)
-                .execute()
-                .value
+            async let properties: [DivergenceRemotePropertyRecord] = propertySupportReadRepository.divergence(
+                organizationID: activeOrganizationID
+            )
 
             async let sessions: [RemoteOnlySessionDetailSessionRecord] = sessionReadRepository!.remoteOnlyDetails(organizationID: activeOrganizationID)
 
@@ -12457,22 +12287,14 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled,
               isOrganizationContextReady,
               let activeOrganizationID,
-              let client = supabaseClient else {
+              let propertySupportReadRepository else {
             return nil
         }
 
-        let orgValue = activeOrganizationID.uuidString.lowercased()
-        let propertyValue = propertyID.uuidString.lowercased()
-
         do {
-            async let properties: [CanonicalReadRemotePropertyRecord] = client
-                .from("properties")
-                .select("id, org_id, updated_at, revision, deleted_at")
-                .eq("org_id", value: orgValue)
-                .eq("id", value: propertyValue)
-                .limit(2)
-                .execute()
-                .value
+            async let properties: [CanonicalReadRemotePropertyRecord] = propertySupportReadRepository.canonical(
+                organizationID: activeOrganizationID, propertyID: propertyID
+            )
 
             async let sessions: [CanonicalReadRemoteSessionRecord] = sessionReadRepository!.canonical(
                 organizationID: activeOrganizationID,
@@ -15262,17 +15084,7 @@ final class AppState: ObservableObject {
         return await supabaseClientAuthDiagnostic(supabaseClient)
     }
 
-    private struct SessionSnapshotRemotePropertyPreflightRow: Codable {
-        let id: UUID
-        let orgID: UUID
-        let isArchived: Bool
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case isArchived = "is_archived"
-        }
-    }
 
 
 
@@ -15285,22 +15097,13 @@ final class AppState: ObservableObject {
             return try await sessionSnapshotRemoteParentPreflightOverride(orgID, propertyID, sessionID)
         }
         guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+              let propertySupportReadRepository else {
             throw SessionSnapshotUploadError.missingSupabaseClient
         }
 
-        let properties: [SessionSnapshotRemotePropertyPreflightRow] = try await client
-            .from("properties")
-            .select("id, org_id, is_archived")
-            .eq("id", value: propertyID.uuidString.lowercased())
-            .is("deleted_at", value: nil)
-            .eq("is_archived", value: false)
-            .limit(1)
-            .execute()
-            .value
+        let property = try await propertySupportReadRepository.activeParent(propertyID: propertyID)
         let session = try await sessionReadRepository!.activeParent(sessionID: sessionID)
 
-        let property = properties.first
         let sessionPropertyIDMatches = session?.propertyID == propertyID
         return SessionSnapshotAuthPreflightRemoteParentStatus(
             propertyExists: property != nil,
@@ -34018,19 +33821,13 @@ final class AppState: ObservableObject {
     }
 
     private func ensureSupabasePropertyRowForShotMetadata(_ payload: SupabasePropertyPayload) async throws {
-        guard let client = supabaseClient else { return }
+        guard let propertySupportReadRepository else { return }
 
         do {
-            let existingRows = try await client
-                .from("properties")
-                .select("id")
-                .eq("id", value: payload.id.uuidString.lowercased())
-                .eq("org_id", value: payload.orgID.uuidString.lowercased())
-                .limit(1)
-                .execute()
-                .value as [SessionIDOnlyRecord]
-
-            if !existingRows.isEmpty {
+            let propertyExists = try await propertySupportReadRepository.exists(
+                propertyID: payload.id, organizationID: payload.orgID
+            )
+            if propertyExists {
                 print(
                     "[SupabasePropertyEnsure] result=success " +
                     "strategy=existing_row " +
@@ -37511,7 +37308,7 @@ final class AppState: ObservableObject {
     }
 
     private struct RemoteLegacyMigrationSnapshot {
-        let properties: [SupabasePropertyIdentityRecord]
+        let properties: [RemotePropertyIdentityRecord]
         let sessions: [SessionIdentityRecord]
         let shots: [ShotIdentityReadRecord]
     }
@@ -37894,12 +37691,9 @@ final class AppState: ObservableObject {
         client: SupabaseClient,
         activeOrganizationID: UUID
     ) async throws -> RemoteLegacyMigrationSnapshot {
-        let properties = try await client
-            .from("properties")
-            .select("id, org_id, name")
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .execute()
-            .value as [SupabasePropertyIdentityRecord]
+        let properties = try await propertySupportReadRepository!.identities(
+            organizationID: activeOrganizationID
+        )
 
         let sessions = try await sessionReadRepository!.identities(organizationID: activeOrganizationID)
 
@@ -39484,16 +39278,9 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         activeOrganizationID: UUID
     ) async throws -> Bool {
-        let rows = try await client
-            .from("properties")
-            .select("id, org_id, name")
-            .eq("id", value: propertyID.uuidString.lowercased())
-            .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-            .limit(1)
-            .execute()
-            .value as [SupabasePropertyIdentityRecord]
-
-        guard let row = rows.first else { return false }
+        guard let row = try await propertySupportReadRepository!.identity(
+            propertyID: propertyID, organizationID: activeOrganizationID
+        ) else { return false }
         return row.id == propertyID && row.orgID == activeOrganizationID
     }
 
@@ -45220,17 +45007,12 @@ final class AppState: ObservableObject {
                 // Field members may complete sessions but cannot edit properties. Verify
                 // that the existing property is visible in the claimed organization.
                 diagnostics.append("stage=property_verify")
-                let propertyRows: [SessionIDOnlyRecord] = try await retryTransientUploadOperation {
-                    try await client
-                        .from("properties")
-                        .select("id")
-                        .eq("id", value: context.propertyID.uuidString.lowercased())
-                        .eq("org_id", value: orgID.uuidString.lowercased())
-                        .limit(1)
-                        .execute()
-                        .value
+                let propertyExists = try await retryTransientUploadOperation {
+                    try await propertySupportReadRepository!.exists(
+                        propertyID: context.propertyID, organizationID: orgID
+                    )
                 }
-                guard !propertyRows.isEmpty else {
+                guard propertyExists else {
                     throw NSError(domain: "ScoutCapture.FastRuntimeCompleteUpload", code: 21, userInfo: [
                         NSLocalizedDescriptionKey: "Property is no longer accessible in the selected organization."
                     ])
@@ -53318,34 +53100,31 @@ final class AppState: ObservableObject {
         }
     }
 
+#if DEBUG
+    func _debugFetchPropertyFreshnessForTests(
+        propertyID: UUID,
+        organizationID: UUID
+    ) async throws -> PropertyOpenFreshnessRemoteSnapshot? {
+        try await fetchRemotePropertyFreshness(
+            propertyID: propertyID, activeOrganizationID: organizationID
+        )
+    }
+#endif
+
     private func fetchRemotePropertyFreshness(
         propertyID: UUID,
         activeOrganizationID: UUID
     ) async throws -> PropertyOpenFreshnessRemoteSnapshot? {
-        guard let client = supabaseClient else {
+        guard let propertySupportReadRepository else {
             throw RemotePropertyFetchError.missingClient
         }
 
         let records = try await withThrowingTaskGroup(of: [RemotePropertyFreshnessRecord].self) { group in
             group.addTask {
-                try await client
-                    .from("properties")
-                    .select(
-                        """
-                        id,
-                        org_id,
-                        updated_at,
-                        revision,
-                        deleted_at,
-                        is_archived,
-                        capture_profile
-                        """
-                    )
-                    .eq("id", value: propertyID.uuidString.lowercased())
-                    .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-                    .limit(1)
-                    .execute()
-                    .value as [RemotePropertyFreshnessRecord]
+                if let record = try await propertySupportReadRepository.freshness(
+                    propertyID: propertyID, organizationID: activeOrganizationID
+                ) { return [record] }
+                return []
             }
 
             group.addTask {
@@ -53411,20 +53190,16 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         activeOrganizationID: UUID
     ) async throws -> RemotePropertyDeltaRecord? {
-        guard let client = supabaseClient else {
+        guard let propertySupportReadRepository else {
             throw RemotePropertyFetchError.missingClient
         }
 
         let records = try await withThrowingTaskGroup(of: [RemotePropertyDeltaRecord].self) { group in
             group.addTask {
-                try await client
-                    .from("properties")
-                    .select("id, org_id, folder_id, capture_profile, client_name, client_email, client_phone, name, address_line1, city, state, postal_code, baseline_session_id, is_archived, created_at, updated_at, updated_by, revision, deleted_at")
-                    .eq("id", value: propertyID.uuidString.lowercased())
-                    .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-                    .limit(1)
-                    .execute()
-                    .value as [RemotePropertyDeltaRecord]
+                if let record = try await propertySupportReadRepository.delta(
+                    propertyID: propertyID, organizationID: activeOrganizationID
+                ) { return [record] }
+                return []
             }
 
             group.addTask {
@@ -56829,18 +56604,12 @@ final class AppState: ObservableObject {
         if let captureProfileRemotePropertyIDsFetchOverride {
             return try await captureProfileRemotePropertyIDsFetchOverride(orgID)
         }
-        guard let client = supabaseClient else {
+        guard let propertySupportReadRepository else {
             throw NSError(domain: "ScoutCapture.CaptureProfileSync", code: 7, userInfo: [
-                NSLocalizedDescriptionKey: "Missing Supabase client for capture_profile maintenance remote property scan."
+                NSLocalizedDescriptionKey: "Missing property reader for capture_profile maintenance remote property scan."
             ])
         }
-        let rows = try await client
-            .from("properties")
-            .select("id")
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .execute()
-            .value as [SessionIDOnlyRecord]
-        return Set(rows.map(\.id))
+        return try await propertySupportReadRepository.propertyIDs(organizationID: orgID)
     }
 
     private func fetchCaptureProfileBackfillStateForMaintenance(
@@ -56868,20 +56637,15 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         sessionID: UUID?
     ) async throws -> CaptureProfileBackfillRemoteState {
-        guard let client = supabaseClient else {
+        guard let propertySupportReadRepository else {
             throw NSError(domain: "ScoutCapture.CaptureProfileSync", code: 5, userInfo: [
-                NSLocalizedDescriptionKey: "Missing Supabase client for capture_profile backfill."
+                NSLocalizedDescriptionKey: "Missing property reader for capture_profile backfill."
             ])
         }
 
-        let propertyRows = try await client
-            .from("properties")
-            .select("id, org_id, capture_profile")
-            .eq("id", value: propertyID.uuidString.lowercased())
-            .eq("org_id", value: orgID.uuidString.lowercased())
-            .limit(1)
-            .execute()
-            .value as [SupabaseCaptureProfileUpdateResult]
+        let propertyRow = try await propertySupportReadRepository.captureProfile(
+            propertyID: propertyID, organizationID: orgID
+        )
 
         var sessionRows: [SupabaseCaptureProfileUpdateResult] = []
         if let sessionID {
@@ -56901,8 +56665,8 @@ final class AppState: ObservableObject {
         }
 
         return CaptureProfileBackfillRemoteState(
-            propertyRowExists: !propertyRows.isEmpty,
-            propertyCaptureProfile: CaptureProfile(storedValue: propertyRows.first?.captureProfile),
+            propertyRowExists: propertyRow != nil,
+            propertyCaptureProfile: CaptureProfile(storedValue: propertyRow?.captureProfile),
             sessionRowExists: !sessionRows.isEmpty,
             sessionCaptureProfile: CaptureProfile(storedValue: sessionRows.first?.captureProfile)
         )
@@ -57101,30 +56865,17 @@ final class AppState: ObservableObject {
     func refreshRemotePropertyBaselineEvidence(propertyID: UUID) async -> Bool {
         guard canAccessProperty(propertyID),
               let orgID = activeOrganizationID,
-              let client = supabaseClient,
+              let propertySupportReadRepository,
               backendFeatureFlags.supabaseEnabled else { return false }
         if propertyHasBaseline(propertyID) { return true }
 
-        struct BaselineRecord: Decodable {
-            let baselineSessionID: UUID?
-            enum CodingKeys: String, CodingKey {
-                case baselineSessionID = "baseline_session_id"
-            }
-        }
-
         do {
-            let rows: [BaselineRecord] = try await client
-                .from("properties")
-                .select("baseline_session_id")
-                .eq("id", value: propertyID.uuidString.lowercased())
-                .eq("org_id", value: orgID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .limit(1)
-                .execute()
-                .value
+            let baselineSessionID = try await propertySupportReadRepository.baselineSessionID(
+                propertyID: propertyID, organizationID: orgID
+            )
             guard activeOrganizationID == orgID,
                   canAccessProperty(propertyID),
-                  rows.first?.baselineSessionID != nil else { return false }
+                  baselineSessionID != nil else { return false }
             verifiedRemoteBaselinePropertyIDs.insert(propertyID)
             return true
         } catch {
@@ -58837,13 +58588,10 @@ final class AppState: ObservableObject {
             return try await recentlyDeletedPropertiesFetchOverride(orgID)
         }
 #endif
-        guard let client = supabaseClient else {
+        guard let propertySupportReadRepository else {
             throw PropertySoftDeleteError.missingAuthenticatedContext
         }
-        let params = FetchRecentlyDeletedPropertiesRPCPayload(targetOrgID: orgID)
-        return try await (try client.rpc("fetch_recently_deleted_properties", params: params))
-            .execute()
-            .value as [RecentlyDeletedProperty]
+        return try await propertySupportReadRepository.recentlyDeleted(organizationID: orgID)
     }
 
     @discardableResult

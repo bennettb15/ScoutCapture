@@ -1,0 +1,76 @@
+import XCTest
+@testable import ScoutCapture
+
+private enum PropertyReaderTestError: Error { case unexpectedCall }
+
+@MainActor
+private final class FakePropertySupportReadRepository: PropertySupportReadRepository {
+    let expectedPropertyID: UUID
+    let expectedOrganizationID: UUID
+    let record: RemotePropertyFreshnessRecord
+    private(set) var freshnessCalls = 0
+
+    init(propertyID: UUID, organizationID: UUID, record: RemotePropertyFreshnessRecord) {
+        expectedPropertyID = propertyID
+        expectedOrganizationID = organizationID
+        self.record = record
+    }
+
+    func freshness(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyFreshnessRecord? {
+        guard propertyID == expectedPropertyID, organizationID == expectedOrganizationID else {
+            throw PropertyReaderTestError.unexpectedCall
+        }
+        freshnessCalls += 1
+        return record
+    }
+    func deltas(organizationID: UUID, updatedAfter: Date?) async throws -> [RemotePropertyDeltaRecord] { throw PropertyReaderTestError.unexpectedCall }
+    func shadowTimestamp(propertyID: UUID, organizationID: UUID) async throws -> Date? { throw PropertyReaderTestError.unexpectedCall }
+    func divergence(organizationID: UUID) async throws -> [DivergenceRemotePropertyRecord] { throw PropertyReaderTestError.unexpectedCall }
+    func canonical(organizationID: UUID, propertyID: UUID) async throws -> [CanonicalReadRemotePropertyRecord] { throw PropertyReaderTestError.unexpectedCall }
+    func activeParent(propertyID: UUID) async throws -> SessionSnapshotRemotePropertyPreflightRow? { throw PropertyReaderTestError.unexpectedCall }
+    func exists(propertyID: UUID, organizationID: UUID) async throws -> Bool { throw PropertyReaderTestError.unexpectedCall }
+    func identities(organizationID: UUID) async throws -> [RemotePropertyIdentityRecord] { throw PropertyReaderTestError.unexpectedCall }
+    func identity(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyIdentityRecord? { throw PropertyReaderTestError.unexpectedCall }
+    func delta(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyDeltaRecord? { throw PropertyReaderTestError.unexpectedCall }
+    func propertyIDs(organizationID: UUID) async throws -> Set<UUID> { throw PropertyReaderTestError.unexpectedCall }
+    func captureProfile(propertyID: UUID, organizationID: UUID) async throws -> PropertyCaptureProfileReadRecord? { throw PropertyReaderTestError.unexpectedCall }
+    func baselineSessionID(propertyID: UUID, organizationID: UUID) async throws -> UUID? { throw PropertyReaderTestError.unexpectedCall }
+    func recentlyDeleted(organizationID: UUID) async throws -> [RecentlyDeletedPropertyRecord] { throw PropertyReaderTestError.unexpectedCall }
+}
+
+@MainActor
+final class PropertySupportReadRepositoryTests: XCTestCase {
+    func testInjectedReaderSuppliesPropertyFreshnessWithoutSupabase() async throws {
+        let propertyID = UUID(), organizationID = UUID()
+        let updatedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let reader = FakePropertySupportReadRepository(
+            propertyID: propertyID,
+            organizationID: organizationID,
+            record: RemotePropertyFreshnessRecord(
+                id: propertyID, orgID: organizationID, updatedAt: updatedAt,
+                revision: 9, deletedAt: nil, isArchived: false, captureProfile: "interior"
+            )
+        )
+        let suite = "PropertySupportReadRepositoryTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: defaults,
+            environment: [:], propertySupportReadRepository: reader,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+
+        let result = try await app._debugFetchPropertyFreshnessForTests(
+            propertyID: propertyID, organizationID: organizationID
+        )
+        XCTAssertEqual(result?.propertyID, propertyID)
+        XCTAssertEqual(result?.orgID, organizationID)
+        XCTAssertEqual(result?.updatedAt, updatedAt)
+        XCTAssertEqual(result?.revision, 9)
+        XCTAssertEqual(result?.captureProfile, "interior")
+        XCTAssertEqual(reader.freshnessCalls, 1)
+    }
+}

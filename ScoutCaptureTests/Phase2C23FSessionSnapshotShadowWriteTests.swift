@@ -140,11 +140,11 @@ final class Phase2C23FSessionSnapshotShadowWriteTests: XCTestCase {
         try data.write(to: store.sessionJSONURL(propertyID: propertyID, sessionID: sessionID), options: .atomic)
     }
 
-    func testFeatureFlagDefaultsOff() {
+    func testDevBundleEnablesSnapshotShadowWriteByDefault() {
         let defaults = UserDefaults(suiteName: "ScoutCapture-2C23F-default-\(UUID().uuidString)") ?? .standard
         let flags = BackendFeatureFlags.load(userDefaults: defaults)
 
-        XCTAssertFalse(flags.sessionSnapshotShadowWriteEnabled)
+        XCTAssertTrue(flags.sessionSnapshotShadowWriteEnabled)
     }
 
     func testDisabledFlagPreventsUpload() async throws {

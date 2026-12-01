@@ -1058,7 +1058,7 @@ final class Phase2C09SyncDeltaTests: XCTestCase {
         XCTAssertEqual(result.skipped, 1)
     }
 
-    func testDeltaApplySessionSkipsSoftDeleted() async throws {
+    func testDeltaApplySessionStoresSoftDeletedTombstoneWithoutShowingIt() async throws {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
         let orgID = UUID()
@@ -1094,9 +1094,11 @@ final class Phase2C09SyncDeltaTests: XCTestCase {
         }
 
         let persisted = try fixture.localStore.fetchSessions(propertyID: propertyID)
-        XCTAssertEqual(result.applied, 0)
-        XCTAssertEqual(result.skipped, 1)
+        let cacheRows = try fixture.localStore.fetchSessionsForCacheBuild(propertyID: propertyID)
+        XCTAssertEqual(result.applied, 1)
+        XCTAssertEqual(result.skipped, 0)
         XCTAssertTrue(persisted.isEmpty)
+        XCTAssertEqual(cacheRows.first?.deletedAt, Date(timeIntervalSinceReferenceDate: 200))
     }
 
     func testSyncCursorClearOnOrgSwitch() async throws {
