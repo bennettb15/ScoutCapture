@@ -5667,15 +5667,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    struct HubPropertyMeta: Equatable {
-        let clientLine: String?
-        let addressLine: String?
-        let normalizedNameToken: String
-        let normalizedClientToken: String
-        let normalizedOrganizationToken: String
-        let normalizedAddressToken: String
-    }
-
     struct PropertyDataCounts {
         let sessions: Int
         let guided: Int
@@ -6819,6 +6810,7 @@ final class AppState: ObservableObject {
     private let propertyDeltaPlanner: any PropertyDeltaPlanning
     private let propertyRefreshMerger: any PropertyRefreshMerging
     private let propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing
+    private let hubCacheReconciler: any HubCacheReconciling
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7238,6 +7230,7 @@ final class AppState: ObservableObject {
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
         propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing = PropertyRefreshAuthorityManager(),
+        hubCacheReconciler: any HubCacheReconciling = HubCacheReconciler(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7297,6 +7290,7 @@ final class AppState: ObservableObject {
         self.propertyDeltaPlanner = propertyDeltaPlanner
         self.propertyRefreshMerger = propertyRefreshMerger
         self.propertyRefreshAuthorityManager = propertyRefreshAuthorityManager
+        self.hubCacheReconciler = hubCacheReconciler
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -51782,37 +51776,18 @@ final class AppState: ObservableObject {
         mergedProperties: [Property],
         remoteCaches: HubCachePayload
     ) -> HubCachePayload {
-        let currentActivePropertyIDs = Set(
-            allProperties
-                .filter { $0.orgId == organizationID }
-                .map(\.id)
-        )
-        let remoteActivePropertyIDs = Set(
-            mergedProperties
-                .filter { $0.orgId == organizationID }
-                .map(\.id)
-        )
-        let replacedPropertyIDs = currentActivePropertyIDs.union(remoteActivePropertyIDs)
-
-        let sessionIndex = allSessionIndexByProperty
-            .filter { !replacedPropertyIDs.contains($0.key) }
-            .merging(remoteCaches.sessionIndex) { _, new in new }
-        let drafts = allDraftSessionByProperty
-            .filter { !replacedPropertyIDs.contains($0.key) }
-            .merging(remoteCaches.drafts) { _, new in new }
-        let pending = allPendingExportSessionByProperty
-            .filter { !replacedPropertyIDs.contains($0.key) }
-            .merging(remoteCaches.pending) { _, new in new }
-        let meta = allHubMetaByProperty
-            .filter { !replacedPropertyIDs.contains($0.key) }
-            .merging(remoteCaches.meta) { _, new in new }
-
-        return HubCachePayload(
-            sessionIndex: sessionIndex,
-            drafts: drafts,
-            pending: pending,
-            meta: meta,
-            includesSessionDetails: remoteCaches.includesSessionDetails
+        hubCacheReconciler.merge(
+            replacingOrganizationID: organizationID,
+            currentProperties: allProperties,
+            mergedProperties: mergedProperties,
+            currentCaches: HubCachePayload(
+                sessionIndex: allSessionIndexByProperty,
+                drafts: allDraftSessionByProperty,
+                pending: allPendingExportSessionByProperty,
+                meta: allHubMetaByProperty,
+                includesSessionDetails: true
+            ),
+            remoteCaches: remoteCaches
         )
     }
 
@@ -59767,14 +59742,6 @@ final class AppState: ObservableObject {
         hubMetaByProperty[propertyID]
     }
 
-    private struct HubCachePayload {
-        let sessionIndex: [UUID: [Session]]
-        let drafts: [UUID: Session]
-        let pending: [UUID: Session]
-        let meta: [UUID: HubPropertyMeta]
-        let includesSessionDetails: Bool
-    }
-
     private func applyHubCachePayload(
         properties: [Property],
         organizations: [Organization],
@@ -59782,7 +59749,7 @@ final class AppState: ObservableObject {
     ) {
         let canonicalProperties = Self.uniquePropertiesByID(properties)
         let preservedOrganizations = mergeOrganizationContacts(into: organizations)
-        let canonicalCaches = normalizedHubCachePayload(caches)
+        let canonicalCaches = hubCacheReconciler.normalize(caches)
         if allProperties != canonicalProperties {
             allProperties = canonicalProperties
         }
@@ -59810,27 +59777,6 @@ final class AppState: ObservableObject {
                 propertyIDs: canonicalProperties.map(\.id)
             )
         }
-    }
-
-    private func normalizedHubCachePayload(_ caches: HubCachePayload) -> HubCachePayload {
-        let sessionIndex = caches.sessionIndex.mapValues { sessions in
-            Self.uniqueSessionsByID(sessions).sorted { $0.startedAt < $1.startedAt }
-        }
-        let drafts = caches.drafts.filter { propertyID, draft in
-            draft.deletedAt == nil &&
-            sessionIndex[propertyID]?.contains(where: { $0.id == draft.id }) == true
-        }
-        let pending = caches.pending.filter { propertyID, pendingSession in
-            pendingSession.deletedAt == nil &&
-            sessionIndex[propertyID]?.contains(where: { $0.id == pendingSession.id }) == true
-        }
-        return HubCachePayload(
-            sessionIndex: sessionIndex,
-            drafts: drafts,
-            pending: pending,
-            meta: caches.meta,
-            includesSessionDetails: caches.includesSessionDetails
-        )
     }
 
     private func mergeOrganizationContacts(into organizations: [Organization]) -> [Organization] {
