@@ -34348,7 +34348,7 @@ final class AppState: ObservableObject {
             issueStatus: normalizedSupabaseText(shot.issueStatus),
             trade: normalizedSupabaseText(shot.trade),
             reason: normalizedSupabaseText(shot.noteText),
-            priority: normalizedSupabaseText(shot.priority)?.lowercased(),
+            priority: normalizedSupabaseText(shot.priority),
             captureMode: normalizedSupabaseText(shot.captureMode),
             lens: normalizedSupabaseText(shot.lens),
             latitude: shot.latitude,

@@ -382,7 +382,7 @@ final class Phase2C14B3SessionDeletedAtReadSupportTests: XCTestCase {
         XCTAssertEqual(payload["issue_status"] as? String, "active")
         XCTAssertEqual(payload["trade"] as? String, "Glazing")
         XCTAssertEqual(payload["reason"] as? String, "Cracked pane")
-        XCTAssertEqual(payload["priority"] as? String, "high")
+        XCTAssertEqual(payload["priority"] as? String, "High")
         XCTAssertEqual(payload["capture_mode"] as? String, "hd")
         XCTAssertEqual(payload["lens"] as? String, "wide")
         XCTAssertEqual(payload["latitude"] as? Double, 33.75)
