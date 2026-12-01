@@ -6815,6 +6815,7 @@ final class AppState: ObservableObject {
     private let hubCacheStateReducer: any HubCacheStateReducing
     private let organizationContactPreserver: any OrganizationContactPreserving
     private let propertyCanonicalizer: any PropertyCanonicalizing
+    private let propertyRefreshChangeDetector: any PropertyRefreshChangeDetecting
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7239,6 +7240,7 @@ final class AppState: ObservableObject {
         hubCacheStateReducer: any HubCacheStateReducing = HubCacheStateReducer(),
         organizationContactPreserver: any OrganizationContactPreserving = OrganizationContactPreserver(),
         propertyCanonicalizer: any PropertyCanonicalizing = PropertyCanonicalizer(),
+        propertyRefreshChangeDetector: any PropertyRefreshChangeDetecting = PropertyRefreshChangeDetector(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7303,6 +7305,7 @@ final class AppState: ObservableObject {
         self.hubCacheStateReducer = hubCacheStateReducer
         self.organizationContactPreserver = organizationContactPreserver
         self.propertyCanonicalizer = propertyCanonicalizer
+        self.propertyRefreshChangeDetector = propertyRefreshChangeDetector
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -51663,55 +51666,20 @@ final class AppState: ObservableObject {
     }
 
     private func wouldApplyRefreshPayloadChangeBackingState(_ payload: PropertyRefreshPayload) -> Bool {
-        if !propertiesMatchForNoOpDecision(allProperties, payload.properties) {
-            return true
-        }
-        if allOrganizations != payload.organizations {
-            return true
-        }
-        if payload.caches.includesSessionDetails {
-            if allSessionIndexByProperty != payload.caches.sessionIndex {
-                return true
-            }
-            if allDraftSessionByProperty != payload.caches.drafts {
-                return true
-            }
-            if allPendingExportSessionByProperty != payload.caches.pending {
-                return true
-            }
-        }
-        if allHubMetaByProperty != payload.caches.meta {
-            return true
-        }
-        return false
-    }
-
-    private func propertiesMatchForNoOpDecision(_ lhs: [Property], _ rhs: [Property]) -> Bool {
-        guard lhs.count == rhs.count else { return false }
-        for (left, right) in zip(lhs, rhs) {
-            guard propertyMatchesForNoOpDecision(left, right) else {
-                return false
-            }
-        }
-        return true
-    }
-
-    private func propertyMatchesForNoOpDecision(_ lhs: Property, _ rhs: Property) -> Bool {
-        lhs.id == rhs.id &&
-        lhs.orgId == rhs.orgId &&
-        lhs.captureProfile == rhs.captureProfile &&
-        lhs.name == rhs.name &&
-        lhs.address == rhs.address &&
-        lhs.street == rhs.street &&
-        lhs.city == rhs.city &&
-        lhs.state == rhs.state &&
-        lhs.zip == rhs.zip &&
-        lhs.clientName == rhs.clientName &&
-        lhs.clientEmail == rhs.clientEmail &&
-        lhs.clientPhone == rhs.clientPhone &&
-        lhs.baselineSessionID == rhs.baselineSessionID &&
-        lhs.isArchived == rhs.isArchived &&
-        lhs.deletedAt == rhs.deletedAt
+        propertyRefreshChangeDetector.hasChanges(
+            currentProperties: allProperties,
+            incomingProperties: payload.properties,
+            currentOrganizations: allOrganizations,
+            incomingOrganizations: payload.organizations,
+            currentCaches: HubCachePayload(
+                sessionIndex: allSessionIndexByProperty,
+                drafts: allDraftSessionByProperty,
+                pending: allPendingExportSessionByProperty,
+                meta: allHubMetaByProperty,
+                includesSessionDetails: true
+            ),
+            incomingCaches: payload.caches
+        )
     }
 
     private func mergedBackingRefreshPayload(
