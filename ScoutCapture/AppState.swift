@@ -6816,6 +6816,7 @@ final class AppState: ObservableObject {
         propertySupportReadRepositoryOverride ?? activeRepositorySet?.propertySupportRead
     }
     private let propertyListRepositoryOverride: (any PropertyListRepository)?
+    private let propertyDeltaPlanner: any PropertyDeltaPlanning
     private let userDefaults: UserDefaults
     private let cachedDeviceIdentifier: String
     private let cloudBackupManager: CloudBackupManager?
@@ -7231,6 +7232,7 @@ final class AppState: ObservableObject {
         bundle: Bundle = .main,
         repositorySetOverride: AppRepositorySet? = nil,
         propertyListRepository: (any PropertyListRepository)? = nil,
+        propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
@@ -7286,6 +7288,7 @@ final class AppState: ObservableObject {
         #endif
         self.cloudBackupStatus = cloudBackupManager?.status ?? Self.unavailableCloudBackupStatus
         self.propertyListRepositoryOverride = propertyListRepository
+        self.propertyDeltaPlanner = propertyDeltaPlanner
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
@@ -10591,45 +10594,6 @@ final class AppState: ObservableObject {
         return fallbackFormatter.date(from: trimmed)
     }
 
-    private func propertyFromSyncDeltaRecord(
-        _ record: RemotePropertyDeltaRecord,
-        createdAt: Date
-    ) -> Property {
-        let trimmedAddressLine1 = normalizedRemotePropertyText(record.addressLine1)
-        let trimmedCity = normalizedRemotePropertyText(record.city)
-        let trimmedState = normalizedRemotePropertyText(record.state)
-        let trimmedPostalCode = normalizedRemotePropertyText(record.postalCode)
-        let addressParts = [
-            trimmedAddressLine1,
-            [trimmedCity, trimmedState].compactMap { $0 }.joined(separator: ", "),
-            trimmedPostalCode
-        ].compactMap { value -> String? in
-            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return trimmed.isEmpty ? nil : trimmed
-        }
-
-        return Property(
-            id: record.id,
-            orgId: record.orgID,
-            folderId: normalizedRemotePropertyText(record.folderID),
-            captureProfile: CaptureProfile(storedValue: record.captureProfile),
-            clientName: normalizedRemotePropertyText(record.clientName),
-            clientPhone: normalizedRemotePropertyText(record.clientPhone),
-            clientEmail: normalizedRemotePropertyText(record.clientEmail),
-            name: record.name.trimmingCharacters(in: .whitespacesAndNewlines),
-            address: addressParts.joined(separator: ", "),
-            street: trimmedAddressLine1,
-            city: trimmedCity,
-            state: trimmedState,
-            zip: trimmedPostalCode,
-            baselineSessionID: record.baselineSessionID,
-            isArchived: record.isArchived,
-            deletedAt: record.deletedAt,
-            createdAt: createdAt,
-            updatedAt: record.updatedAt
-        )
-    }
-
     private func fetchSyncDelta(
         orgID: UUID,
         propertyCursor: Date?,
@@ -10663,30 +10627,26 @@ final class AppState: ObservableObject {
         for record in records where record.orgID == orgID {
             let existingIndex = allProperties.firstIndex(where: { $0.id == record.id })
             let existingProperty = existingIndex.flatMap { allProperties[$0] }
-            if let existingProperty,
-               !LocalConflictRules.shouldApplyPropertyLastWriteWins(
-                currentUpdatedAt: existingProperty.updatedAt,
-                incomingUpdatedAt: record.updatedAt
-               ) {
-                if let existingIndex,
-                   existingProperty.orgId != record.orgID,
-                   record.deletedAt == nil,
-                   !record.isArchived {
-                    var corrected = existingProperty
-                    corrected.orgId = record.orgID
-                    allProperties[existingIndex] = corrected
-                    applied += 1
-                    didMutateProperties = true
-                    print(
-                        "[SyncApply] action=property_org_corrected " +
-                        "propertyID=\(record.id.uuidString) " +
-                        "staleOrgID=\(existingProperty.orgId?.uuidString ?? "nil") " +
-                        "canonicalOrgID=\(record.orgID.uuidString)"
-                    )
+            let candidate: Property
+            switch propertyDeltaPlanner.plan(record: record, existing: existingProperty) {
+            case let .correctOrganization(corrected):
+                guard let existingIndex, let existingProperty else {
+                    skipped += 1
                     continue
                 }
+                allProperties[existingIndex] = corrected
+                applied += 1
+                didMutateProperties = true
+                print(
+                    "[SyncApply] action=property_org_corrected " +
+                    "propertyID=\(record.id.uuidString) " +
+                    "staleOrgID=\(existingProperty.orgId?.uuidString ?? "nil") " +
+                    "canonicalOrgID=\(record.orgID.uuidString)"
+                )
+                continue
+            case let .skip(localNewer):
                 skipped += 1
-                if existingProperty.updatedAt > record.updatedAt {
+                if localNewer {
                     print(
                         "[SyncApply] conflictsDetected=1 " +
                         "reason=local_property_newer " +
@@ -10695,12 +10655,8 @@ final class AppState: ObservableObject {
                     )
                 }
                 continue
-            }
-
-            let createdAt = existingProperty?.createdAt ?? record.createdAt
-            var candidate = propertyFromSyncDeltaRecord(record, createdAt: createdAt)
-            if candidate.captureProfile == nil {
-                candidate.captureProfile = existingProperty?.captureProfile
+            case let .upsert(projected):
+                candidate = projected
             }
 
             do {
@@ -39959,12 +39915,6 @@ final class AppState: ObservableObject {
             caches: caches,
             fingerprint: projected.fingerprint
         )
-    }
-
-    private func normalizedRemotePropertyText(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 
     private func logRemotePropertyFetchResult(
