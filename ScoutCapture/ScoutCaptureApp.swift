@@ -14560,6 +14560,17 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
+}
+
+private extension EnvironmentValues {
+    var fastLaneSessionActionPlanner: any FastLaneSessionActionPlanning {
+        get { self[FastLaneSessionActionPlannerEnvironmentKey.self] }
+        set { self[FastLaneSessionActionPlannerEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct IssueCaptureActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any IssueCaptureActionPlanning = IssueCaptureActionPlanner()
 }
@@ -14593,6 +14604,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.cameraSideControlRouter) private var sideControlRouter
     @Environment(\.guidedCaptureActionPlanner) private var guidedCaptureActionPlanner
     @Environment(\.issueCaptureActionPlanner) private var issueCaptureActionPlanner
+    @Environment(\.fastLaneSessionActionPlanner) private var sessionActionPlanner
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -15773,22 +15785,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 metadata.issueID.map(priorPhotoIdentities.flaggedIssueIDs.contains) == true
         }.count
         recordFastLaneReadyEvent("end_summary_retake_count_ready")
-        let canComplete = canRunProductionComplete
-        recordFastLaneReadyEvent("end_summary_can_complete_ready")
-        let disabledReason = fastLaneSessionActionsCompleteDisabledReason
-        recordFastLaneReadyEvent("end_summary_disabled_reason_ready")
-        let summary = FastLaneSessionActionsSummary(
-            guidedRemainingCount: isFollowUp ? 0 : fastLaneSideControlCounts.guidedRemainingCount,
-            flaggedRemainingCount: isFollowUp ? 0 : fastLaneSideControlCounts.activeIssueCount,
-            currentSessionCaptureCount: fastLaneCurrentPhotoCountForDisplay,
+        let summary = sessionActionPlanner.plan(fastLaneSessionActionInput(
             addedPhotoCount: max(0, followUpShots.count - retakenPhotoCount),
-            retakenPhotoCount: retakenPhotoCount,
-            sessionType: context.sessionType,
-            fullDocumentationMode: context.fullDocumentationMode ?? .completeCapture,
-            canComplete: canComplete,
-            isComplete: productionCompleteState.isComplete || didCompleteUpload,
-            disabledReason: disabledReason
-        )
+            retakenPhotoCount: retakenPhotoCount
+        ))
+        recordFastLaneReadyEvent("end_summary_can_complete_ready")
+        recordFastLaneReadyEvent("end_summary_disabled_reason_ready")
         recordFastLaneReadyEvent("end_summary_ready")
         return summary
     }
@@ -15837,59 +15839,27 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         return nil
     }
 
-    private var fastLaneCompletionRemainingCounts: (flagged: Int, guided: Int) {
-        if context.sessionType == .fullDocumentation && context.fullDocumentationMode == .followUp {
-            return (flagged: 0, guided: 0)
-        }
-        let guided = context.sessionType == .punchlistVisit ? 0 : fastLaneSideControlCounts.guidedRemainingCount
-        return (
-            flagged: fastLaneSideControlCounts.activeIssueCount,
-            guided: guided
-        )
-    }
-
-    private var hasFastLaneCompletionRemainingDebt: Bool {
-        let counts = fastLaneCompletionRemainingCounts
-        return AppState.sessionCompletionHasOutstandingChecklistItems(
+    private func fastLaneSessionActionInput(
+        addedPhotoCount: Int = 0,
+        retakenPhotoCount: Int = 0
+    ) -> FastLaneSessionActionInput {
+        FastLaneSessionActionInput(
             sessionType: context.sessionType,
             fullDocumentationMode: context.fullDocumentationMode ?? .completeCapture,
-            guidedRemainingCount: counts.guided,
-            flaggedRemainingCount: counts.flagged
+            guidedRemainingCount: fastLaneSideControlCounts.guidedRemainingCount,
+            flaggedRemainingCount: fastLaneSideControlCounts.activeIssueCount,
+            currentSessionCaptureCount: fastLaneCurrentPhotoCountForDisplay,
+            addedPhotoCount: addedPhotoCount,
+            retakenPhotoCount: retakenPhotoCount,
+            isVerifyingClaim: isVerifyingClaim,
+            isCaptureIntentArmed: isFastLaneCaptureIntentArmed,
+            isCompletionRunning: productionCompleteState.isRunning,
+            isComplete: productionCompleteState.isComplete || didCompleteUpload,
+            isExiting: isFastLaneExiting,
+            isSavingPhoto: isSavingFastCapture,
+            isCameraCapturing: camera.isCapturing,
+            completionStatusText: productionCompleteStatusText
         )
-    }
-
-    private var fastLaneSessionActionsCompleteDisabledReason: String? {
-        if productionCompleteState.isComplete || didCompleteUpload {
-            return "Session already completed."
-        }
-        if productionCompleteState.isRunning {
-            return productionCompleteStatusText ?? "Completion is already running."
-        }
-        if isFastLaneExiting {
-            return "Session is closing."
-        }
-        if isSavingFastCapture || camera.isCapturing {
-            return "Complete is disabled while the current photo is saving."
-        }
-        if context.fullDocumentationMode == .followUp && isFastLaneCaptureIntentArmed {
-            return "Capture or cancel the selected photo before completing this Follow-Up."
-        }
-        if fastLaneCurrentPhotoCountForDisplay == 0 {
-            let qualifier = context.sessionType == .punchlistVisit ? "new photo" : "photo"
-            return "\(AppState.sessionCompletionActionTitle(sessionType: context.sessionType)) is disabled until at least one \(qualifier) is captured."
-        }
-        if hasFastLaneCompletionRemainingDebt {
-            let counts = fastLaneCompletionRemainingCounts
-            var parts: [String] = []
-            if counts.flagged > 0 {
-                parts.append("\(counts.flagged) flagged")
-            }
-            if counts.guided > 0 {
-                parts.append("\(counts.guided) guided")
-            }
-            return "Complete is disabled until remaining \(parts.joined(separator: ", ")) items are handled."
-        }
-        return nil
     }
 
     private var fastLaneCaptureProfile: CaptureProfile {
@@ -16670,15 +16640,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private var canRunProductionComplete: Bool {
-        fastLaneCurrentPhotoCountForDisplay > 0 &&
-            !isVerifyingClaim &&
-            !hasFastLaneCompletionRemainingDebt &&
-            !(context.fullDocumentationMode == .followUp && isFastLaneCaptureIntentArmed) &&
-            !productionCompleteState.isRunning &&
-            !productionCompleteState.isComplete &&
-            !isFastLaneExiting &&
-            !isSavingFastCapture &&
-            !camera.isCapturing
+        sessionActionPlanner.plan(fastLaneSessionActionInput()).canComplete
     }
 
     private func captureFastLanePhoto() {
@@ -20789,43 +20751,6 @@ private final class FastLaneDetailTypesModel: ObservableObject {
     private func saveItems(_ items: [DetailTypeItem], key: String) {
         guard let data = try? JSONEncoder().encode(items) else { return }
         UserDefaults.standard.set(data, forKey: key)
-    }
-}
-
-private struct FastLaneSessionActionsSummary: Equatable {
-    let guidedRemainingCount: Int
-    let flaggedRemainingCount: Int
-    let currentSessionCaptureCount: Int
-    let addedPhotoCount: Int
-    let retakenPhotoCount: Int
-    let sessionType: SessionType
-    let fullDocumentationMode: FullDocumentationMode
-    let canComplete: Bool
-    let isComplete: Bool
-    let disabledReason: String?
-
-    var isPunchlistVisit: Bool {
-        sessionType == .punchlistVisit
-    }
-
-    var isFullDocumentationFollowUp: Bool {
-        sessionType == .fullDocumentation && fullDocumentationMode == .followUp
-    }
-
-    var hasCaptures: Bool {
-        currentSessionCaptureCount > 0
-    }
-
-    var exportActionTitle: String {
-        AppState.sessionCompletionActionTitle(sessionType: sessionType)
-    }
-
-    var exitActionTitle: String {
-        hasCaptures ? "Exit as Draft" : "Exit"
-    }
-
-    var isExportActionEnabled: Bool {
-        canComplete && !isComplete
     }
 }
 
