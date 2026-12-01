@@ -6817,6 +6817,7 @@ final class AppState: ObservableObject {
     private let propertyCanonicalizer: any PropertyCanonicalizing
     private let propertyRefreshChangeDetector: any PropertyRefreshChangeDetecting
     private let tenantHubProjector: any TenantHubProjecting
+    private let organizationAccessProjector: any OrganizationAccessProjecting
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7039,29 +7040,25 @@ final class AppState: ObservableObject {
     }
 
     var activeOrganization: ActiveOrganizationMembership? {
-        guard let activeOrganizationID else { return nil }
-        return accessibleOrganizations.first { $0.id == activeOrganizationID }
+        organizationAccessProjector.decision(
+            for: activeOrganizationID,
+            memberships: accessibleOrganizations
+        ).membership
     }
 
     var activeOrganizationMembershipRole: String? {
-        guard let activeOrganizationID else { return nil }
-        return accessibleOrganizations
-            .first(where: { $0.id == activeOrganizationID })?
-            .role
+        activeOrganization?.role
     }
 
     var activeOrganizationMembershipAccessScope: String? {
-        guard let activeOrganizationID else { return nil }
-        return accessibleOrganizations
-            .first(where: { $0.id == activeOrganizationID })?
-            .accessScope
+        activeOrganization?.accessScope
     }
 
     var isOwnerOfActiveOrganization: Bool {
-        guard let role = activeOrganizationMembershipRole?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
-            return false
-        }
-        return role == "owner"
+        organizationAccessProjector.decision(
+            for: activeOrganizationID,
+            memberships: accessibleOrganizations
+        ).isOwner
     }
 
     var canManageActiveOrganizationAccess: Bool {
@@ -7069,80 +7066,31 @@ final class AppState: ObservableObject {
     }
 
     var canRecoverDeletedPropertiesInActiveOrganization: Bool {
-        guard let role = activeOrganizationMembershipRole?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
-            return false
-        }
-        return role == "owner" || role == "manager"
+        organizationAccessProjector.decision(
+            for: activeOrganizationID,
+            memberships: accessibleOrganizations
+        ).canRecoverDeletedProperties
     }
 
     var organizationSelectionOptions: [Organization] {
-        if requiresAuthentication {
-            return deduplicatedOrganizationsByIDPreservingOrder(
-                accessibleOrganizations.map { membership in
-                    let localMatch = allOrganizations.first(where: { $0.id == membership.id })
-                    return Organization(
-                        id: membership.id,
-                        name: membership.name,
-                        contacts: localMatch?.contacts ?? []
-                    )
-                }
-            )
-        }
-        return deduplicatedOrganizationsByIDPreservingOrder(organizations)
-    }
-
-    private func deduplicatedOrganizationsByIDPreservingOrder(_ organizations: [Organization]) -> [Organization] {
-        var seen = Set<UUID>()
-        var output: [Organization] = []
-        output.reserveCapacity(organizations.count)
-        for organization in organizations {
-            guard seen.insert(organization.id).inserted else { continue }
-            output.append(organization)
-        }
-        return output
-    }
-
-    private static func organizationRoleSortIndex(_ role: String) -> Int {
-        switch role.lowercased() {
-        case "owner":
-            return 0
-        case "manager":
-            return 1
-        case "field":
-            return 2
-        case "viewer":
-            return 3
-        default:
-            return 99
-        }
-    }
-
-    private static func normalizedAccessScope(_ rawValue: String?) -> String {
-        let trimmed = rawValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        switch trimmed {
-        case "property":
-            return "property"
-        default:
-            return "org"
-        }
-    }
-
-    private func accessScope(for organizationID: UUID?) -> String {
-        guard let organizationID else { return "org" }
-        return Self.normalizedAccessScope(
-            accessibleOrganizations.first(where: { $0.id == organizationID })?.accessScope
+        organizationAccessProjector.selectionOptions(
+            requiresAuthentication: requiresAuthentication,
+            memberships: accessibleOrganizations,
+            localOrganizations: allOrganizations,
+            visibleOrganizations: organizations
         )
     }
 
     private func isPropertyScopedOrganization(_ organizationID: UUID?) -> Bool {
-        accessScope(for: organizationID) == "property"
+        organizationAccessProjector.decision(
+            for: organizationID,
+            memberships: accessibleOrganizations
+        ).isPropertyScoped
     }
 
     private func synchronizeAuthorizedPropertyAccessState() {
-        let membershipsByID = Dictionary(accessibleOrganizations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         authorizedPropertyIDsByOrganization = authorizedPropertyIDsByOrganization.filter { orgID, _ in
-            guard let membership = membershipsByID[orgID] else { return false }
-            return Self.normalizedAccessScope(membership.accessScope) == "property"
+            isPropertyScopedOrganization(orgID)
         }
     }
 
@@ -7243,6 +7191,7 @@ final class AppState: ObservableObject {
         propertyCanonicalizer: any PropertyCanonicalizing = PropertyCanonicalizer(),
         propertyRefreshChangeDetector: any PropertyRefreshChangeDetecting = PropertyRefreshChangeDetector(),
         tenantHubProjector: any TenantHubProjecting = TenantHubProjector(),
+        organizationAccessProjector: any OrganizationAccessProjecting = OrganizationAccessProjector(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7309,6 +7258,7 @@ final class AppState: ObservableObject {
         self.propertyCanonicalizer = propertyCanonicalizer
         self.propertyRefreshChangeDetector = propertyRefreshChangeDetector
         self.tenantHubProjector = tenantHubProjector
+        self.organizationAccessProjector = organizationAccessProjector
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -8518,7 +8468,7 @@ final class AppState: ObservableObject {
             let members = try await repository.members(orgID: activeOrganizationID)
                 .sorted { lhs, rhs in
                     if lhs.role != rhs.role {
-                        return Self.organizationRoleSortIndex(lhs.role) < Self.organizationRoleSortIndex(rhs.role)
+                        return organizationAccessProjector.roleSortIndex(lhs.role) < organizationAccessProjector.roleSortIndex(rhs.role)
                     }
                     return lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
                 }
@@ -9366,7 +9316,7 @@ final class AppState: ObservableObject {
     }
 
     func setMemberAccessScope(userID: UUID, orgID: UUID, accessScope: String) async throws {
-        let normalizedScope = Self.normalizedAccessScope(accessScope)
+        let normalizedScope = organizationAccessProjector.normalizedAccessScope(accessScope)
 #if DEBUG
         if let memberAccessScopeSetOverride {
             try await memberAccessScopeSetOverride(userID, orgID, normalizedScope)
@@ -9436,7 +9386,7 @@ final class AppState: ObservableObject {
         accessScope: String,
         grantedPropertyIDs: Set<UUID>
     ) async throws {
-        let normalizedScope = Self.normalizedAccessScope(accessScope)
+        let normalizedScope = organizationAccessProjector.normalizedAccessScope(accessScope)
         let existingGrants = try await fetchPropertyAccessGrants(for: userID, orgID: orgID)
         let grantsToCreate = grantedPropertyIDs.subtracting(existingGrants)
         let grantsToRevoke = existingGrants.subtracting(grantedPropertyIDs)
@@ -40816,7 +40766,7 @@ final class AppState: ObservableObject {
             }
         )
 
-        let subtitleOrganizationList = deduplicatedOrganizationsByIDPreservingOrder(subtitleOrganizations)
+        let subtitleOrganizationList = organizationAccessProjector.deduplicated(subtitleOrganizations)
         let organizationNameByID = subtitleOrganizationList.reduce(into: [UUID: String]()) { partial, organization in
             let name = organization.name.trimmingCharacters(in: .whitespacesAndNewlines)
             if !name.isEmpty {
