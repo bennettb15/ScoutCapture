@@ -7497,11 +7497,8 @@ struct ContentView: View {
                                 .minimumScaleFactor(0.54)
                                 .truncationMode(.tail)
 
-                            HStack(spacing: 6) {
-                                propertyOpenFreshnessHeaderIndicator
-                                punchlistVisitHeaderBadge
-                            }
-                            .frame(height: 14)
+                            punchlistVisitHeaderBadge
+                                .frame(height: 14)
                         }
                         .padding(.horizontal, titleSideInset)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -7540,19 +7537,6 @@ struct ContentView: View {
         return appState.propertyOpenFreshness(for: propertyID)
     }
 
-    private func propertyOpenFreshnessHUDColor(for status: AppState.PropertyOpenFreshnessStatus) -> Color {
-        switch status {
-        case .checkingCloudStatus, .usingLocalCache, .offline, .unknown:
-            return .white.opacity(0.72)
-        case .current:
-            return .green.opacity(0.9)
-        case .remoteUpdatesAvailable:
-            return .blue.opacity(0.95)
-        case .needsReview:
-            return .orange.opacity(0.95)
-        }
-    }
-
     @ViewBuilder
     private var punchlistVisitHeaderBadge: some View {
         if isPunchlistVisitSession {
@@ -7567,22 +7551,6 @@ struct ContentView: View {
                         .fill(Color.red.opacity(0.82))
                 )
                 .accessibilityLabel("Punchlist")
-        }
-    }
-
-    @ViewBuilder
-    private var propertyOpenFreshnessHeaderIndicator: some View {
-        if let freshness = propertyOpenFreshnessHUDSnapshot {
-            HStack(spacing: 4) {
-                Image(systemName: AppState.propertyOpenFreshnessSymbolName(for: freshness.status))
-                    .font(.system(size: 11, weight: .semibold))
-                Text(AppState.propertyOpenFreshnessDisplayLabel(for: freshness.status))
-                    .font(.system(size: 11, weight: .bold))
-            }
-            .foregroundColor(propertyOpenFreshnessHUDColor(for: freshness.status))
-            .lineLimit(1)
-            .minimumScaleFactor(0.82)
-            .accessibilityLabel("Cloud status \(AppState.propertyOpenFreshnessDisplayLabel(for: freshness.status))")
         }
     }
 

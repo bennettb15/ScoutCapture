@@ -55352,44 +55352,6 @@ final class AppState: ObservableObject {
         diagnosticErrorCategory(for: error) == .network ? .offline : .usingLocalCache
     }
 
-    nonisolated static func propertyOpenFreshnessDisplayLabel(for status: PropertyOpenFreshnessStatus) -> String {
-        switch status {
-        case .checkingCloudStatus:
-            return "Checking cloud status"
-        case .current:
-            return "Current"
-        case .usingLocalCache:
-            return "Using local cache"
-        case .remoteUpdatesAvailable:
-            return "Remote updates available"
-        case .needsReview:
-            return "Needs review"
-        case .offline:
-            return "Offline"
-        case .unknown:
-            return "Unknown"
-        }
-    }
-
-    nonisolated static func propertyOpenFreshnessSymbolName(for status: PropertyOpenFreshnessStatus) -> String {
-        switch status {
-        case .checkingCloudStatus:
-            return "icloud"
-        case .current:
-            return "checkmark.icloud"
-        case .usingLocalCache:
-            return "internaldrive"
-        case .remoteUpdatesAvailable:
-            return "arrow.down.icloud"
-        case .needsReview:
-            return "exclamationmark.icloud"
-        case .offline:
-            return "wifi.slash"
-        case .unknown:
-            return "questionmark.circle"
-        }
-    }
-
     @discardableResult
     func setPropertyCaptureProfileDefault(propertyID: UUID, profile: CaptureProfile) -> Bool {
         guard let source = properties.first(where: { $0.id == propertyID }) ??
