@@ -6818,6 +6818,7 @@ final class AppState: ObservableObject {
     private let propertyListRepositoryOverride: (any PropertyListRepository)?
     private let propertyDeltaPlanner: any PropertyDeltaPlanning
     private let propertyRefreshMerger: any PropertyRefreshMerging
+    private let propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -6982,9 +6983,6 @@ final class AppState: ObservableObject {
     private var authStateChangesTask: Task<Void, Never>?
     private var authAccessRebuildTask: Task<Void, Never>?
     private var authenticatedAccessContextGeneration: UInt64 = 0
-    private var nextPropertyRefreshToken: UInt64 = 0
-    private var newestStartedPropertyRefreshByOrg: [UUID: PropertyRefreshAuthority] = [:]
-    private var lastAppliedPropertyRefreshByOrg: [UUID: AppliedPropertyRefreshState] = [:]
     private var authorizedPropertyIDsByOrganization: [UUID: Set<UUID>] = [:]
     private var lastEnsuredUserProfileID: UUID?
     private var allProperties: [Property] = []
@@ -7239,6 +7237,7 @@ final class AppState: ObservableObject {
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
+        propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing = PropertyRefreshAuthorityManager(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7297,6 +7296,7 @@ final class AppState: ObservableObject {
         self.propertyListRepositoryOverride = propertyListRepository
         self.propertyDeltaPlanner = propertyDeltaPlanner
         self.propertyRefreshMerger = propertyRefreshMerger
+        self.propertyRefreshAuthorityManager = propertyRefreshAuthorityManager
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -8223,9 +8223,7 @@ final class AppState: ObservableObject {
         lastForegroundRemotePropertyRefreshCompletedAt = nil
         lastLiveSyncRefreshAt = nil
         lastBackgroundRefreshStartedAt = nil
-        nextPropertyRefreshToken = 0
-        newestStartedPropertyRefreshByOrg = [:]
-        lastAppliedPropertyRefreshByOrg = [:]
+        propertyRefreshAuthorityManager.reset()
         isBackgroundRefreshInFlight = false
         pendingPropertyListLoadingOrganizationID = nil
         isLoadingPropertiesForOrgSwitch = false
@@ -39675,31 +39673,18 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func orgScopedProperties(
-        in properties: [Property],
-        organizationID: UUID
-    ) -> [Property] {
-        properties.filter { $0.orgId == organizationID }
-    }
-
     private func beginPropertyRefreshAuthority(
         orgID: UUID?,
         priority: PropertyRefreshPriority,
         source: String
     ) -> PropertyRefreshAuthority {
-        nextPropertyRefreshToken &+= 1
-        let authority = PropertyRefreshAuthority(
-            token: nextPropertyRefreshToken,
+        propertyRefreshAuthorityManager.begin(
             orgID: orgID,
             priority: priority,
+            source: source,
             userID: authenticatedSupabaseUser?.id,
-            contextGeneration: authenticatedAccessContextGeneration,
-            source: source
+            contextGeneration: authenticatedAccessContextGeneration
         )
-        if let orgID {
-            newestStartedPropertyRefreshByOrg[orgID] = authority
-        }
-        return authority
     }
 
     private func shouldApplyRefreshPayload(
@@ -39707,86 +39692,14 @@ final class AppState: ObservableObject {
         authority: PropertyRefreshAuthority?,
         replacingOrganizationID: UUID?
     ) -> Bool {
-        guard let authority else {
-            return true
-        }
-
-        guard authority.userID == authenticatedSupabaseUser?.id,
-              authority.contextGeneration == authenticatedAccessContextGeneration else {
-            print(
-                "[RefreshAuthority] reject reason=stale_auth_context " +
-                "source=\(authority.source) token=\(authority.token)"
-            )
-            return false
-        }
-
-        guard let organizationID = replacingOrganizationID ?? authority.orgID else {
-            return true
-        }
-
-        let orgProperties = orgScopedProperties(in: payload.properties, organizationID: organizationID)
-        let uniquePropertyIDs = Set(orgProperties.map(\.id))
-        guard uniquePropertyIDs.count == orgProperties.count else {
-            print(
-                "[RefreshAuthority] reject reason=duplicate_property_ids " +
-                "source=\(authority.source) token=\(authority.token) " +
-                "orgID=\(organizationID.uuidString) " +
-                "orgScopedCount=\(orgProperties.count) uniqueCount=\(uniquePropertyIDs.count)"
-            )
-            return false
-        }
-
-        if let newestAuthority = newestStartedPropertyRefreshByOrg[organizationID],
-           newestAuthority.token != authority.token,
-           newestAuthority.priority.rawValue >= authority.priority.rawValue {
-            print(
-                "[RefreshAuthority] reject reason=newer_or_higher_priority_refresh_exists " +
-                "source=\(authority.source) token=\(authority.token) " +
-                "orgID=\(organizationID.uuidString) " +
-                "newestToken=\(newestAuthority.token) newestPriority=\(newestAuthority.priority.rawValue)"
-            )
-            return false
-        }
-
-        if let lastAppliedState = lastAppliedPropertyRefreshByOrg[organizationID] {
-            if lastAppliedState.fingerprint == payload.fingerprint &&
-                lastAppliedState.orgScopedCount != orgProperties.count {
-                print(
-                    "[RefreshAuthority] reject reason=fingerprint_count_mismatch " +
-                    "source=\(authority.source) token=\(authority.token) " +
-                    "orgID=\(organizationID.uuidString) " +
-                    "fingerprint=\(payload.fingerprint) " +
-                    "incomingCount=\(orgProperties.count) appliedCount=\(lastAppliedState.orgScopedCount)"
-                )
-                return false
-            }
-
-            if lastAppliedState.priority.rawValue > authority.priority.rawValue &&
-                (lastAppliedState.fingerprint != payload.fingerprint ||
-                 lastAppliedState.orgScopedCount != orgProperties.count) {
-                let isExpectedNormalFallbackRejection =
-                    authority.priority == .fallback &&
-                    authority.source == "background_fast_local"
-                if !isExpectedNormalFallbackRejection {
-                    print(
-                        "[RefreshAuthority] reject reason=lower_priority_cannot_override " +
-                        "source=\(authority.source) token=\(authority.token) " +
-                        "orgID=\(organizationID.uuidString) " +
-                        "incomingPriority=\(authority.priority.rawValue) " +
-                        "appliedPriority=\(lastAppliedState.priority.rawValue)"
-                    )
-                }
-                return false
-            }
-        }
-
-        lastAppliedPropertyRefreshByOrg[organizationID] = AppliedPropertyRefreshState(
-            token: authority.token,
-            priority: authority.priority,
+        propertyRefreshAuthorityManager.shouldApply(
+            properties: payload.properties,
             fingerprint: payload.fingerprint,
-            orgScopedCount: orgProperties.count
+            authority: authority,
+            replacingOrganizationID: replacingOrganizationID,
+            currentUserID: authenticatedSupabaseUser?.id,
+            currentContextGeneration: authenticatedAccessContextGeneration
         )
-        return true
     }
 
     private func makeRemotePropertyRefreshPayload(
@@ -51153,28 +51066,6 @@ final class AppState: ObservableObject {
         let organizations: [Organization]
         let caches: HubCachePayload
         let fingerprint: String
-    }
-
-    private enum PropertyRefreshPriority: Int {
-        case fallback = 0
-        case background = 1
-        case foreground = 2
-    }
-
-    private struct PropertyRefreshAuthority {
-        let token: UInt64
-        let orgID: UUID?
-        let priority: PropertyRefreshPriority
-        let userID: UUID?
-        let contextGeneration: UInt64
-        let source: String
-    }
-
-    private struct AppliedPropertyRefreshState {
-        let token: UInt64
-        let priority: PropertyRefreshPriority
-        let fingerprint: String?
-        let orgScopedCount: Int
     }
 
     private var isRemotePropertyRefreshEnabled: Bool {
