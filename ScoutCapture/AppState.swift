@@ -6817,6 +6817,7 @@ final class AppState: ObservableObject {
     }
     private let propertyListRepositoryOverride: (any PropertyListRepository)?
     private let propertyDeltaPlanner: any PropertyDeltaPlanning
+    private let propertyRefreshMerger: any PropertyRefreshMerging
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7237,6 +7238,7 @@ final class AppState: ObservableObject {
         repositorySetOverride: AppRepositorySet? = nil,
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
+        propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7294,6 +7296,7 @@ final class AppState: ObservableObject {
         self.cloudBackupStatus = cloudBackupManager?.status ?? Self.unavailableCloudBackupStatus
         self.propertyListRepositoryOverride = propertyListRepository
         self.propertyDeltaPlanner = propertyDeltaPlanner
+        self.propertyRefreshMerger = propertyRefreshMerger
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -51829,13 +51832,20 @@ final class AppState: ObservableObject {
         replacingOrganizationID organizationID: UUID,
         with payload: PropertyRefreshPayload
     ) -> PropertyRefreshPayload {
-        let mergedProperties = mergedBackingProperties(
-            replacingOrganizationID: organizationID,
-            with: payload.properties
+        let mergedProperties = propertyRefreshMerger.mergeProperties(
+            organizationID: organizationID,
+            remoteProperties: payload.properties,
+            localProperties: allProperties,
+            pendingArchiveStateByPropertyID: pendingPropertyArchiveStateByPropertyID(
+                replacingOrganizationID: organizationID
+            ),
+            now: Date(),
+            archivePreservationInterval: propertyArchiveLocalPreservationInterval
         )
-        let mergedOrganizations = mergedBackingOrganizations(
-            replacingOrganizationID: organizationID,
-            with: payload.organizations
+        let mergedOrganizations = propertyRefreshMerger.mergeOrganizations(
+            organizationID: organizationID,
+            remoteOrganizations: payload.organizations,
+            localOrganizations: allOrganizations
         )
         let mergedCaches = mergedBackingCaches(
             replacingOrganizationID: organizationID,
@@ -51848,48 +51858,6 @@ final class AppState: ObservableObject {
             caches: mergedCaches,
             fingerprint: payload.fingerprint
         )
-    }
-
-    private func mergedBackingProperties(
-        replacingOrganizationID organizationID: UUID,
-        with remoteProperties: [Property]
-    ) -> [Property] {
-        let localByID = Dictionary(uniqueKeysWithValues: allProperties.map { ($0.id, $0) })
-        let pendingArchiveStateByPropertyID = pendingPropertyArchiveStateByPropertyID(
-            replacingOrganizationID: organizationID
-        )
-        let now = Date()
-        let adjustedRemoteProperties = remoteProperties.map { remote in
-            if let pendingArchiveState = pendingArchiveStateByPropertyID[remote.id] {
-                var preserved = remote
-                preserved.isArchived = pendingArchiveState
-                if let local = localByID[remote.id] {
-                    preserved.updatedAt = max(local.updatedAt, remote.updatedAt)
-                }
-                return preserved
-            }
-
-            guard let local = localByID[remote.id],
-                  local.orgId == organizationID,
-                  local.deletedAt == nil,
-                  remote.deletedAt == nil,
-                  local.isArchived != remote.isArchived,
-                  local.updatedAt > remote.updatedAt,
-                  now.timeIntervalSince(local.updatedAt) <= propertyArchiveLocalPreservationInterval else {
-                return remote
-            }
-
-            var preserved = remote
-            preserved.isArchived = local.isArchived
-            preserved.updatedAt = local.updatedAt
-            return preserved
-        }
-        let remoteIDs = Set(adjustedRemoteProperties.map(\.id))
-        let preserved = allProperties.filter { property in
-            property.orgId != organizationID ||
-            ((property.deletedAt != nil || property.isArchived) && !remoteIDs.contains(property.id))
-        }
-        return (preserved + adjustedRemoteProperties).sorted(by: Self.propertyIsOrderedBefore)
     }
 
     private func pendingPropertyArchiveStateByPropertyID(
@@ -51916,22 +51884,6 @@ final class AppState: ObservableObject {
             result[propertyID] = (payload.property.isArchived, pendingUpdatedAt)
         }
         return result.mapValues(\.state)
-    }
-
-    private func mergedBackingOrganizations(
-        replacingOrganizationID organizationID: UUID,
-        with remoteOrganizations: [Organization]
-    ) -> [Organization] {
-        var merged = allOrganizations
-        guard let replacement = remoteOrganizations.first(where: { $0.id == organizationID }) else {
-            return merged
-        }
-        if let index = merged.firstIndex(where: { $0.id == organizationID }) {
-            merged[index] = replacement
-        } else {
-            merged.append(replacement)
-        }
-        return merged
     }
 
     private func mergedBackingCaches(
