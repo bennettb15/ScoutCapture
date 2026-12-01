@@ -6836,10 +6836,20 @@ final class AppState: ObservableObject {
         if let propertyStatusRepositoryOverride { return propertyStatusRepositoryOverride }
         return supabaseClient.map { SupabasePropertyStatusRepository(client: $0) }
     }
+    private let userProfileReadRepositoryOverride: (any UserProfileReadRepository)?
+    private var userProfileReadRepository: (any UserProfileReadRepository)? {
+        if let userProfileReadRepositoryOverride { return userProfileReadRepositoryOverride }
+        return supabaseClient.map { SupabaseUserProfileReadRepository(client: $0) }
+    }
     private let organizationAccessRepositoryOverride: (any OrganizationAccessRepository)?
     private var organizationAccessRepository: (any OrganizationAccessRepository)? {
         if let organizationAccessRepositoryOverride { return organizationAccessRepositoryOverride }
-        return supabaseClient.map { SupabaseOrganizationAccessRepository(client: $0) }
+        return supabaseClient.map {
+            SupabaseOrganizationAccessRepository(
+                client: $0,
+                profiles: userProfileReadRepositoryOverride ?? SupabaseUserProfileReadRepository(client: $0)
+            )
+        }
     }
     private let authenticationRepositoryOverride: (any AuthenticationRepository)?
     private var authenticationRepository: (any AuthenticationRepository)? {
@@ -7312,6 +7322,7 @@ final class AppState: ObservableObject {
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
         organizationAccessRepository: (any OrganizationAccessRepository)? = nil,
+        userProfileReadRepository: (any UserProfileReadRepository)? = nil,
         propertyStatusRepository: (any PropertyStatusRepository)? = nil,
         reportPackageRepository: (any ReportPackageRepository)? = nil,
         issueWriteRepository: (any IssueWriteRepository)? = nil,
@@ -7363,6 +7374,7 @@ final class AppState: ObservableObject {
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
         self.organizationAccessRepositoryOverride = organizationAccessRepository
+        self.userProfileReadRepositoryOverride = userProfileReadRepository
         self.propertyStatusRepositoryOverride = propertyStatusRepository
         self.reportPackageRepositoryOverride = reportPackageRepository
         self.issueWriteRepositoryOverride = issueWriteRepository
@@ -35610,32 +35622,16 @@ final class AppState: ObservableObject {
                 device: deviceDescription
             )
         }
-        guard let client = supabaseClient else {
+        guard let repository = userProfileReadRepository else {
             return combineOwnerAndDeviceDescription(
                 owner: fallbackOwnerDisplayName(for: lockedByUserID),
                 device: deviceDescription
             )
         }
 
-        struct OwnerRecord: Decodable {
-            let fullName: String?
-            let email: String?
-
-            enum CodingKeys: String, CodingKey {
-                case fullName = "full_name"
-                case email
-            }
-        }
-
-        let rows: [OwnerRecord]
+        let rows: [UserProfileReadRecord]
         do {
-            rows = try await client
-                .from("users_profile")
-                .select("full_name, email")
-                .eq("id", value: lockedByUserID.uuidString.lowercased())
-                .limit(1)
-                .execute()
-                .value
+            rows = try await repository.profiles(userIDs: [lockedByUserID])
         } catch {
             rows = []
         }
@@ -35659,6 +35655,12 @@ final class AppState: ObservableObject {
             device: deviceDescription
         )
     }
+
+#if DEBUG
+    func _debugOwnerDescriptionForTests(userID: UUID) async -> String {
+        await ownerDescription(for: userID, lockedByDeviceID: nil)
+    }
+#endif
 
     private func localOwnerDisplayName(for ownerUserID: UUID) -> String? {
         if ownerUserID == authenticatedSupabaseUser?.id {
@@ -49896,23 +49898,11 @@ final class AppState: ObservableObject {
         if let email = localOwnerEmail(for: ownerUserID) {
             return email
         }
-        guard let client = supabaseClient else {
-            return "another user"
-        }
+        guard let repository = userProfileReadRepository else { return "another user" }
 
-        struct OwnerEmailRecord: Decodable {
-            let email: String?
-        }
-
-        let rows: [OwnerEmailRecord]
+        let rows: [UserProfileReadRecord]
         do {
-            rows = try await client
-                .from("users_profile")
-                .select("email")
-                .eq("id", value: ownerUserID.uuidString.lowercased())
-                .limit(1)
-                .execute()
-                .value
+            rows = try await repository.profiles(userIDs: [ownerUserID])
         } catch {
             rows = []
         }

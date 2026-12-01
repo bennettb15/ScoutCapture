@@ -3,6 +3,7 @@ import Supabase
 
 struct SupabaseOrganizationAccessRepository: OrganizationAccessRepository {
     let client: SupabaseClient
+    let profiles: any UserProfileReadRepository
 
     private static func normalizedAccessScope(_ rawValue: String?) -> String {
         let value = rawValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -117,18 +118,6 @@ struct SupabaseOrganizationAccessRepository: OrganizationAccessRepository {
         }
     }
 
-    private struct SupabaseUserProfileRecord: Decodable {
-        let id: UUID
-        let email: String?
-        let fullName: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case email
-            case fullName = "full_name"
-        }
-    }
-
     private struct SupabasePendingInvitationRecord: Decodable {
         let id: UUID
         let orgID: UUID
@@ -225,9 +214,7 @@ struct SupabaseOrganizationAccessRepository: OrganizationAccessRepository {
             .select("user_id, role, access_scope, deleted_at")
             .eq("org_id", value: orgID.uuidString.lowercased())
             .execute().value as [SupabaseOrganizationMemberRecord]
-        let userRows = try await client.from("users_profile")
-            .select("id, email, full_name")
-            .execute().value as [SupabaseUserProfileRecord]
+        let userRows = try await profiles.profiles(userIDs: membershipRows.map(\.userID))
         let profilesByID = Dictionary(uniqueKeysWithValues: userRows.map { ($0.id, $0) })
         return membershipRows.filter { $0.deletedAt == nil }.map { row in
             let profile = profilesByID[row.userID]
