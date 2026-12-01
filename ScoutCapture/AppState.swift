@@ -5267,32 +5267,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    private struct FastRuntimeUploadIntentPayload: Encodable {
-        let orgID: String
-        let propertyID: String
-        let sessionID: String
-        let sessionType: String
-        let reportMode: String
-        let expectedShotCount: Int
-
-        enum CodingKeys: String, CodingKey {
-            case orgID = "p_org_id"
-            case propertyID = "p_property_id"
-            case sessionID = "p_session_id"
-            case sessionType = "p_session_type"
-            case reportMode = "p_report_mode"
-            case expectedShotCount = "p_expected_shot_count"
-        }
-    }
-
-    private struct FastRuntimeUploadIntentCompletionRecord: Decodable {
-        let completedSnapshotID: UUID?
-
-        enum CodingKeys: String, CodingKey {
-            case completedSnapshotID = "completed_snapshot_id"
-        }
-    }
-
     struct PropertyStatusDerivedSummary: Equatable {
         let draftBadgeDecision: Bool
         let pendingExportDecision: Bool
@@ -6821,6 +6795,11 @@ final class AppState: ObservableObject {
         if let issueReadRepositoryOverride { return issueReadRepositoryOverride }
         return supabaseClient.map { SupabaseIssueReadRepository(client: $0) }
     }
+    private let sessionUploadIntentRepositoryOverride: (any SessionUploadIntentRepository)?
+    private var sessionUploadIntentRepository: (any SessionUploadIntentRepository)? {
+        if let sessionUploadIntentRepositoryOverride { return sessionUploadIntentRepositoryOverride }
+        return supabaseClient.map { SupabaseSessionUploadIntentRepository(client: $0) }
+    }
     private let activityEventRepositoryOverride: (any ActivityEventRepository)?
     private var activityEventRepository: (any ActivityEventRepository)? {
         if let activityEventRepositoryOverride { return activityEventRepositoryOverride }
@@ -7328,6 +7307,7 @@ final class AppState: ObservableObject {
         issueWriteRepository: (any IssueWriteRepository)? = nil,
         issueReadRepository: (any IssueReadRepository)? = nil,
         activityEventRepository: (any ActivityEventRepository)? = nil,
+        sessionUploadIntentRepository: (any SessionUploadIntentRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -7380,6 +7360,7 @@ final class AppState: ObservableObject {
         self.issueWriteRepositoryOverride = issueWriteRepository
         self.issueReadRepositoryOverride = issueReadRepository
         self.activityEventRepositoryOverride = activityEventRepository
+        self.sessionUploadIntentRepositoryOverride = sessionUploadIntentRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -45106,17 +45087,17 @@ final class AppState: ObservableObject {
             // Pilot the server-owned handoff in Test Org before enabling it for
             // customer organizations. Other uploads keep their foreground path.
             if orgID.uuidString.lowercased() == "d4ba94ff-25e1-4072-aa79-9a548fcb3008" {
-                let intent = FastRuntimeUploadIntentPayload(
-                    orgID: orgID.uuidString.lowercased(),
-                    propertyID: context.propertyID.uuidString.lowercased(),
-                    sessionID: context.sessionID.uuidString.lowercased(),
-                    sessionType: context.sessionType.rawValue,
+                let intent = SessionUploadIntent(
+                    organizationID: orgID,
+                    propertyID: context.propertyID,
+                    sessionID: context.sessionID,
+                    sessionType: context.sessionType,
                     reportMode: context.sessionType == .punchlistVisit ? "punchlist" : "all",
                     expectedShotCount: preparedUploads.count
                 )
                 diagnostics.append("stage=upload_intent_register")
                 try await retryTransientUploadOperation {
-                    _ = try await (try client.rpc("register_session_upload_intent", params: intent)).execute()
+                    try await registerSessionUploadIntent(intent)
                 }
             }
 
@@ -45863,21 +45844,30 @@ final class AppState: ObservableObject {
     }
 
     @MainActor
-    private func completedBackgroundUploadSnapshotID(sessionID: UUID) async -> UUID? {
-        guard let client = supabaseClient else { return nil }
-        do {
-            let rows: [FastRuntimeUploadIntentCompletionRecord] = try await client
-                .from("session_upload_intents")
-                .select("completed_snapshot_id")
-                .eq("session_id", value: sessionID.uuidString.lowercased())
-                .limit(1)
-                .execute()
-                .value
-            return rows.first?.completedSnapshotID
-        } catch {
-            return nil
+    private func registerSessionUploadIntent(_ intent: SessionUploadIntent) async throws {
+        guard let repository = sessionUploadIntentRepository else {
+            throw NSError(domain: "ScoutCapture.SessionUploadIntent", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Upload intent service is unavailable."
+            ])
         }
+        try await repository.register(intent)
     }
+
+    @MainActor
+    private func completedBackgroundUploadSnapshotID(sessionID: UUID) async -> UUID? {
+        guard let repository = sessionUploadIntentRepository else { return nil }
+        return try? await repository.completedSnapshotID(sessionID: sessionID)
+    }
+
+#if DEBUG
+    func _debugSessionUploadIntentForTests(_ intent: SessionUploadIntent) async throws {
+        try await registerSessionUploadIntent(intent)
+    }
+
+    func _debugCompletedBackgroundUploadSnapshotIDForTests(sessionID: UUID) async -> UUID? {
+        await completedBackgroundUploadSnapshotID(sessionID: sessionID)
+    }
+#endif
 
     @MainActor
     private func processBackgroundOriginalUploadEvents() async {
