@@ -10625,138 +10625,22 @@ final class AppState: ObservableObject {
         orgID: UUID
     ) -> (applied: Int, skipped: Int) {
         guard !records.isEmpty else { return (0, 0) }
+        let result = PropertyDeltaSyncUseCase(
+            planner: propertyDeltaPlanner,
+            repository: propertyDeltaLocalRepository
+        ).apply(
+            records: records,
+            organizationID: orgID,
+            currentProperties: allProperties,
+            currentOrganizations: allOrganizations
+        )
+        guard result.didMutate else { return (result.applied, result.skipped) }
 
-        var applied = 0
-        var skipped = 0
-        var didMutateProperties = false
-
-        for record in records where record.orgID == orgID {
-            let existingIndex = allProperties.firstIndex(where: { $0.id == record.id })
-            let existingProperty = existingIndex.flatMap { allProperties[$0] }
-            let candidate: Property
-            switch propertyDeltaPlanner.plan(record: record, existing: existingProperty) {
-            case let .correctOrganization(corrected):
-                guard let existingIndex, let existingProperty else {
-                    skipped += 1
-                    continue
-                }
-                allProperties[existingIndex] = corrected
-                applied += 1
-                didMutateProperties = true
-                print(
-                    "[SyncApply] action=property_org_corrected " +
-                    "propertyID=\(record.id.uuidString) " +
-                    "staleOrgID=\(existingProperty.orgId?.uuidString ?? "nil") " +
-                    "canonicalOrgID=\(record.orgID.uuidString)"
-                )
-                continue
-            case let .skip(localNewer):
-                skipped += 1
-                if localNewer {
-                    print(
-                        "[SyncApply] conflictsDetected=1 " +
-                        "reason=local_property_newer " +
-                        "propertyID=\(record.id.uuidString) " +
-                        "orgID=\(orgID.uuidString)"
-                    )
-                }
-                continue
-            case let .upsert(projected):
-                candidate = projected
-            }
-
-            do {
-                let persisted: Property
-                if existingProperty != nil {
-                    persisted = try propertyDeltaLocalRepository.update(candidate)
-                } else {
-                    persisted = try propertyDeltaLocalRepository.create(candidate)
-                }
-
-                var canonical = persisted
-                canonical.orgId = candidate.orgId
-                canonical.folderId = candidate.folderId
-                canonical.captureProfile = candidate.captureProfile
-                canonical.clientName = candidate.clientName
-                canonical.clientPhone = candidate.clientPhone
-                canonical.clientEmail = candidate.clientEmail
-                canonical.name = candidate.name
-                canonical.address = candidate.address
-                canonical.street = candidate.street
-                canonical.city = candidate.city
-                canonical.state = candidate.state
-                canonical.zip = candidate.zip
-                canonical.baselineSessionID = candidate.baselineSessionID
-                canonical.isArchived = candidate.isArchived
-                canonical.deletedAt = candidate.deletedAt
-                canonical.createdAt = candidate.createdAt
-                canonical.updatedAt = candidate.updatedAt
-
-                if let existingIndex {
-                    allProperties[existingIndex] = canonical
-                } else {
-                    allProperties.append(canonical)
-                }
-
-                applied += 1
-                didMutateProperties = true
-            } catch PropertyDeltaLocalRepositoryError.propertyNotFound {
-                do {
-                    let persisted = try propertyDeltaLocalRepository.create(candidate)
-                    var canonical = persisted
-                    canonical.captureProfile = candidate.captureProfile
-                    canonical.createdAt = candidate.createdAt
-                    canonical.deletedAt = candidate.deletedAt
-                    canonical.updatedAt = candidate.updatedAt
-                    allProperties.append(canonical)
-                    applied += 1
-                    didMutateProperties = true
-                } catch {
-                    skipped += 1
-                    print(
-                        "[SyncApply] action=property_upsert_failed " +
-                        "propertyID=\(record.id.uuidString) " +
-                        "orgID=\(orgID.uuidString) " +
-                        "reason=\(error.localizedDescription)"
-                    )
-                }
-            } catch {
-                skipped += 1
-                print(
-                    "[SyncApply] action=property_upsert_failed " +
-                    "propertyID=\(record.id.uuidString) " +
-                    "orgID=\(orgID.uuidString) " +
-                    "reason=\(error.localizedDescription)"
-                )
-            }
-        }
-
-        guard didMutateProperties else {
-            return (applied, skipped)
-        }
-
-        allProperties.sort(by: Self.propertyIsOrderedBefore)
-        allOrganizations = (try? propertyDeltaLocalRepository.organizations()) ?? allOrganizations
-
-        // The LocalStore adapter rewrites updatedAt to "now"; repair the
-        // persisted property list once per batch so future delta comparisons remain deterministic.
-        do {
-            try propertyDeltaLocalRepository.replaceCache(
-                properties: allProperties,
-                organizations: allOrganizations
-            )
-        } catch {
-            print(
-                "[SyncApply] action=property_batch_repair_failed " +
-                "orgID=\(orgID.uuidString) " +
-                "reason=\(error.localizedDescription)"
-            )
-        }
-
+        allProperties = result.properties
+        allOrganizations = result.organizations
         let caches = makeHubCaches(for: allProperties, includeSessionDetails: false)
         applyHubCachePayload(properties: allProperties, organizations: allOrganizations, caches: caches)
-
-        return (applied, skipped)
+        return (result.applied, result.skipped)
     }
 
     @discardableResult
