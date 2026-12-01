@@ -14549,6 +14549,17 @@ private final class FastLanePriorPhotoIdentityCache {
     }
 }
 
+private struct CameraSideControlRouterEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any CameraSideControlRouting = CameraSideControlRouter()
+}
+
+private extension EnvironmentValues {
+    var cameraSideControlRouter: any CameraSideControlRouting {
+        get { self[CameraSideControlRouterEnvironmentKey.self] }
+        set { self[CameraSideControlRouterEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private struct FocusTap: Identifiable {
         let id = UUID()
@@ -14557,6 +14568,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     @EnvironmentObject private var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.cameraSideControlRouter) private var sideControlRouter
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -17984,43 +17996,27 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         shutterHaptic.impactOccurred(intensity: 0.42)
         shutterHaptic.prepare()
 
-        switch controlID {
-        case "active_issues":
-            presentFastLaneIssueList(.activeIssues)
-        case "guided":
-            guard context.sessionType != .punchlistVisit else {
-                showFastLaneSideControlToast("No guided requirements")
-                return
-            }
-            presentFastLaneGuidedChecklist()
-        case "checklist":
-            guard context.sessionType != .punchlistVisit else {
-                showFastLaneSideControlToast("Checklist is not available for Punchlist Visit")
-                return
-            }
-            presentFastLaneCoreChecklist()
-        default:
-            break
-        }
-    }
-
-    private func presentFastLaneIssueList(_ mode: FastLaneSideControlSheetMode) {
-        if isFastLaneInitialReferenceSyncPending {
-            fastLaneSideControlSheetMode = mode
-            isLoadingFastLaneSideControlSheet = true
-            return
-        }
-        let expectedEmptyText = "No active flagged issues"
-        let knownCount = fastLaneSideControlCounts.activeIssueCount
-        let cachedRows = fastLaneSideControlPayload.activeObservations
-
-        if !cachedRows.isEmpty || knownCount > 0 || !didRefreshFastLaneIssuePayload {
-            fastLaneSideControlSheetMode = mode
-            isLoadingFastLaneSideControlSheet = false
+        let state = CameraSideControlState(
+            initialReferenceSyncPending: isFastLaneInitialReferenceSyncPending,
+            activeIssueCount: fastLaneSideControlCounts.activeIssueCount,
+            cachedActiveIssueCount: fastLaneSideControlPayload.activeObservations.count,
+            didRefreshIssuePayload: didRefreshFastLaneIssuePayload,
+            guidedRemainingCount: fastLaneSideControlCounts.guidedRemainingCount,
+            cachedGuidedCount: fastLaneSideControlPayload.guidedShots.count,
+            didRefreshGuidedCounts: didRefreshFastLaneSideControlCounts
+        )
+        switch sideControlRouter.decide(
+            controlID: controlID,
+            sessionType: context.sessionType,
+            state: state
+        ) {
+        case let .activeIssues(loading):
+            fastLaneSideControlSheetMode = .activeIssues
+            isLoadingFastLaneSideControlSheet = loading
+            guard !loading else { return }
             didCheckFastLaneIssuePanelMedia = false
-            scheduleFastLaneIssuePanelMediaHydrationIfNeeded(mode: mode)
-            // The portal can change priority or trade while this camera stays
-            // open. Show cached rows immediately, then refresh their fields.
+            scheduleFastLaneIssuePanelMediaHydrationIfNeeded(mode: .activeIssues)
+            // Portal changes can update issue priority or trade while the camera is open.
             if let organizationID = appState.activeOrganizationID {
                 Task {
                     let changed = await appState.syncPortalPunchlistOperationalOverlaysForPropertyOpen(
@@ -18028,34 +18024,30 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                         activeOrganizationID: organizationID
                     )
                     guard changed, !isFastLaneExiting,
-                          fastLaneSideControlSheetMode == mode else { return }
+                          fastLaneSideControlSheetMode == .activeIssues else { return }
                     reloadFastLaneSideControlPayloadFromLocalStore(includeHistory: false)
                 }
             }
-        } else {
-            showFastLaneSideControlToast(expectedEmptyText)
-        }
-    }
-
-    private func presentFastLaneGuidedChecklist() {
-        if isFastLaneInitialReferenceSyncPending {
-            recordFastLaneReadyEvent("guided_open_pending")
+        case let .guided(loading):
+            recordFastLaneReadyEvent(loading
+                ? "guided_open_pending"
+                : "guided_open_cached_\(fastLaneSideControlPayload.guidedShots.count)")
             fastLaneSideControlSheetMode = .guided
-            isLoadingFastLaneSideControlSheet = true
-            return
-        }
-        // Camera entry and remote reconciliation keep this payload current.
-        // A full history scan here blocks the tap before the sheet can render.
-        recordFastLaneReadyEvent("guided_open_cached_\(fastLaneSideControlPayload.guidedShots.count)")
-        if !fastLaneSideControlPayload.guidedShots.isEmpty ||
-            fastLaneSideControlCounts.guidedRemainingCount > 0 ||
-            !didRefreshFastLaneSideControlCounts {
-            fastLaneSideControlSheetMode = .guided
-            isLoadingFastLaneSideControlSheet = false
+            isLoadingFastLaneSideControlSheet = loading
+            guard !loading else { return }
             didCheckFastLaneGuidedPanelMedia = false
             scheduleFastLaneGuidedPanelMediaAfterPresentation()
-        } else {
-            showFastLaneSideControlToast("No guided photos")
+        case .coreChecklist:
+            refreshFastLaneCoreChecklistRows()
+            showFastLaneCoreChecklist = true
+        case let .message(message):
+            if controlID == "guided", context.sessionType != .punchlistVisit,
+               !isFastLaneInitialReferenceSyncPending {
+                recordFastLaneReadyEvent("guided_open_cached_\(fastLaneSideControlPayload.guidedShots.count)")
+            }
+            showFastLaneSideControlToast(message)
+        case .none:
+            break
         }
     }
 
