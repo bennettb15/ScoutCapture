@@ -15512,6 +15512,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     detailType: updated.detailType ?? detailType,
                     angleIndex: fastLaneObservationTargetAngleIndex(updated)
                 ))
+            } else if case .free = fastLaneCaptureIntent {
+                // Reclassification changes angle reservations for the next
+                // free shot while the camera remains open.
+                applyFastLaneMetadataContext(fastMetadataContext)
             }
             reloadFastLaneGalleryAssets()
         } else {
