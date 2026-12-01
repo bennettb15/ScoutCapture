@@ -74,27 +74,45 @@ struct SupabaseShotWriteRepository: ShotWriteRepository {
         } else {
             linkedRows = []
         }
-        guard let source = rows.first ?? linkedRows.first else {
+        // The Guided row ID can remain the original checkpoint after a retake.
+        // Its linked shot is the current photo and owns the visible classification.
+        guard let source = linkedRows.first ?? rows.first else {
             print("[GuidedReclassification] missing_remote_shot shotID=\(shotID.uuidString)")
             return
         }
         let identity = guidedIdentity(source, fallbackShotKey: fields.shotKey)
-        let matchingLinked = linkedRows.first.flatMap { linked -> ShotReclassificationRemoteRow? in
-            linked.id != source.id && guidedIdentity(linked, fallbackShotKey: fields.shotKey) == identity ? linked : nil
+        try await updateReclassification(
+            shotID: source.id,
+            organizationID: organizationID,
+            propertyID: propertyID,
+            fields: fields,
+            identity: identity
+        )
+        if let predecessor = rows.first,
+           predecessor.id != source.id,
+           predecessor.sessionID == source.sessionID {
+            // A same-session Guided retake leaves its checkpoint ID on the
+            // prior photo. Persist the same lineage used by the local draft.
+            try await client.from("shots")
+                .update(ShotRetakeCurrentPayload(
+                    supersedesShotID: predecessor.id,
+                    lifecycleUpdatedAt: fields.updatedAt
+                ), returning: .minimal)
+                .eq("id", value: source.id.uuidString.lowercased())
+                .eq("org_id", value: organizationID.uuidString.lowercased())
+                .eq("property_id", value: propertyID.uuidString.lowercased())
+                .execute()
+            try await client.from("shots")
+                .update(ShotRetakePredecessorPayload(
+                    supersededByShotID: source.id,
+                    lifecycleUpdatedAt: fields.updatedAt
+                ), returning: .minimal)
+                .eq("id", value: predecessor.id.uuidString.lowercased())
+                .eq("org_id", value: organizationID.uuidString.lowercased())
+                .eq("property_id", value: propertyID.uuidString.lowercased())
+                .execute()
         }
-        for target in [source, matchingLinked].compactMap({ $0 }) {
-            try await updateReclassification(
-                shotID: target.id,
-                organizationID: organizationID,
-                propertyID: propertyID,
-                fields: fields,
-                identity: identity
-            )
-            print("[GuidedReclassification] synced shotID=\(target.id.uuidString)")
-        }
-        if let linked = linkedRows.first, matchingLinked == nil {
-            print("[GuidedReclassification] skipped_unrelated_linked_shot shotID=\(linked.id.uuidString)")
-        }
+        print("[GuidedReclassification] synced shotID=\(source.id.uuidString)")
     }
 
     func reclassifyFlagged(
@@ -177,6 +195,28 @@ struct SupabaseShotWriteRepository: ShotWriteRepository {
 
 private struct ShotWriteIDRow: Decodable {
     let id: UUID
+}
+
+private struct ShotRetakeCurrentPayload: Encodable {
+    let supersedesShotID: UUID
+    let lifecycleUpdatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case supersedesShotID = "supersedes_shot_id"
+        case lifecycleUpdatedAt = "lifecycle_updated_at"
+    }
+}
+
+private struct ShotRetakePredecessorPayload: Encodable {
+    let lifecycleState = "superseded"
+    let supersededByShotID: UUID
+    let lifecycleUpdatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case lifecycleState = "lifecycle_state"
+        case supersededByShotID = "superseded_by_shot_id"
+        case lifecycleUpdatedAt = "lifecycle_updated_at"
+    }
 }
 
 private struct ShotReclassificationRemoteRow: Decodable {

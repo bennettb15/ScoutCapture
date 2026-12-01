@@ -118,6 +118,17 @@ struct LocalGuidedReclassificationEditor: GuidedReclassificationEditing {
                 metadata.shots[shotIndex].angleIndex = angle
                 metadata.shots[shotIndex].shotKey = shotKey
                 metadata.shots[shotIndex].updatedAt = request.editedAt
+                // Older drafts can have a retake record whose session row lost
+                // its predecessor link. Repair the pair while editing it.
+                if let predecessorID = updatedRecord?.metadataContext?.supersedesShotID,
+                   predecessorID != linkedShotID,
+                   let predecessorIndex = metadata.shots.firstIndex(where: { $0.shotID == predecessorID }) {
+                    metadata.shots[shotIndex].supersedesShotID = predecessorID
+                    metadata.shots[predecessorIndex].lifecycleState = .superseded
+                    metadata.shots[predecessorIndex].supersededByShotID = linkedShotID
+                    metadata.shots[predecessorIndex].supersedesShotID = nil
+                    metadata.shots[predecessorIndex].lifecycleUpdatedAt = request.editedAt
+                }
             } else if updatedRecord != nil {
                 // A captured fast camera photo must have a durable session row.
                 return nil

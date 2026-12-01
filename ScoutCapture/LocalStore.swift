@@ -3199,7 +3199,7 @@ final class LocalStore {
             propertyID: shot.propertyID,
             sessionID: shot.sessionID,
             shot: shot,
-            matchMode: .replaceGuidedKey
+            matchMode: shot.supersedesShotID == nil ? .replaceGuidedKey : .append
         )
     }
 
@@ -3434,6 +3434,15 @@ final class LocalStore {
                 current: metadata.shots,
                 incoming: shot
             )
+        }
+
+        if let predecessorID = shot.supersedesShotID,
+           predecessorID != shot.shotID,
+           let predecessorIndex = metadata.shots.firstIndex(where: { $0.shotID == predecessorID }) {
+            metadata.shots[predecessorIndex].lifecycleState = .superseded
+            metadata.shots[predecessorIndex].supersededByShotID = shot.shotID
+            metadata.shots[predecessorIndex].supersedesShotID = nil
+            metadata.shots[predecessorIndex].lifecycleUpdatedAt = shot.updatedAt
         }
 
         if shotRepresentsActiveFlaggedGuidedIssue(persistedShot) {

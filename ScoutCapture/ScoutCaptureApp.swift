@@ -15463,6 +15463,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     detailType: updated.detailType ?? detailType,
                     angleIndex: max(1, updated.angleIndex ?? 1)
                 ))
+            } else if case .free = fastLaneCaptureIntent {
+                // The checklist changed the angle reservations while the free
+                // camera stayed open. Refresh the visible next-shot A label.
+                applyFastLaneMetadataContext(fastMetadataContext)
             }
             reloadFastLaneGalleryAssets()
         } else {

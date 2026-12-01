@@ -43284,7 +43284,8 @@ final class AppState: ObservableObject {
             }
         }
 
-        for shot in sources.shots where shot.shotID != excludingShotID && shot.isActiveForDefaultWorkflows {
+        for shot in sources.shots where shot.shotID != excludingShotID &&
+            shot.shotID != excludingGuidedShotID && shot.isActiveForDefaultWorkflows {
             reserve(building: shot.building, elevation: shot.elevation,
                     detailType: shot.detailType, angle: shot.angleIndex)
         }
