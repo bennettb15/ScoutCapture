@@ -6834,6 +6834,10 @@ final class AppState: ObservableObject {
             repository: LocalStoreGuidedShotRepository(store: localStore)
         )
     }
+    private let guidedReclassificationEditorOverride: (any GuidedReclassificationEditing)?
+    private var guidedReclassificationEditor: any GuidedReclassificationEditing {
+        guidedReclassificationEditorOverride ?? LocalGuidedReclassificationEditor(store: localStore)
+    }
     private let userDefaults: UserDefaults
     private let cachedDeviceIdentifier: String
     private let cloudBackupManager: CloudBackupManager?
@@ -7207,6 +7211,7 @@ final class AppState: ObservableObject {
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         guidedSkipEditor: (any GuidedSkipEditing)? = nil,
         guidedLifecycleEditor: (any GuidedLifecycleEditing)? = nil,
+        guidedReclassificationEditor: (any GuidedReclassificationEditing)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
@@ -7276,6 +7281,7 @@ final class AppState: ObservableObject {
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.guidedSkipEditorOverride = guidedSkipEditor
         self.guidedLifecycleEditorOverride = guidedLifecycleEditor
+        self.guidedReclassificationEditorOverride = guidedReclassificationEditor
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
@@ -42824,164 +42830,48 @@ final class AppState: ObservableObject {
         storageRoot: URL? = nil
     ) -> Bool {
         guard canAccessProperty(propertyID) else { return false }
-        let nextBuilding = fastRuntimeTrimmedNonEmpty(building)
-        let nextElevation = fastRuntimeTrimmedNonEmpty(CanonicalElevation.normalize(elevation) ?? elevation)
-        let nextDetail = fastRuntimeTrimmedNonEmpty(detailType)
-        guard nextBuilding != nil || nextElevation != nil || nextDetail != nil else { return false }
-
         do {
-            let previousGuidedRows = try localStore.fetchGuidedShots(propertyID: propertyID)
-            var guidedRows = previousGuidedRows
-            guard let index = guidedRows.firstIndex(where: { $0.id == guidedShotID }) else { return false }
-            let linkedShotID = guidedRows[index].shot?.id
-            guidedRows[index].building = nextBuilding ?? guidedRows[index].building
-            guidedRows[index].targetElevation = nextElevation ?? guidedRows[index].targetElevation
-            guidedRows[index].detailType = nextDetail ?? guidedRows[index].detailType
-            guidedRows[index].angleIndex = fastRuntimeNextReclassifiedAngle(
+            let durableRoot = try Self.stableFastRuntimeDraftRoot(
+                propertyID: propertyID, sessionID: sessionID
+            )
+            let request = GuidedReclassificationRequest(
                 propertyID: propertyID,
                 sessionID: sessionID,
-                building: guidedRows[index].building ?? "",
-                elevation: guidedRows[index].targetElevation ?? "",
-                detailType: guidedRows[index].detailType ?? "",
-                excludingShotID: linkedShotID,
-                excludingGuidedShotID: guidedShotID
+                guidedShotID: guidedShotID,
+                building: building,
+                elevation: elevation,
+                detailType: detailType,
+                durableDraftRoot: durableRoot,
+                activeDraftRoot: storageRoot,
+                editedAt: Date()
             )
-            let title = fastRuntimeConciseContextLabel(
-                building: guidedRows[index].building,
-                elevation: guidedRows[index].targetElevation,
-                detailType: guidedRows[index].detailType
-            )
-            if !title.isEmpty {
-                guidedRows[index].title = title
-            }
-            guidedRows[index].labelEditedAt = Date()
-            guidedRows[index].labelEditedInSessionID = sessionID
-
-            let building = guidedRows[index].building ?? ""
-            let elevation = guidedRows[index].targetElevation ?? ""
-            let detailType = guidedRows[index].detailType ?? ""
-            let angle = max(1, guidedRows[index].angleIndex ?? 1)
-            let shotKey = ShotMetadata.makeShotKey(
-                building: building, elevation: elevation,
-                detailType: detailType, angleIndex: angle
-            )
-
-            // The fast-lane record drives both current-session checklist matching
-            // and completion upload. Reclassify the existing record, never append a photo.
-            let draftRoot = try Self.stableFastRuntimeDraftRoot(
-                propertyID: propertyID, sessionID: sessionID
-            )
-            let durableRecordsURL = Self.fastRuntimeDraftMetadataURL(root: draftRoot)
-            let activeRecordsURL = storageRoot.map(Self.fastRuntimeDraftMetadataURL(root:))
-            let recordsURL = activeRecordsURL.flatMap {
-                FileManager.default.fileExists(atPath: $0.path) ? $0 : nil
-            } ?? durableRecordsURL
-            var previousRecordsData: Data?
-            var updatedRecord: FastRuntimePrototypeShotRecord?
-            var updatedRecordsData: Data?
-            if let linkedShotID, FileManager.default.fileExists(atPath: recordsURL.path) {
-                let data = try Data(contentsOf: recordsURL)
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                var records = try decoder.decode([FastRuntimePrototypeShotRecord].self, from: data)
-                if let recordIndex = records.firstIndex(where: {
-                    $0.id == linkedShotID &&
-                    $0.propertyID == propertyID &&
-                    $0.sessionID == sessionID
-                }) {
-                    guard let previousContext = records[recordIndex].metadataContext else {
-                        return false
-                    }
-                    let context = previousContext.reclassified(
-                        building: building, elevation: elevation,
-                        detailType: detailType, angleIndex: angle
-                    )
-                    records[recordIndex].metadataContext = context
-                    records[recordIndex].captureLocationMode = context.locationMode
-                    updatedRecord = records[recordIndex]
-                    previousRecordsData = data
-                    let encoder = JSONEncoder()
-                    encoder.dateEncodingStrategy = .iso8601
-                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                    updatedRecordsData = try encoder.encode(records)
-                }
-            }
-
-            var previousSessionMetadata: SessionMetadata?
-            var updatedSessionMetadata: SessionMetadata?
-            if var metadata = try? localStore.loadSessionMetadata(
-                propertyID: propertyID, sessionID: sessionID
-            ) {
-                previousSessionMetadata = metadata
-                if let linkedShotID,
-                   let shotIndex = metadata.shots.firstIndex(where: { $0.shotID == linkedShotID }) {
-                    metadata.shots[shotIndex].building = building
-                    metadata.shots[shotIndex].elevation = elevation
-                    metadata.shots[shotIndex].detailType = detailType
-                    metadata.shots[shotIndex].angleIndex = angle
-                    metadata.shots[shotIndex].shotKey = shotKey
-                    metadata.shots[shotIndex].updatedAt = Date()
-                } else if updatedRecord != nil {
-                    // A captured fast-lane photo must already have its durable session row.
-                    return false
-                }
-                if let guidedIndex = metadata.guidedShots.firstIndex(where: { $0.id == guidedShotID }) {
-                    metadata.guidedShots[guidedIndex] = guidedRows[index]
-                } else {
-                    metadata.guidedShots.append(guidedRows[index])
-                }
-                updatedSessionMetadata = metadata
-            } else if updatedRecord != nil {
-                return false
-            }
-
-            var wroteRecords = false
-            var wroteSession = false
-            do {
-                if let updatedRecordsData {
-                    try updatedRecordsData.write(to: recordsURL, options: .atomic)
-                    wroteRecords = true
-                }
-                if let updatedSessionMetadata {
-                    try localStore.saveSessionMetadataAtomically(
-                        propertyID: propertyID, sessionID: sessionID,
-                        metadata: updatedSessionMetadata
-                    )
-                    wroteSession = true
-                }
-                try localStore.saveGuidedShots(guidedRows, propertyID: propertyID)
-            } catch {
-                if wroteRecords, let previousRecordsData {
-                    try? previousRecordsData.write(to: recordsURL, options: .atomic)
-                }
-                if wroteSession, let previousSessionMetadata {
-                    try? localStore.saveSessionMetadataAtomically(
-                        propertyID: propertyID, sessionID: sessionID,
-                        metadata: previousSessionMetadata
+            guard let result = try guidedReclassificationEditor.reclassify(
+                request,
+                nextAngle: { [self] guided, building, elevation, detailType in
+                    fastRuntimeNextReclassifiedAngle(
+                        propertyID: propertyID,
+                        sessionID: sessionID,
+                        building: building,
+                        elevation: elevation,
+                        detailType: detailType,
+                        excludingShotID: guided.shot?.id,
+                        excludingGuidedShotID: guided.id
                     )
                 }
-                throw error
-            }
+            ) else { return false }
 
-            if let updatedRecord {
-                if let originalPath = guidedRows[index].shot?.imageLocalIdentifier {
-                    FastRuntimeOriginalMetadata.scheduleDurableCopy(
-                        updatedRecord, to: URL(fileURLWithPath: originalPath)
-                    )
-                } else {
-                    FastRuntimeOriginalMetadata.schedule(updatedRecord)
-                }
-            }
-            // Follow-up checklists often point at a photo from a completed visit.
-            // It has no record in this draft, but its classification still needs
-            // to reach the shared shot row before another device rebuilds Guided.
-            if linkedShotID != nil {
+            // A follow-up checkpoint may reference a completed visit's photo.
+            // Its shared shot row must follow the local reclassification.
+            if result.linkedShotID != nil {
                 scheduleGuidedReclassificationSupabaseWrite(
-                    propertyID: propertyID, shotID: guidedShotID,
-                    linkedShotID: linkedShotID,
-                    building: building, elevation: elevation,
-                    detailType: detailType, angleIndex: angle,
-                    shotKey: shotKey
+                    propertyID: propertyID,
+                    shotID: guidedShotID,
+                    linkedShotID: result.linkedShotID,
+                    building: result.building,
+                    elevation: result.elevation,
+                    detailType: result.detailType,
+                    angleIndex: result.angleIndex,
+                    shotKey: result.shotKey
                 )
             }
             return true
