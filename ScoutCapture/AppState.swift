@@ -6817,6 +6817,10 @@ final class AppState: ObservableObject {
     }
     private let propertyListRepositoryOverride: (any PropertyListRepository)?
     private let propertyDeltaPlanner: any PropertyDeltaPlanning
+    private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
+    private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
+        propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
+    }
     private let userDefaults: UserDefaults
     private let cachedDeviceIdentifier: String
     private let cloudBackupManager: CloudBackupManager?
@@ -7233,6 +7237,7 @@ final class AppState: ObservableObject {
         repositorySetOverride: AppRepositorySet? = nil,
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
+        propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
@@ -7289,6 +7294,7 @@ final class AppState: ObservableObject {
         self.cloudBackupStatus = cloudBackupManager?.status ?? Self.unavailableCloudBackupStatus
         self.propertyListRepositoryOverride = propertyListRepository
         self.propertyDeltaPlanner = propertyDeltaPlanner
+        self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
@@ -10662,9 +10668,9 @@ final class AppState: ObservableObject {
             do {
                 let persisted: Property
                 if existingProperty != nil {
-                    persisted = try localStore.updateProperty(candidate)
+                    persisted = try propertyDeltaLocalRepository.update(candidate)
                 } else {
-                    persisted = try localStore.createProperty(candidate)
+                    persisted = try propertyDeltaLocalRepository.create(candidate)
                 }
 
                 var canonical = persisted
@@ -10694,9 +10700,9 @@ final class AppState: ObservableObject {
 
                 applied += 1
                 didMutateProperties = true
-            } catch LocalStore.StoreError.propertyNotFound {
+            } catch PropertyDeltaLocalRepositoryError.propertyNotFound {
                 do {
-                    let persisted = try localStore.createProperty(candidate)
+                    let persisted = try propertyDeltaLocalRepository.create(candidate)
                     var canonical = persisted
                     canonical.captureProfile = candidate.captureProfile
                     canonical.createdAt = candidate.createdAt
@@ -10730,12 +10736,12 @@ final class AppState: ObservableObject {
         }
 
         allProperties.sort(by: Self.propertyIsOrderedBefore)
-        allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+        allOrganizations = (try? propertyDeltaLocalRepository.organizations()) ?? allOrganizations
 
-        // `LocalStore.updateProperty()` rewrites updatedAt to "now"; repair the
+        // The LocalStore adapter rewrites updatedAt to "now"; repair the
         // persisted property list once per batch so future delta comparisons remain deterministic.
         do {
-            try localStore.replacePropertyListCacheAtomically(
+            try propertyDeltaLocalRepository.replaceCache(
                 properties: allProperties,
                 organizations: allOrganizations
             )
