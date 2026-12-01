@@ -5939,55 +5939,7 @@ final class AppState: ObservableObject {
 
 
 
-    private enum RemotePropertyFetchError: LocalizedError {
-        case missingClient
-        case missingActiveOrganization
-        case timedOut
-        case emptyResponseRejected(localCacheCount: Int)
-        case orgScopeMismatch(expected: UUID, actual: UUID, propertyID: UUID)
-        case duplicatePropertyID(UUID)
-        case invalidPropertyName(UUID)
-        case invalidAddressLine1(UUID)
-        case invalidCity(UUID)
-        case invalidState(UUID)
-        case invalidPostalCode(UUID)
-        case invalidUpdatedAt(UUID)
-        case invalidCreatedAt(UUID)
-        case missingLocalCreatedAtFallback(UUID)
 
-        var errorDescription: String? {
-            switch self {
-            case .missingClient:
-                return "Supabase client is unavailable for remote property fetch."
-            case .missingActiveOrganization:
-                return "An active organization is required for remote property fetch."
-            case .timedOut:
-                return "Remote property fetch timed out after 3 seconds."
-            case let .emptyResponseRejected(localCacheCount):
-                return "Rejected empty remote property response because local cache contains \(localCacheCount) records."
-            case let .orgScopeMismatch(expected, actual, propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because org scope \(actual.uuidString) did not match active org \(expected.uuidString)."
-            case let .duplicatePropertyID(propertyID):
-                return "Rejected remote property response because duplicate property ID \(propertyID.uuidString) was detected."
-            case let .invalidPropertyName(propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because name was empty."
-            case let .invalidAddressLine1(propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because address_line1 was empty."
-            case let .invalidCity(propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because city was empty."
-            case let .invalidState(propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because state was empty."
-            case let .invalidPostalCode(propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because postal_code was empty."
-            case let .invalidUpdatedAt(propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because updated_at was invalid or unexpected."
-            case let .invalidCreatedAt(propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because created_at was invalid or unexpected."
-            case let .missingLocalCreatedAtFallback(propertyID):
-                return "Rejected remote property \(propertyID.uuidString) because created_at was null and no local createdAt fallback existed."
-            }
-        }
-    }
 
 
 
@@ -39848,103 +39800,30 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func fetchRemotePropertyList(activeOrganizationID: UUID) async throws -> [PropertyListRecord] {
+
+
+
+
+    private func propertyListUseCase() throws -> PropertyListUseCase {
         guard let repository = propertyListRepositoryOverride ?? activeRepositorySet?.propertyList else {
             throw RemotePropertyFetchError.missingClient
         }
-
-        return try await withThrowingTaskGroup(of: [PropertyListRecord].self) { group in
-            group.addTask {
-                try await repository.fetchProperties(organizationID: activeOrganizationID)
-            }
-            group.addTask {
-                try await Task.sleep(nanoseconds: 3_000_000_000)
-                throw RemotePropertyFetchError.timedOut
-            }
-
-            guard let firstResult = try await group.next() else {
-                throw RemotePropertyFetchError.timedOut
-            }
-            group.cancelAll()
-            return firstResult
-        }
+        return PropertyListUseCase(repository: repository)
     }
 
-    private func validateRemotePropertyResponse(
-        records: [PropertyListRecord],
-        localCacheCount: Int,
-        activeOrganizationID: UUID
-    ) throws -> [PropertyListRecord] {
-        if localCacheCount > 0 &&
-            records.isEmpty &&
-            !isPropertyScopedOrganization(activeOrganizationID) {
-            throw RemotePropertyFetchError.emptyResponseRejected(localCacheCount: localCacheCount)
-        }
+    private func fetchRemotePropertyList(activeOrganizationID: UUID) async throws -> [PropertyListRecord] {
+        try await propertyListUseCase().fetch(organizationID: activeOrganizationID)
+    }
 
-        var seenIDs = Set<UUID>()
-        for record in records {
-            let trimmedName = record.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedAddressLine1 = record.addressLine1.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedCity = record.city.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedState = record.state.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedPostalCode = record.postalCode.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedName.isEmpty else {
-                throw RemotePropertyFetchError.invalidPropertyName(record.id)
-            }
-            guard !trimmedAddressLine1.isEmpty else {
-                throw RemotePropertyFetchError.invalidAddressLine1(record.id)
-            }
-            guard !trimmedCity.isEmpty else {
-                throw RemotePropertyFetchError.invalidCity(record.id)
-            }
-            guard !trimmedState.isEmpty else {
-                throw RemotePropertyFetchError.invalidState(record.id)
-            }
-            guard !trimmedPostalCode.isEmpty else {
-                throw RemotePropertyFetchError.invalidPostalCode(record.id)
-            }
-            guard record.orgID == activeOrganizationID else {
-                throw RemotePropertyFetchError.orgScopeMismatch(
-                    expected: activeOrganizationID,
-                    actual: record.orgID,
-                    propertyID: record.id
-                )
-            }
-            guard seenIDs.insert(record.id).inserted else {
-                throw RemotePropertyFetchError.duplicatePropertyID(record.id)
-            }
-            guard remotePropertyDateIsValid(record.updatedAt) else {
-                logRemotePropertyTimestampIssue(
-                    kind: "updated_at",
-                    propertyID: record.id,
-                    orgID: record.orgID,
-                    value: record.updatedAt
-                )
-                throw RemotePropertyFetchError.invalidUpdatedAt(record.id)
-            }
-            if let createdAt = record.createdAt,
-               !remotePropertyDateIsValid(createdAt) {
-                logRemotePropertyTimestampIssue(
-                    kind: "created_at",
-                    propertyID: record.id,
-                    orgID: record.orgID,
-                    value: createdAt
-                )
-                throw RemotePropertyFetchError.invalidCreatedAt(record.id)
-            }
-            if let deletedAt = record.deletedAt,
-               !remotePropertyDateIsValid(deletedAt) {
-                logRemotePropertyTimestampIssue(
-                    kind: "deleted_at",
-                    propertyID: record.id,
-                    orgID: record.orgID,
-                    value: deletedAt
-                )
-                throw RemotePropertyFetchError.invalidUpdatedAt(record.id)
-            }
-        }
-
-        return records
+    private func loadRemotePropertyList(
+        activeOrganizationID: UUID,
+        localCacheCount: Int
+    ) async throws -> [PropertyListRecord] {
+        try await propertyListUseCase().load(
+            organizationID: activeOrganizationID,
+            localCacheCount: localCacheCount,
+            propertyScoped: isPropertyScopedOrganization(activeOrganizationID)
+        )
     }
 
     private func backingPropertyCount(for organizationID: UUID) -> Int {
@@ -40135,8 +40014,8 @@ final class AppState: ObservableObject {
                     propertyID: record.id
                 )
             }
-            guard remotePropertyDateIsValid(record.updatedAt) else {
-                logRemotePropertyTimestampIssue(
+            guard PropertyListUseCase.dateIsValid(record.updatedAt) else {
+                PropertyListUseCase.logInvalidTimestamp(
                     kind: "updated_at",
                     propertyID: record.id,
                     orgID: record.orgID,
@@ -40145,8 +40024,8 @@ final class AppState: ObservableObject {
                 throw RemotePropertyFetchError.invalidUpdatedAt(record.id)
             }
             if let createdAt = record.createdAt,
-               !remotePropertyDateIsValid(createdAt) {
-                logRemotePropertyTimestampIssue(
+               !PropertyListUseCase.dateIsValid(createdAt) {
+                PropertyListUseCase.logInvalidTimestamp(
                     kind: "created_at",
                     propertyID: record.id,
                     orgID: record.orgID,
@@ -40155,8 +40034,8 @@ final class AppState: ObservableObject {
                 throw RemotePropertyFetchError.invalidCreatedAt(record.id)
             }
             if let deletedAt = record.deletedAt,
-               !remotePropertyDateIsValid(deletedAt) {
-                logRemotePropertyTimestampIssue(
+               !PropertyListUseCase.dateIsValid(deletedAt) {
+                PropertyListUseCase.logInvalidTimestamp(
                     kind: "deleted_at",
                     propertyID: record.id,
                     orgID: record.orgID,
@@ -40169,14 +40048,7 @@ final class AppState: ObservableObject {
         return sortedRecords
     }
 
-    private func remotePropertyDateIsValid(_ value: Date) -> Bool {
-        let interval = value.timeIntervalSince1970
-        guard interval.isFinite else { return false }
-        guard interval > 0 else { return false }
-        let minimum = Date(timeIntervalSince1970: 946684800) // 2000-01-01T00:00:00Z
-        let maximum = Date(timeIntervalSince1970: 4_102_444_800) // 2100-01-01T00:00:00Z
-        return value >= minimum && value <= maximum
-    }
+
 
     private func resolvedRemotePropertyCreatedAt(for record: PropertyListRecord) throws -> Date {
         if let createdAt = record.createdAt {
@@ -40201,22 +40073,7 @@ final class AppState: ObservableObject {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private func logRemotePropertyTimestampIssue(
-        kind: String,
-        propertyID: UUID,
-        orgID: UUID,
-        value: Date
-    ) {
-        let formatter = ISO8601DateFormatter()
-        print(
-            "[RemotePropertyFetch] " +
-            "outcome=invalid_timestamp " +
-            "field=\(kind) " +
-            "propertyID=\(propertyID.uuidString) " +
-            "orgID=\(orgID.uuidString) " +
-            "value=\(formatter.string(from: value))"
-        )
-    }
+
 
     private func remotePropertyFingerprint(
         for records: [PropertyListRecord],
@@ -40303,11 +40160,9 @@ final class AppState: ObservableObject {
 
         do {
             let localBackingCount = backingPropertyCount(for: activeOrganizationID)
-            let records = try await fetchRemotePropertyList(activeOrganizationID: activeOrganizationID)
-            let validated = try validateRemotePropertyResponse(
-                records: records,
-                localCacheCount: localBackingCount,
-                activeOrganizationID: activeOrganizationID
+            let validated = try await loadRemotePropertyList(
+                activeOrganizationID: activeOrganizationID,
+                localCacheCount: localBackingCount
             )
             let payload = try makeRemotePropertyRefreshPayload(
                 validatedRecords: validated,
@@ -51873,11 +51728,9 @@ final class AppState: ObservableObject {
 
         do {
             let localBackingCount = backingPropertyCount(for: requestedOrganizationID)
-            let records = try await fetchRemotePropertyList(activeOrganizationID: requestedOrganizationID)
-            let validated = try validateRemotePropertyResponse(
-                records: records,
-                localCacheCount: localBackingCount,
-                activeOrganizationID: requestedOrganizationID
+            let validated = try await loadRemotePropertyList(
+                activeOrganizationID: requestedOrganizationID,
+                localCacheCount: localBackingCount
             )
             guard isCurrentAuthenticatedAccessContext(
                 userID: requestedUserID,
@@ -52018,11 +51871,9 @@ final class AppState: ObservableObject {
 
         do {
             let localBackingCount = backingPropertyCount(for: requestedOrganizationID)
-            let records = try await fetchRemotePropertyList(activeOrganizationID: requestedOrganizationID)
-            let validated = try validateRemotePropertyResponse(
-                records: records,
-                localCacheCount: localBackingCount,
-                activeOrganizationID: requestedOrganizationID
+            let validated = try await loadRemotePropertyList(
+                activeOrganizationID: requestedOrganizationID,
+                localCacheCount: localBackingCount
             )
             guard isCurrentAuthenticatedAccessContext(
                 userID: requestedUserID,
