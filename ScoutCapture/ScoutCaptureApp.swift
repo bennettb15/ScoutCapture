@@ -14560,6 +14560,17 @@ private extension EnvironmentValues {
     }
 }
 
+private struct IssueCaptureActionPlannerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any IssueCaptureActionPlanning = IssueCaptureActionPlanner()
+}
+
+private extension EnvironmentValues {
+    var issueCaptureActionPlanner: any IssueCaptureActionPlanning {
+        get { self[IssueCaptureActionPlannerEnvironmentKey.self] }
+        set { self[IssueCaptureActionPlannerEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct GuidedCaptureActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any GuidedCaptureActionPlanning = GuidedCaptureActionPlanner()
 }
@@ -14581,6 +14592,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.cameraSideControlRouter) private var sideControlRouter
     @Environment(\.guidedCaptureActionPlanner) private var guidedCaptureActionPlanner
+    @Environment(\.issueCaptureActionPlanner) private var issueCaptureActionPlanner
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -15171,10 +15183,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     fastLaneSideControlSheetMode = nil
                 },
                 onSelectIssue: { observation in
-                    armFastLaneIssueCapture(observation, mode: .activeIssues)
+                    armFastLaneIssueCapture(observation)
                 },
                 onRetakeIssue: { observation in
-                    retakeFastLaneIssueCapture(observation, mode: .activeIssues)
+                    retakeFastLaneIssueCapture(observation)
                 },
                 onReclassifyIssue: { observation, building, elevation, detailType in
                     updateFastLaneObservationClassification(
@@ -18174,67 +18186,49 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         fastLaneSideControlSheetMode = nil
     }
 
-    private func armFastLaneIssueCapture(
-        _ observation: Observation,
-        mode: ActiveIssuesSheet.Mode
-    ) {
-        fastLaneRetakeIssueID = nil
-        armFastLaneIssueCapture(
-            observation,
-            mode: mode,
-            intentSourceOverride: nil
-        )
+    private func armFastLaneIssueCapture(_ observation: Observation) {
+        applyFastLaneIssueCapturePlan(observation, request: .select)
     }
 
-    private func retakeFastLaneIssueCapture(
-        _ observation: Observation,
-        mode: ActiveIssuesSheet.Mode
-    ) {
-        fastLaneRetakeIssueID = observation.id
-        armFastLaneIssueCapture(
-            observation,
-            mode: mode,
-            intentSourceOverride: FastLaneCaptureIntent.retake(observation.linkedShotID ?? observation.id).source
-        )
+    private func retakeFastLaneIssueCapture(_ observation: Observation) {
+        applyFastLaneIssueCapturePlan(observation, request: .retake)
     }
 
-    private func armFastLaneIssueCapture(
+    private func applyFastLaneIssueCapturePlan(
         _ observation: Observation,
-        mode: ActiveIssuesSheet.Mode,
-        intentSourceOverride: String?
+        request: IssueCaptureRequest
     ) {
-        let intent: FastLaneCaptureIntent = .flagged(observation.id)
+        let plan = issueCaptureActionPlanner.plan(
+            request: request,
+            observation: observation,
+            fallback: IssueCaptureFallback(
+                building: fastMetadataContext.building,
+                elevation: fastMetadataContext.elevation,
+                detailType: fastMetadataContext.detailType,
+                detailNote: fastMetadataContext.detailNote,
+                angleIndex: fastLaneObservationTargetAngleIndex(observation)
+            )
+        )
         rememberFastLaneUnarmedMetadataIfNeeded()
         clearFastLaneArmedReferenceState()
-        fastLaneCaptureIntent = intent
-
-        let building = fastLaneTrimmedNonEmpty(observation.building) ?? fastMetadataContext.building
-        let elevation = fastLaneTrimmedNonEmpty(observation.targetElevation) ?? fastMetadataContext.elevation
-        let detailType = fastLaneTrimmedNonEmpty(observation.detailType) ?? fastMetadataContext.detailType
-        let nextMode: CameraChromeLocationMode = elevation.caseInsensitiveCompare("Interior") == .orderedSame ? .interior : .exterior
-        let note = Observation.inferredCurrentReason(
-            note: observation.currentReason ?? observation.note,
-            statement: observation.statement
-        ) ??
-            fastLaneTrimmedNonEmpty(observation.resolutionStatement) ??
-            fastLaneTrimmedNonEmpty(observation.previousReason) ??
-            fastMetadataContext.detailNote
+        fastLaneRetakeIssueID = plan.retakeIssueID
+        fastLaneCaptureIntent = .flagged(plan.issueID)
 
         applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
             captureProfile: fastLaneCaptureProfile.rawValue,
-            locationMode: nextMode.rawValue,
-            building: building,
-            elevation: elevation,
-            detailType: detailType,
-            trade: observation.trade,
-            detailNote: note,
-            priority: observation.priority,
-            angleIndex: fastLaneObservationTargetAngleIndex(observation),
+            locationMode: plan.locationMode,
+            building: plan.building,
+            elevation: plan.elevation,
+            detailType: plan.detailType,
+            trade: plan.trade,
+            detailNote: plan.detailNote,
+            priority: plan.priority,
+            angleIndex: plan.angleIndex,
             isGuided: false,
             isFlagged: true,
-            issueID: observation.id,
-            issueStatus: observation.status.issueStatusValue,
-            captureIntentSource: intentSourceOverride ?? intent.source
+            issueID: plan.issueID,
+            issueStatus: plan.issueStatus,
+            captureIntentSource: plan.captureIntentSource
         ))
         loadFastLaneArmedReference(
             from: fastLaneIssueDisplayImagePath(for: observation)
