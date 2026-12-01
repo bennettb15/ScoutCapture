@@ -14560,6 +14560,17 @@ private extension EnvironmentValues {
     }
 }
 
+private struct GuidedCaptureActionPlannerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any GuidedCaptureActionPlanning = GuidedCaptureActionPlanner()
+}
+
+private extension EnvironmentValues {
+    var guidedCaptureActionPlanner: any GuidedCaptureActionPlanning {
+        get { self[GuidedCaptureActionPlannerEnvironmentKey.self] }
+        set { self[GuidedCaptureActionPlannerEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private struct FocusTap: Identifiable {
         let id = UUID()
@@ -14569,6 +14580,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.cameraSideControlRouter) private var sideControlRouter
+    @Environment(\.guidedCaptureActionPlanner) private var guidedCaptureActionPlanner
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -18067,17 +18079,28 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func armFastLaneGuidedShot(_ guidedShot: GuidedShot) {
-        if context.sessionType == .fullDocumentation && context.fullDocumentationMode == .followUp {
+        handleFastLaneGuidedCapture(guidedShot, request: .select)
+    }
+
+    private func retakeFastLaneGuidedShot(_ guidedShot: GuidedShot) {
+        handleFastLaneGuidedCapture(guidedShot, request: .retake)
+    }
+
+    private func handleFastLaneGuidedCapture(
+        _ guidedShot: GuidedShot,
+        request: GuidedCaptureRequest
+    ) {
+        let evidence: GuidedCaptureEvidence
+        if request == .select,
+           context.sessionType == .fullDocumentation,
+           context.fullDocumentationMode == .followUp {
             let priorIdentities = fastLanePriorPhotoIdentities()
-            // A prior photo imported from another device has a persisted
-            // checkpoint even when this phone has no completed local session.
-            let persistedPredecessorID = appState.fastRuntimeGuidedPredecessorShotID(
+            // A prior photo imported from another device may have a checkpoint
+            // even when this phone has no completed local session.
+            let predecessorID = appState.fastRuntimeGuidedPredecessorShotID(
                 propertyID: context.propertyID,
                 guidedID: guidedShot.id
             )
-            let hasPriorCheckpointPhoto = persistedPredecessorID.map {
-                !fastLaneCurrentSessionShotIDs().contains($0)
-            } ?? false
             let candidate = AppState.FastRuntimeCaptureMetadataContext(
                 building: guidedShot.building,
                 elevation: guidedShot.targetElevation,
@@ -18087,53 +18110,59 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 isFlagged: false,
                 captureIntentSource: "guided"
             )
-            if hasPriorCheckpointPhoto ||
-                priorIdentities.guidedShotIDs.contains(guidedShot.id) ||
-                guidedShot.shot.map({ priorIdentities.guidedShotIDs.contains($0.id) }) == true ||
-                appState.fastRuntimeCaptureUpdatesPriorGuidedPhoto(
+            evidence = GuidedCaptureEvidence(
+                priorCheckpointShotID: predecessorID,
+                currentSessionShotIDs: fastLaneCurrentSessionShotIDs(),
+                priorGuidedShotIDs: priorIdentities.guidedShotIDs,
+                priorMetadataKeyMatches: appState.fastRuntimeCaptureUpdatesPriorGuidedPhoto(
                     candidate,
                     priorGuidedShotKeys: priorIdentities.guidedShotKeys
-                ) {
-                retakeFastLaneGuidedShot(guidedShot)
-                return
-            }
+                )
+            )
+        } else {
+            evidence = .none
         }
-        guard !guidedShot.isCompleted else {
+        let fallback = GuidedCaptureFallback(
+            building: fastMetadataContext.building,
+            elevation: fastMetadataContext.elevation,
+            detailType: fastMetadataContext.detailType
+        )
+        switch guidedCaptureActionPlanner.plan(
+            request: request,
+            guidedShot: guidedShot,
+            sessionType: context.sessionType,
+            fullDocumentationMode: context.fullDocumentationMode,
+            evidence: evidence,
+            fallback: fallback
+        ) {
+        case .alreadyCaptured:
             showFastLaneSideControlToast("Guided photo already captured")
-            return
+        case let .arm(plan):
+            armFastLaneGuidedShotUnchecked(guidedShot, plan: plan)
         }
-        fastLaneRetakeGuidedID = nil
-        armFastLaneGuidedShotUnchecked(guidedShot)
     }
 
-    private func retakeFastLaneGuidedShot(_ guidedShot: GuidedShot) {
-        fastLaneRetakeGuidedID = guidedShot.id
-        armFastLaneGuidedShotUnchecked(guidedShot)
-    }
-
-    private func armFastLaneGuidedShotUnchecked(_ guidedShot: GuidedShot) {
+    private func armFastLaneGuidedShotUnchecked(
+        _ guidedShot: GuidedShot,
+        plan: GuidedCapturePlan
+    ) {
         rememberFastLaneUnarmedMetadataIfNeeded()
         clearFastLaneArmedReferenceState()
-        fastLaneCaptureIntent = .guided(guidedShot.id)
-        let building = fastLaneTrimmedNonEmpty(guidedShot.building) ?? fastMetadataContext.building
-        let elevation = fastLaneTrimmedNonEmpty(guidedShot.targetElevation) ?? fastMetadataContext.elevation
-        let detailType = fastLaneTrimmedNonEmpty(guidedShot.detailType) ?? fastMetadataContext.detailType
-        let nextMode: CameraChromeLocationMode = elevation.caseInsensitiveCompare("Interior") == .orderedSame ? .interior : .exterior
+        fastLaneRetakeGuidedID = plan.isRetake ? plan.guidedID : nil
+        fastLaneCaptureIntent = .guided(plan.guidedID)
         applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
             captureProfile: fastLaneCaptureProfile.rawValue,
-            locationMode: nextMode.rawValue,
-            building: building,
-            elevation: elevation,
-            detailType: detailType,
+            locationMode: plan.locationMode,
+            building: plan.building,
+            elevation: plan.elevation,
+            detailType: plan.detailType,
             trade: nil,
             detailNote: nil,
             priority: nil,
-            angleIndex: max(1, guidedShot.angleIndex ?? 1),
+            angleIndex: plan.angleIndex,
             isGuided: true,
             isFlagged: false,
-            captureIntentSource: fastLaneRetakeGuidedID == guidedShot.id
-                ? FastLaneCaptureIntent.retake(guidedShot.shot?.id ?? guidedShot.id).source
-                : FastLaneCaptureIntent.guided(guidedShot.id).source
+            captureIntentSource: plan.captureIntentSource
         ))
         loadFastLaneArmedReference(
             from: fastLaneGuidedDisplayImagePath(for: guidedShot)
