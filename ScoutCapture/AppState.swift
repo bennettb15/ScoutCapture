@@ -6812,6 +6812,7 @@ final class AppState: ObservableObject {
     private let propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing
     private let hubCacheReconciler: any HubCacheReconciling
     private let hubCacheBuilder: any HubCacheBuilding
+    private let hubCacheStateReducer: any HubCacheStateReducing
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7233,6 +7234,7 @@ final class AppState: ObservableObject {
         propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing = PropertyRefreshAuthorityManager(),
         hubCacheReconciler: any HubCacheReconciling = HubCacheReconciler(),
         hubCacheBuilder: any HubCacheBuilding = HubCacheBuilder(),
+        hubCacheStateReducer: any HubCacheStateReducing = HubCacheStateReducer(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7294,6 +7296,7 @@ final class AppState: ObservableObject {
         self.propertyRefreshAuthorityManager = propertyRefreshAuthorityManager
         self.hubCacheReconciler = hubCacheReconciler
         self.hubCacheBuilder = hubCacheBuilder
+        self.hubCacheStateReducer = hubCacheStateReducer
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -59753,25 +59756,36 @@ final class AppState: ObservableObject {
         let canonicalProperties = Self.uniquePropertiesByID(properties)
         let preservedOrganizations = mergeOrganizationContacts(into: organizations)
         let canonicalCaches = hubCacheReconciler.normalize(caches)
-        if allProperties != canonicalProperties {
-            allProperties = canonicalProperties
+        let next = hubCacheStateReducer.reduce(
+            current: HubBackingState(
+                properties: allProperties,
+                organizations: allOrganizations,
+                sessionIndex: allSessionIndexByProperty,
+                drafts: allDraftSessionByProperty,
+                pending: allPendingExportSessionByProperty,
+                meta: allHubMetaByProperty
+            ),
+            properties: canonicalProperties,
+            organizations: preservedOrganizations,
+            caches: canonicalCaches
+        )
+        if allProperties != next.properties {
+            allProperties = next.properties
         }
-        if allOrganizations != preservedOrganizations {
-            allOrganizations = preservedOrganizations
+        if allOrganizations != next.organizations {
+            allOrganizations = next.organizations
         }
-        if canonicalCaches.includesSessionDetails {
-            if allSessionIndexByProperty != canonicalCaches.sessionIndex {
-                allSessionIndexByProperty = canonicalCaches.sessionIndex
-            }
-            if allDraftSessionByProperty != canonicalCaches.drafts {
-                allDraftSessionByProperty = canonicalCaches.drafts
-            }
-            if allPendingExportSessionByProperty != canonicalCaches.pending {
-                allPendingExportSessionByProperty = canonicalCaches.pending
-            }
+        if allSessionIndexByProperty != next.sessionIndex {
+            allSessionIndexByProperty = next.sessionIndex
         }
-        if allHubMetaByProperty != canonicalCaches.meta {
-            allHubMetaByProperty = canonicalCaches.meta
+        if allDraftSessionByProperty != next.drafts {
+            allDraftSessionByProperty = next.drafts
+        }
+        if allPendingExportSessionByProperty != next.pending {
+            allPendingExportSessionByProperty = next.pending
+        }
+        if allHubMetaByProperty != next.meta {
+            allHubMetaByProperty = next.meta
         }
         applyTenantScopedState()
         if canonicalCaches.includesSessionDetails {
