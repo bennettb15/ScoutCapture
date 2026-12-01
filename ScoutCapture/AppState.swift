@@ -6822,6 +6822,12 @@ final class AppState: ObservableObject {
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
     }
+    private let guidedSkipEditorOverride: (any GuidedSkipEditing)?
+    private var guidedSkipEditor: any GuidedSkipEditing {
+        guidedSkipEditorOverride ?? GuidedSkipEditor(
+            repository: LocalStoreGuidedShotRepository(store: localStore)
+        )
+    }
     private let userDefaults: UserDefaults
     private let cachedDeviceIdentifier: String
     private let cloudBackupManager: CloudBackupManager?
@@ -7193,6 +7199,7 @@ final class AppState: ObservableObject {
         tenantHubProjector: any TenantHubProjecting = TenantHubProjector(),
         organizationAccessProjector: any OrganizationAccessProjecting = OrganizationAccessProjector(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
+        guidedSkipEditor: (any GuidedSkipEditing)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
@@ -7260,6 +7267,7 @@ final class AppState: ObservableObject {
         self.tenantHubProjector = tenantHubProjector
         self.organizationAccessProjector = organizationAccessProjector
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
+        self.guidedSkipEditorOverride = guidedSkipEditor
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
@@ -42724,15 +42732,13 @@ final class AppState: ObservableObject {
     ) -> Bool {
         guard canAccessProperty(propertyID) else { return false }
         do {
-            var guidedRows = try localStore.fetchGuidedShots(propertyID: propertyID)
-            guard let index = guidedRows.firstIndex(where: { $0.id == guidedShotID }) else { return false }
-            guidedRows[index].skipReason = reason
-            guidedRows[index].skipReasonNote = reason == .other ? fastRuntimeTrimmedNonEmpty(otherNote) : nil
-            guidedRows[index].skipSessionID = sessionID
-            guidedRows[index].shot = nil
-            guidedRows[index].isCompleted = false
-            try localStore.saveGuidedShots(guidedRows, propertyID: propertyID)
-            return true
+            return try guidedSkipEditor.skip(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                guidedShotID: guidedShotID,
+                reason: reason,
+                otherNote: otherNote
+            )
         } catch {
             print("[FastLanePanel] guided_skip_failed propertyID=\(propertyID.uuidString) guidedID=\(guidedShotID.uuidString) error=\(error.localizedDescription)")
             return false
@@ -42746,13 +42752,10 @@ final class AppState: ObservableObject {
     ) -> Bool {
         guard canAccessProperty(propertyID) else { return false }
         do {
-            var guidedRows = try localStore.fetchGuidedShots(propertyID: propertyID)
-            guard let index = guidedRows.firstIndex(where: { $0.id == guidedShotID }) else { return false }
-            guidedRows[index].skipReason = nil
-            guidedRows[index].skipReasonNote = nil
-            guidedRows[index].skipSessionID = nil
-            try localStore.saveGuidedShots(guidedRows, propertyID: propertyID)
-            return true
+            return try guidedSkipEditor.undoSkip(
+                propertyID: propertyID,
+                guidedShotID: guidedShotID
+            )
         } catch {
             print("[FastLanePanel] guided_undo_skip_failed propertyID=\(propertyID.uuidString) guidedID=\(guidedShotID.uuidString) error=\(error.localizedDescription)")
             return false
