@@ -48,6 +48,21 @@ struct IssueHistoryProjector: IssueHistoryProjecting {
                 currentReason: created.afterValue
             ))
         }
+        let captureShotIDs = Set(raw.compactMap { event -> UUID? in
+            (event.kind == .captured || event.kind == .retake) ? event.shotID : nil
+        })
+        for reason in raw where reason.kind == .reasonUpdated {
+            // A reason edit made without a new photo is its own history entry.
+            // Capture-linked edits remain attached to their photo below.
+            if let shotID = reason.shotID, captureShotIDs.contains(shotID) { continue }
+            display.append(IssueHistoryDisplayEvent(
+                id: reason.id.uuidString,
+                title: "Reason Updated",
+                timestamp: reason.timestamp,
+                previousReason: reason.beforeValue,
+                currentReason: reason.afterValue
+            ))
+        }
         for capture in raw where capture.kind == .captured || capture.kind == .retake {
             if let created,
                capture.timestamp == created.timestamp,

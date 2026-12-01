@@ -65,6 +65,30 @@ final class IssueHistoryProjectorTests: XCTestCase {
         XCTAssertEqual(result.events[0].currentReason, "C")
     }
 
+    func testReasonEditWithoutPhotoAppearsAfterCreatedEvent() {
+        let createdAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let created = ObservationHistoryEvent(
+            timestamp: createdAt, kind: .created,
+            afterValue: "Replay Test"
+        )
+        let edited = ObservationHistoryEvent(
+            timestamp: createdAt.addingTimeInterval(60),
+            kind: .reasonUpdated,
+            beforeValue: "Replay Test",
+            afterValue: "2.0 Flag Edit Test",
+            field: "reason"
+        )
+        let observation = Observation(
+            propertyID: UUID(), statement: "2.0 Flag Edit Test",
+            currentReason: "2.0 Flag Edit Test",
+            historyEvents: [edited, created]
+        )
+        let result = projector.project(observation: observation, preferredTrades: [])
+        XCTAssertEqual(result.events.map(\.title), ["Reason Updated", "Created"])
+        XCTAssertEqual(result.events[0].previousReason, "Replay Test")
+        XCTAssertEqual(result.events[0].currentReason, "2.0 Flag Edit Test")
+    }
+
     func testEmptyHistoryKeepsReasonAndNoEvents() {
         let observation = Observation(
             propertyID: UUID(), statement: "Loose rail", status: .active
