@@ -6185,21 +6185,7 @@ final class AppState: ObservableObject {
 
 
 
-    private struct RemoteOnlySessionDetailObservationRecord: Decodable {
-        let id: UUID
-        let orgID: UUID?
-        let sessionID: UUID?
-        let updatedAt: Date?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case sessionID = "session_id"
-            case updatedAt = "updated_at"
-            case deletedAt = "deleted_at"
-        }
-    }
 
     private struct RemoteOnlySessionDetailRemoteSnapshot {
         let properties: [DivergenceRemotePropertyRecord]
@@ -6228,113 +6214,13 @@ final class AppState: ObservableObject {
 
 
 
-    private struct CanonicalReadRemoteObservationRecord: Decodable {
-        let id: UUID
-        let orgID: UUID?
-        let propertyID: UUID?
-        let sessionID: UUID?
-        let status: String?
-        let updatedAt: Date?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case sessionID = "session_id"
-            case status
-            case updatedAt = "updated_at"
-            case deletedAt = "deleted_at"
-        }
-    }
 
-    private struct RemoteObservationUpdateReplayRecord: Decodable {
-        let id: UUID
-        let orgID: UUID?
-        let propertyID: UUID?
-        let observationID: UUID?
-        let sessionID: UUID?
-        let shotID: UUID?
-        let updateType: String?
-        let status: String?
-        let priority: String?
-        let trade: String?
-        let updatedAt: Date?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case observationID = "observation_id"
-            case sessionID = "session_id"
-            case shotID = "shot_id"
-            case updateType = "update_type"
-            case status
-            case priority
-            case trade
-            case updatedAt = "updated_at"
-            case deletedAt = "deleted_at"
-        }
-    }
 
-    private struct RemotePortalPunchlistObservationRecord: Decodable {
-        let id: UUID
-        let propertyID: UUID?
-        let sessionID: UUID?
-        let shotID: UUID?
-        let title: String?
-        let detail: String?
-        let status: String?
-        let priority: String?
-        let trade: String?
-        let updatedAt: Date?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case propertyID = "property_id"
-            case sessionID = "session_id"
-            case shotID = "shot_id"
-            case title
-            case detail
-            case status
-            case priority
-            case trade
-            case updatedAt = "updated_at"
-            case deletedAt = "deleted_at"
-        }
-    }
 
-    private struct RemotePortalPunchlistActivityRecord: Decodable {
-        let id: UUID
-        let orgID: UUID?
-        let propertyID: UUID?
-        let observationID: UUID?
-        let shotID: UUID?
-        let activityType: String?
-        let fromValue: String?
-        let toValue: String?
-        let note: String?
-        let createdBy: UUID?
-        let createdAt: Date?
-        let deletedAt: Date?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case orgID = "org_id"
-            case propertyID = "property_id"
-            case observationID = "observation_id"
-            case shotID = "shot_id"
-            case activityType = "activity_type"
-            case fromValue = "from_value"
-            case toValue = "to_value"
-            case note
-            case createdBy = "created_by"
-            case createdAt = "created_at"
-            case deletedAt = "deleted_at"
-        }
-    }
 
     private struct PortalPunchlistLocalIssueRecord: Equatable {
         let id: UUID
@@ -7114,6 +7000,11 @@ final class AppState: ObservableObject {
         if let issueWriteRepositoryOverride { return issueWriteRepositoryOverride }
         return supabaseClient.map { SupabaseIssueWriteRepository(client: $0) }
     }
+    private let issueReadRepositoryOverride: (any IssueReadRepository)?
+    private var issueReadRepository: (any IssueReadRepository)? {
+        if let issueReadRepositoryOverride { return issueReadRepositoryOverride }
+        return supabaseClient.map { SupabaseIssueReadRepository(client: $0) }
+    }
     private let reportPackageRepositoryOverride: (any ReportPackageRepository)?
     private var reportPackageRepository: (any ReportPackageRepository)? {
         if let reportPackageRepositoryOverride { return reportPackageRepositoryOverride }
@@ -7597,6 +7488,7 @@ final class AppState: ObservableObject {
         propertyStatusRepository: (any PropertyStatusRepository)? = nil,
         reportPackageRepository: (any ReportPackageRepository)? = nil,
         issueWriteRepository: (any IssueWriteRepository)? = nil,
+        issueReadRepository: (any IssueReadRepository)? = nil,
         sessionWriteRepository: (any SessionWriteRepository)? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil,
         shotReadRepository: (any ShotReadRepository)? = nil,
@@ -7645,6 +7537,7 @@ final class AppState: ObservableObject {
         self.propertyStatusRepositoryOverride = propertyStatusRepository
         self.reportPackageRepositoryOverride = reportPackageRepository
         self.issueWriteRepositoryOverride = issueWriteRepository
+        self.issueReadRepositoryOverride = issueReadRepository
         self.sessionWriteRepositoryOverride = sessionWriteRepository
         self.sessionReadRepositoryOverride = sessionReadRepository
         self.shotReadRepositoryOverride = shotReadRepository
@@ -12517,13 +12410,7 @@ final class AppState: ObservableObject {
 
         async let observations: [RemoteOnlySessionDetailObservationRecord]? = {
             do {
-                return try await client
-                    .from("observations")
-                    .select("id, org_id, property_id, session_id, status, updated_at, deleted_at")
-                    .eq("org_id", value: orgValue)
-                    .limit(5_000)
-                    .execute()
-                    .value as [RemoteOnlySessionDetailObservationRecord]
+                return try await issueReadRepository!.remoteOnlyObservations(organizationID: activeOrganizationID)
             } catch {
                 return nil
             }
@@ -12576,7 +12463,6 @@ final class AppState: ObservableObject {
 
         let orgValue = activeOrganizationID.uuidString.lowercased()
         let propertyValue = propertyID.uuidString.lowercased()
-        let sessionValue = sessionID?.uuidString.lowercased()
 
         do {
             async let properties: [CanonicalReadRemotePropertyRecord] = client
@@ -12600,34 +12486,22 @@ final class AppState: ObservableObject {
             )
 
             async let legacyObservations: [CanonicalReadRemoteObservationRecord]? = {
-                guard let sessionValue else { return [] }
+                guard let sessionID else { return [] }
                 do {
-                    return try await client
-                        .from("observations")
-                        .select("id, org_id, property_id, session_id, status, updated_at, deleted_at")
-                        .eq("org_id", value: orgValue)
-                        .eq("session_id", value: sessionValue)
-                        .limit(5_000)
-                        .execute()
-                        .value as [CanonicalReadRemoteObservationRecord]
+                    return try await issueReadRepository!.canonicalObservations(
+                        organizationID: activeOrganizationID, sessionID: sessionID
+                    )
                 } catch {
                     return nil
                 }
             }()
 
             async let observationUpdates: [RemoteObservationUpdateReplayRecord]? = {
-                guard let sessionValue else { return [] }
+                guard let sessionID else { return [] }
                 do {
-                    return try await client
-                        .from("observation_updates")
-                        .select("id, org_id, property_id, observation_id, session_id, shot_id, update_type, status, updated_at, deleted_at")
-                        .eq("org_id", value: orgValue)
-                        .eq("property_id", value: propertyValue)
-                        .eq("session_id", value: sessionValue)
-                        .is("deleted_at", value: nil)
-                        .limit(5_000)
-                        .execute()
-                        .value as [RemoteObservationUpdateReplayRecord]
+                    return try await issueReadRepository!.canonicalObservationUpdates(
+                        organizationID: activeOrganizationID, propertyID: propertyID, sessionID: sessionID
+                    )
                 } catch {
                     return nil
                 }
@@ -12646,14 +12520,10 @@ final class AppState: ObservableObject {
                 updateObservationRecords = []
             } else {
                 do {
-                    updateObservationRecords = try await client
-                        .from("observations")
-                        .select("id, org_id, property_id, session_id, status, updated_at, deleted_at")
-                        .eq("org_id", value: orgValue)
-                        .in("id", values: updateObservationIDValues)
-                        .limit(updateObservationIDValues.count)
-                        .execute()
-                        .value as [CanonicalReadRemoteObservationRecord]
+                    updateObservationRecords = try await issueReadRepository!.observations(
+                        ids: updateObservationIDValues.compactMap(UUID.init(uuidString:)),
+                        organizationID: activeOrganizationID
+                    )
                 } catch {
                     updateObservationRecords = nil
                 }
@@ -35301,22 +35171,18 @@ final class AppState: ObservableObject {
     private func fetchObservationIDPreflightRowsIfAvailable(
         observationIDs: [UUID]
     ) async -> [CanonicalReadRemoteObservationRow]? {
-        guard backendFeatureFlags.supabaseEnabled,
+        guard backendFeatureFlags.supabaseEnabled || issueReadRepositoryOverride != nil,
               isOrganizationContextReady,
-              let client = supabaseClient else {
+              let issueReadRepository else {
             return nil
         }
-        let idValues = Array(Set(observationIDs)).map { $0.uuidString.lowercased() }.sorted()
-        guard !idValues.isEmpty else { return [] }
+        let ids = Array(Set(observationIDs)).sorted { $0.uuidString < $1.uuidString }
+        guard !ids.isEmpty else { return [] }
 
         do {
-            let observationRecords: [CanonicalReadRemoteObservationRecord] = try await client
-                .from("observations")
-                .select("id, org_id, property_id, session_id, status, updated_at, deleted_at")
-                .in("id", values: idValues)
-                .limit(idValues.count)
-                .execute()
-                .value as [CanonicalReadRemoteObservationRecord]
+            let observationRecords = try await issueReadRepository.observations(
+                ids: ids, organizationID: nil
+            )
 
             let sessionValues = Array(Set(observationRecords.compactMap(\.sessionID)))
                 .map { $0.uuidString.lowercased() }
@@ -35345,13 +35211,22 @@ final class AppState: ObservableObject {
         }
     }
 
+#if DEBUG
+    func _debugFetchIssueUpdatePreflightRowsForTests(
+        updateIDs: [UUID],
+        naturalRows: [NormalizedObservationUpdateReplayRow]
+    ) async -> [CanonicalReadRemoteObservationUpdateRow]? {
+        await fetchObservationUpdateRowsIfAvailable(updateIDs: updateIDs, naturalRows: naturalRows)
+    }
+#endif
+
     private func fetchObservationUpdateRowsIfAvailable(
         updateIDs: [UUID],
         naturalRows: [NormalizedObservationUpdateReplayRow] = []
     ) async -> [CanonicalReadRemoteObservationUpdateRow]? {
-        guard backendFeatureFlags.supabaseEnabled,
+        guard backendFeatureFlags.supabaseEnabled || issueReadRepositoryOverride != nil,
               isOrganizationContextReady,
-              let client = supabaseClient else {
+              let issueReadRepository else {
             return nil
         }
         let idValues = Array(Set(updateIDs)).map { $0.uuidString.lowercased() }.sorted()
@@ -35367,13 +35242,9 @@ final class AppState: ObservableObject {
         do {
             var recordsByID: [UUID: RemoteObservationUpdateReplayRecord] = [:]
             if !idValues.isEmpty {
-                let records: [RemoteObservationUpdateReplayRecord] = try await client
-                    .from("observation_updates")
-                    .select("id, org_id, property_id, observation_id, session_id, shot_id, update_type, status, updated_at, deleted_at")
-                    .in("id", values: idValues)
-                    .limit(idValues.count)
-                    .execute()
-                    .value as [RemoteObservationUpdateReplayRecord]
+                let records = try await issueReadRepository.observationUpdates(
+                    ids: idValues.compactMap(UUID.init(uuidString:))
+                )
                 for record in records {
                     recordsByID[record.id] = record
                 }
@@ -35381,16 +35252,11 @@ final class AppState: ObservableObject {
             if !sessionValues.isEmpty,
                !observationValues.isEmpty,
                !updateTypeValues.isEmpty {
-                let records: [RemoteObservationUpdateReplayRecord] = try await client
-                    .from("observation_updates")
-                    .select("id, org_id, property_id, observation_id, session_id, shot_id, update_type, status, updated_at, deleted_at")
-                    .in("session_id", values: sessionValues)
-                    .in("observation_id", values: observationValues)
-                    .in("update_type", values: updateTypeValues)
-                    .is("deleted_at", value: nil)
-                    .limit(5_000)
-                    .execute()
-                    .value as [RemoteObservationUpdateReplayRecord]
+                let records = try await issueReadRepository.naturalObservationUpdates(
+                    sessionIDs: sessionValues.compactMap(UUID.init(uuidString:)),
+                    observationIDs: observationValues.compactMap(UUID.init(uuidString:)),
+                    updateTypes: updateTypeValues
+                )
                 for record in records {
                     recordsByID[record.id] = record
                 }
@@ -53720,8 +53586,8 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID,
         remoteShots: [RemoteShotMetadataRecord]
     ) async -> LocalStore.PortalPunchlistOperationalOverlayApplyResult? {
-        guard backendFeatureFlags.supabaseEnabled,
-              let client = supabaseClient else {
+        guard backendFeatureFlags.supabaseEnabled || issueReadRepositoryOverride != nil,
+              let issueReadRepository else {
             print(
                 "[PortalPunchlistOverlay] propertyID=\(propertyID.uuidString) " +
                 "result=skipped reason=fetch_prereq_failed"
@@ -53732,44 +53598,15 @@ final class AppState: ObservableObject {
             // These reads have no dependency on one another. Start all three
             // before awaiting any result so camera counts wait for one round
             // trip instead of three sequential round trips.
-            async let observationRequest: [RemotePortalPunchlistObservationRecord] = try await client
-                .from("observations")
-                .select("id, property_id, session_id, shot_id, title, detail, status, priority, trade, updated_at, deleted_at")
-                .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .limit(5_000)
-                .execute()
-                .value
-            async let updateRequest: [RemoteObservationUpdateReplayRecord] = try await client
-                .from("observation_updates")
-                .select("id, org_id, property_id, observation_id, session_id, shot_id, update_type, status, priority, trade, updated_at, deleted_at")
-                .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .order("updated_at", ascending: false)
-                .limit(5_000)
-                .execute()
-                .value
-            async let activityRequest: [RemotePortalPunchlistActivityRecord] = try await client
-                .from("punchlist_activity")
-                .select("id, property_id, observation_id, shot_id, activity_type, from_value, to_value, created_at, deleted_at")
-                .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .in("activity_type", values: [
-                    "priority_changed",
-                    "trade_changed",
-                    "status_changed",
-                    "completion_submitted",
-                    "completion_approved",
-                    "completion_rejected",
-                    FieldResolutionOutcome.activityType
-                ])
-                .order("created_at", ascending: false)
-                .limit(5_000)
-                .execute()
-                .value
+            async let observationRequest = issueReadRepository.overlayObservations(
+                organizationID: activeOrganizationID, propertyID: propertyID
+            )
+            async let updateRequest = issueReadRepository.overlayUpdates(
+                organizationID: activeOrganizationID, propertyID: propertyID
+            )
+            async let activityRequest = issueReadRepository.overlayActivities(
+                organizationID: activeOrganizationID, propertyID: propertyID
+            )
 
             let observationRows: [RemotePortalPunchlistObservationRecord]
             do {
@@ -55064,8 +54901,8 @@ final class AppState: ObservableObject {
                 _ = await self?.performOfflineReplay(source: "app_issue_note_view")
             }
         }
-        guard backendFeatureFlags.supabaseEnabled,
-              supabaseClient != nil else { return localNotes }
+        guard backendFeatureFlags.supabaseEnabled || issueReadRepositoryOverride != nil,
+              issueReadRepository != nil else { return localNotes }
 
         let startedAt = Date()
 #if DEBUG
@@ -55075,22 +54912,10 @@ final class AppState: ObservableObject {
         )
 #endif
         do {
-            guard let client = supabaseClient else { return localNotes }
-            let activityRows: [RemotePortalPunchlistActivityRecord] = try await client
-                .from("punchlist_activity")
-                .select("id, org_id, property_id, observation_id, shot_id, activity_type, from_value, to_value, note, created_by, created_at, deleted_at")
-                .eq("org_id", value: activeOrganizationID.uuidString.lowercased())
-                .eq("property_id", value: propertyID.uuidString.lowercased())
-                .is("deleted_at", value: nil)
-                .in("activity_type", values: [
-                    "note_added",
-                    "completion_submitted",
-                    "completion_approved"
-                ])
-                .order("created_at", ascending: false)
-                .limit(5_000)
-                .execute()
-                .value
+            guard let issueReadRepository else { return localNotes }
+            let activityRows = try await issueReadRepository.noteActivities(
+                organizationID: activeOrganizationID, propertyID: propertyID
+            )
             let remoteShots: [RemoteShotMetadataRecord]
             do {
                 remoteShots = try await fetchRemotePortalPunchlistShotMetadataRows(

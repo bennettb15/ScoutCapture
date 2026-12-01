@@ -2615,7 +2615,7 @@ struct PortalPunchlistOperationalOverlay: Equatable {
     nonisolated init(
         issueID: UUID?,
         propertyID: UUID,
-        status: Observation.Status? = .active,
+        status: Observation.Status? = nil,
         reason: String? = nil,
         priority: String? = nil,
         trade: String? = nil,

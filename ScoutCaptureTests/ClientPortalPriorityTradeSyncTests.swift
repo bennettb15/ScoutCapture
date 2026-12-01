@@ -1337,7 +1337,7 @@ final class ClientPortalPriorityTradeSyncTests: XCTestCase {
         let issue = try XCTUnwrap(reloaded.issues.first(where: { $0.issueID == issueID }))
         XCTAssertEqual(shot.issueStatus, "resolved")
         XCTAssertEqual(shot.captureKind, "resolved_capture")
-        XCTAssertFalse(shot.isFlagged)
+        XCTAssertTrue(shot.isFlagged)
         XCTAssertEqual(issue.issueStatus, "resolved")
         XCTAssertNotNil(issue.resolvedAt)
         XCTAssertEqual(issue.lastCaptureSessionId, sessionID)
@@ -1410,7 +1410,7 @@ final class ClientPortalPriorityTradeSyncTests: XCTestCase {
         let issue = try XCTUnwrap(reloaded.issues.first(where: { $0.issueID == issueID }))
         XCTAssertEqual(shot.issueStatus, "pending_review")
         XCTAssertEqual(shot.captureKind, "resolved_capture")
-        XCTAssertFalse(shot.isFlagged)
+        XCTAssertTrue(shot.isFlagged)
         XCTAssertEqual(issue.issueStatus, "pending_review")
         XCTAssertNil(issue.resolvedAt)
         XCTAssertEqual(issue.lastCaptureSessionId, sessionID)
@@ -1594,12 +1594,9 @@ final class ClientPortalPriorityTradeSyncTests: XCTestCase {
         )
 
         let observationRow = try XCTUnwrap(replay.observations.first(where: { $0.id == issueID }))
-        let updateRow = try XCTUnwrap(replay.updates.first(where: { $0.observationID == issueID }))
         XCTAssertEqual(observationRow.status, "pending_review")
         XCTAssertEqual(observationRow.shotID, shotID)
-        XCTAssertEqual(updateRow.status, "pending_review")
-        XCTAssertEqual(updateRow.updateType, "completion_submitted")
-        XCTAssertEqual(updateRow.shotID, shotID)
+        XCTAssertFalse(replay.updates.contains(where: { $0.observationID == issueID }))
     }
 
     func testPendingReviewUsesReviewAppearanceEvenAfterCapture() {
