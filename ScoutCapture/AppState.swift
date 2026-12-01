@@ -6816,6 +6816,7 @@ final class AppState: ObservableObject {
     private let organizationContactPreserver: any OrganizationContactPreserving
     private let propertyCanonicalizer: any PropertyCanonicalizing
     private let propertyRefreshChangeDetector: any PropertyRefreshChangeDetecting
+    private let tenantHubProjector: any TenantHubProjecting
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -7241,6 +7242,7 @@ final class AppState: ObservableObject {
         organizationContactPreserver: any OrganizationContactPreserving = OrganizationContactPreserver(),
         propertyCanonicalizer: any PropertyCanonicalizing = PropertyCanonicalizer(),
         propertyRefreshChangeDetector: any PropertyRefreshChangeDetecting = PropertyRefreshChangeDetector(),
+        tenantHubProjector: any TenantHubProjecting = TenantHubProjector(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7306,6 +7308,7 @@ final class AppState: ObservableObject {
         self.organizationContactPreserver = organizationContactPreserver
         self.propertyCanonicalizer = propertyCanonicalizer
         self.propertyRefreshChangeDetector = propertyRefreshChangeDetector
+        self.tenantHubProjector = tenantHubProjector
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
@@ -9511,17 +9514,39 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func tenantHubAccessScope() -> TenantHubAccessScope {
+        let organizationID = activeOrganizationID
+        return TenantHubAccessScope(
+            requiresAuthentication: requiresAuthentication,
+            organizationID: organizationID,
+            propertyScoped: isPropertyScopedOrganization(organizationID),
+            authorizedPropertyIDs: organizationID.flatMap {
+                authorizedPropertyIDsByOrganization[$0]
+            } ?? []
+        )
+    }
+
     private func applyTenantScopedState() {
-        let scopedOrganizations = scopedOrganizations(from: allOrganizations)
-        let scopedProperties = scopedProperties(from: allProperties)
-        let scopedPropertyIDs = Set(scopedProperties.map(\.id))
-        let scopedSessionIndex = allSessionIndexByProperty
-            .filter { scopedPropertyIDs.contains($0.key) }
-            .mapValues { sessions in Self.uniqueSessionsByID(sessions).filter { $0.deletedAt == nil } }
-        let scopedDrafts = allDraftSessionByProperty.filter { scopedPropertyIDs.contains($0.key) && $0.value.deletedAt == nil }
-        let scopedPending = allPendingExportSessionByProperty.filter { scopedPropertyIDs.contains($0.key) && $0.value.deletedAt == nil }
-        let scopedMeta = allHubMetaByProperty.filter { scopedPropertyIDs.contains($0.key) }
-        let scopedSessionIDs = Set(scopedSessionIndex.values.flatMap { $0.map(\.id) })
+        let projection = tenantHubProjector.project(
+            backing: HubBackingState(
+                properties: allProperties,
+                organizations: allOrganizations,
+                sessionIndex: allSessionIndexByProperty,
+                drafts: allDraftSessionByProperty,
+                pending: allPendingExportSessionByProperty,
+                meta: allHubMetaByProperty
+            ),
+            access: tenantHubAccessScope(),
+            canonicalizer: propertyCanonicalizer
+        )
+        let scopedOrganizations = projection.organizations
+        let scopedProperties = projection.properties
+        let scopedSessionIndex = projection.sessionIndex
+        let scopedDrafts = projection.drafts
+        let scopedPending = projection.pending
+        let scopedMeta = projection.meta
+        let scopedPropertyIDs = projection.propertyIDs
+        let scopedSessionIDs = projection.sessionIDs
         refreshLightweightPropertyRowCloudStatusCache(downloadTimeout: 0)
         refreshPropertyRowSubtitleCache(
             properties: scopedProperties,
@@ -9603,22 +9628,12 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func scopedOrganizations(from organizations: [Organization]) -> [Organization] {
-        guard requiresAuthentication else { return organizations }
-        guard let activeOrganizationID else { return [] }
-        return organizations.filter { $0.id == activeOrganizationID }
-    }
-
     private func scopedProperties(from properties: [Property]) -> [Property] {
-        let uniqueProperties = propertyCanonicalizer.canonicalize(properties)
-        guard requiresAuthentication else { return uniqueProperties.filter { $0.deletedAt == nil } }
-        guard let activeOrganizationID else { return [] }
-        let orgScoped = uniqueProperties.filter { $0.orgId == activeOrganizationID && $0.deletedAt == nil }
-        guard isPropertyScopedOrganization(activeOrganizationID) else {
-            return orgScoped
-        }
-        let authorizedIDs = authorizedPropertyIDsByOrganization[activeOrganizationID] ?? []
-        return orgScoped.filter { authorizedIDs.contains($0.id) }
+        tenantHubProjector.visibleProperties(
+            from: properties,
+            access: tenantHubAccessScope(),
+            canonicalizer: propertyCanonicalizer
+        )
     }
 
     private func scopedArchivedProperties(from properties: [Property]) -> [Property] {
