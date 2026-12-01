@@ -6784,110 +6784,94 @@ final class AppState: ObservableObject {
 
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
-    private var supabaseClient: SupabaseClient?
+    private var supabaseClient: SupabaseClient? {
+        didSet {
+            repositorySet = supabaseClient.map {
+                SupabaseRepositoryComposition.make(
+                    client: $0,
+                    configuration: supabaseConfiguration,
+                    authenticationOverride: authenticationRepositoryOverride,
+                    userProfileReadOverride: userProfileReadRepositoryOverride
+                )
+            }
+        }
+    }
+    private var repositorySet: AppRepositorySet?
+    private let repositorySetOverride: AppRepositorySet?
+    private var activeRepositorySet: AppRepositorySet? { repositorySetOverride ?? repositorySet }
     private let issueWriteRepositoryOverride: (any IssueWriteRepository)?
     private var issueWriteRepository: (any IssueWriteRepository)? {
-        if let issueWriteRepositoryOverride { return issueWriteRepositoryOverride }
-        return supabaseClient.map { SupabaseIssueWriteRepository(client: $0) }
+        issueWriteRepositoryOverride ?? activeRepositorySet?.issueWrite
     }
     private let issueReadRepositoryOverride: (any IssueReadRepository)?
     private var issueReadRepository: (any IssueReadRepository)? {
-        if let issueReadRepositoryOverride { return issueReadRepositoryOverride }
-        return supabaseClient.map { SupabaseIssueReadRepository(client: $0) }
+        issueReadRepositoryOverride ?? activeRepositorySet?.issueRead
     }
     private let fieldResolutionPolicyRepositoryOverride: (any FieldResolutionPolicyRepository)?
     private var fieldResolutionPolicyRepository: (any FieldResolutionPolicyRepository)? {
-        if let fieldResolutionPolicyRepositoryOverride { return fieldResolutionPolicyRepositoryOverride }
-        return supabaseClient.map { SupabaseFieldResolutionPolicyRepository(client: $0) }
+        fieldResolutionPolicyRepositoryOverride ?? activeRepositorySet?.fieldResolutionPolicy
     }
     private let sessionUploadIntentRepositoryOverride: (any SessionUploadIntentRepository)?
     private var sessionUploadIntentRepository: (any SessionUploadIntentRepository)? {
-        if let sessionUploadIntentRepositoryOverride { return sessionUploadIntentRepositoryOverride }
-        return supabaseClient.map { SupabaseSessionUploadIntentRepository(client: $0) }
+        sessionUploadIntentRepositoryOverride ?? activeRepositorySet?.sessionUploadIntent
     }
     private let activityEventRepositoryOverride: (any ActivityEventRepository)?
     private var activityEventRepository: (any ActivityEventRepository)? {
-        if let activityEventRepositoryOverride { return activityEventRepositoryOverride }
-        return supabaseClient.map { SupabaseActivityEventRepository(client: $0) }
+        activityEventRepositoryOverride ?? activeRepositorySet?.activityEvent
     }
     private let reportPackageRepositoryOverride: (any ReportPackageRepository)?
     private var reportPackageRepository: (any ReportPackageRepository)? {
-        if let reportPackageRepositoryOverride { return reportPackageRepositoryOverride }
-        return supabaseClient.map { SupabaseReportPackageRepository(client: $0) }
+        reportPackageRepositoryOverride ?? activeRepositorySet?.reportPackage
     }
     private let propertyStatusRepositoryOverride: (any PropertyStatusRepository)?
     private var propertyStatusRepository: (any PropertyStatusRepository)? {
-        if let propertyStatusRepositoryOverride { return propertyStatusRepositoryOverride }
-        return supabaseClient.map { SupabasePropertyStatusRepository(client: $0) }
+        propertyStatusRepositoryOverride ?? activeRepositorySet?.propertyStatus
     }
     private let userProfileReadRepositoryOverride: (any UserProfileReadRepository)?
     private var userProfileReadRepository: (any UserProfileReadRepository)? {
-        if let userProfileReadRepositoryOverride { return userProfileReadRepositoryOverride }
-        return supabaseClient.map { SupabaseUserProfileReadRepository(client: $0) }
+        userProfileReadRepositoryOverride ?? activeRepositorySet?.userProfileRead
     }
     private let organizationAccessRepositoryOverride: (any OrganizationAccessRepository)?
     private var organizationAccessRepository: (any OrganizationAccessRepository)? {
-        if let organizationAccessRepositoryOverride { return organizationAccessRepositoryOverride }
-        return supabaseClient.map {
-            SupabaseOrganizationAccessRepository(
-                client: $0,
-                profiles: userProfileReadRepositoryOverride ?? SupabaseUserProfileReadRepository(client: $0)
-            )
-        }
+        organizationAccessRepositoryOverride ?? activeRepositorySet?.organizationAccess
     }
     private let authenticationRepositoryOverride: (any AuthenticationRepository)?
     private var authenticationRepository: (any AuthenticationRepository)? {
-        if let authenticationRepositoryOverride { return authenticationRepositoryOverride }
-        return supabaseClient.map {
-            SupabaseAuthenticationRepository(client: $0, configuration: supabaseConfiguration)
-        }
+        authenticationRepositoryOverride ?? activeRepositorySet?.authentication
     }
     private let sessionReadRepositoryOverride: (any SessionReadRepository)?
     private var sessionReadRepository: (any SessionReadRepository)? {
-        if let sessionReadRepositoryOverride { return sessionReadRepositoryOverride }
-        return supabaseClient.map { SupabaseSessionReadRepository(client: $0) }
+        sessionReadRepositoryOverride ?? activeRepositorySet?.sessionRead
     }
     private let sessionWriteRepositoryOverride: (any SessionWriteRepository)?
     private var sessionWriteRepository: (any SessionWriteRepository)? {
-        if let sessionWriteRepositoryOverride { return sessionWriteRepositoryOverride }
-        return supabaseClient.map { SupabaseSessionWriteRepository(client: $0) }
+        sessionWriteRepositoryOverride ?? activeRepositorySet?.sessionWrite
     }
     private let shotReadRepositoryOverride: (any ShotReadRepository)?
     private var shotReadRepository: (any ShotReadRepository)? {
-        if let shotReadRepositoryOverride { return shotReadRepositoryOverride }
-        return supabaseClient.map { SupabaseShotReadRepository(client: $0) }
+        shotReadRepositoryOverride ?? activeRepositorySet?.shotRead
     }
     private let mediaTransferRepositoryOverride: (any MediaTransferRepository)?
     private var mediaTransferRepository: (any MediaTransferRepository)? {
-        if let mediaTransferRepositoryOverride { return mediaTransferRepositoryOverride }
-        guard let client = supabaseClient,
-              let authentication = authenticationRepository else { return nil }
-        return SupabaseMediaTransferRepository(
-            client: client, configuration: supabaseConfiguration,
-            authentication: authentication
-        )
+        mediaTransferRepositoryOverride ?? activeRepositorySet?.mediaTransfer
     }
     private let draftCheckpointRepositoryOverride: (any DraftCheckpointRepository)?
     private var draftCheckpointRepository: (any DraftCheckpointRepository)? {
-        if let draftCheckpointRepositoryOverride { return draftCheckpointRepositoryOverride }
-        return supabaseClient.map { SupabaseDraftCheckpointRepository(client: $0) }
+        draftCheckpointRepositoryOverride ?? activeRepositorySet?.draftCheckpoint
     }
     private let shotWriteRepositoryOverride: (any ShotWriteRepository)?
     private var shotWriteRepository: (any ShotWriteRepository)? {
-        if let shotWriteRepositoryOverride { return shotWriteRepositoryOverride }
-        return supabaseClient.map { SupabaseShotWriteRepository(client: $0) }
+        shotWriteRepositoryOverride ?? activeRepositorySet?.shotWrite
     }
     private let propertyWriteRepositoryOverride: (any PropertyWriteRepository)?
     private var propertyWriteRepository: (any PropertyWriteRepository)? {
-        if let propertyWriteRepositoryOverride { return propertyWriteRepositoryOverride }
-        return supabaseClient.map { SupabasePropertyWriteRepository(client: $0) }
+        propertyWriteRepositoryOverride ?? activeRepositorySet?.propertyWrite
     }
-    private let propertyListRepositoryOverride: (any PropertyListRepository)?
     private let propertySupportReadRepositoryOverride: (any PropertySupportReadRepository)?
     private var propertySupportReadRepository: (any PropertySupportReadRepository)? {
-        if let propertySupportReadRepositoryOverride { return propertySupportReadRepositoryOverride }
-        return supabaseClient.map { SupabasePropertySupportReadRepository(client: $0) }
+        propertySupportReadRepositoryOverride ?? activeRepositorySet?.propertySupportRead
     }
+    private let propertyListRepositoryOverride: (any PropertyListRepository)?
     private let userDefaults: UserDefaults
     private let cachedDeviceIdentifier: String
     private let cloudBackupManager: CloudBackupManager?
@@ -7301,6 +7285,7 @@ final class AppState: ObservableObject {
         userDefaults: UserDefaults = .standard,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundle: Bundle = .main,
+        repositorySetOverride: AppRepositorySet? = nil,
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
@@ -7340,6 +7325,7 @@ final class AppState: ObservableObject {
         disableCloudBackupForTests: Bool = false
     ) {
         self.injectedLocalStore = localStore
+        self.repositorySetOverride = repositorySetOverride
         self.userDefaults = userDefaults
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
             userDefaults: userDefaults,
@@ -34314,14 +34300,12 @@ final class AppState: ObservableObject {
         email: String,
         error: String
     ) {
-        guard let client else {
+        guard client != nil, let repository = authenticationRepository else {
             return ("nil", "nil", "missing_client")
         }
 
         do {
-            let user = try await SupabaseAuthenticationRepository(
-                client: client, configuration: supabaseConfiguration
-            ).currentUser()
+            let user = try await repository.currentUser()
             return (
                 user.id.uuidString,
                 user.email ?? "nil",
@@ -39865,12 +39849,7 @@ final class AppState: ObservableObject {
     }
 
     private func fetchRemotePropertyList(activeOrganizationID: UUID) async throws -> [PropertyListRecord] {
-        let repository: any PropertyListRepository
-        if let propertyListRepositoryOverride {
-            repository = propertyListRepositoryOverride
-        } else if let client = supabaseClient {
-            repository = SupabasePropertyListRepository(client: client)
-        } else {
+        guard let repository = propertyListRepositoryOverride ?? activeRepositorySet?.propertyList else {
             throw RemotePropertyFetchError.missingClient
         }
 
