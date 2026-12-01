@@ -1971,6 +1971,7 @@ struct ActiveIssuesSheet: View {
     let buildingCodeForOption: (String) -> String
     let buildingDisplayNameForOption: (String) -> String
     let cache: AssetImageCache
+    var photoResolver: any IssuePhotoResolving = LocalIssuePhotoResolver()
     var compactContextAngle: Bool = false
     var selectionDisabledIssueIDs: Set<UUID> = []
     let onClose: () -> Void
@@ -2330,26 +2331,26 @@ struct ActiveIssuesSheet: View {
         )
     }
 
+    private func issuePhotoContext(for observation: Observation) -> IssuePhotoContext {
+        IssuePhotoContext(
+            currentSessionID: currentSessionID,
+            sessionShotIDs: sessionShotIDs,
+            referencePath: allowReferenceFallback ? referencePathByID[observation.id] : nil
+        )
+    }
+
     private func referenceImageLocalID(for observation: Observation) -> String? {
-        guard allowReferenceFallback else { return nil }
-        let id = referencePathByID[observation.id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return id.isEmpty ? nil : id
+        photoResolver.availablePath(
+            for: .reference, observation: observation,
+            context: issuePhotoContext(for: observation)
+        )
     }
 
     private func capturedImageLocalID(for observation: Observation) -> String? {
-        guard let linkedID = observation.linkedShotID else { return nil }
-        guard LocalConflictRules.issueLinkedShotIsCurrentSessionCapture(
-            linkedShotID: linkedID,
-            updatedInSessionID: observation.updatedInSessionID,
-            resolvedInSessionID: observation.resolvedInSessionID,
-            currentSessionID: currentSessionID,
-            currentSessionShotIDs: sessionShotIDs
-        ) else {
-            return nil
-        }
-        let id = observation.shots.first(where: { $0.id == linkedID })?.imageLocalIdentifier?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return id.isEmpty ? nil : id
+        photoResolver.availablePath(
+            for: .captured, observation: observation,
+            context: issuePhotoContext(for: observation)
+        )
     }
 
     private func canRetakeObservation(_ observation: Observation) -> Bool {
@@ -2361,42 +2362,23 @@ struct ActiveIssuesSheet: View {
     }
 
     private func showIssueImagePreview(_ observation: Observation, isCaptured: Bool) {
-        let localID = (isCaptured ? capturedImageLocalID(for: observation) : referenceImageLocalID(for: observation)) ?? ""
-        let trimmed = localID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            showInlineToast(isCaptured ? "No captured image yet." : "No reference available")
-            return
+        let target: IssuePhotoViewTarget = isCaptured ? .captured : .reference
+        switch photoResolver.resolve(
+            target, observation: observation,
+            context: issuePhotoContext(for: observation)
+        ) {
+        case .preview(let preview):
+            flaggedViewerState = FlaggedViewerState(
+                title: preview.title,
+                detailId: preview.detailID,
+                asset: preview.asset,
+                viewerToken: preview.viewerToken,
+                metadataPropertyID: preview.propertyID,
+                metadataSessionID: preview.metadataSessionID
+            )
+        case .unavailable(let message):
+            showInlineToast(message)
         }
-
-        guard let asset = ContentView.reportAsset(from: trimmed) else {
-            showInlineToast(isCaptured ? "No captured image yet." : "No reference available")
-            return
-        }
-
-        flaggedViewerState = FlaggedViewerState(
-            title: isCaptured ? "Captured Image" : "Reference Image",
-            detailId: ContentView.conciseContextLabel(
-                building: observation.building,
-                elevation: observation.targetElevation,
-                detailType: observation.detailType
-            ),
-            asset: asset,
-            viewerToken: trimmed.hashValue,
-            metadataPropertyID: observation.propertyID,
-            metadataSessionID: metadataSessionID(for: observation, isCaptured: isCaptured)
-        )
-    }
-
-    private func metadataSessionID(for observation: Observation, isCaptured: Bool) -> UUID? {
-        if isCaptured {
-            return observation.updatedInSessionID
-                ?? observation.resolvedInSessionID
-                ?? currentSessionID
-                ?? observation.sessionID
-        }
-        return observation.sessionID
-            ?? observation.updatedInSessionID
-            ?? currentSessionID
     }
 
     private func refreshPortalNoteCounts() async {
