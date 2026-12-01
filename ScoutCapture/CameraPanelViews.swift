@@ -1399,6 +1399,12 @@ struct RetiredGuidedChecklistRow: View {
                 Text(retiredAtLabel.map { "Retired \($0)" } ?? "Retired")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
+                if let reason = guidedShot.retiredReason, !reason.isEmpty {
+                    Text(reason)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
 
             Spacer(minLength: 0)

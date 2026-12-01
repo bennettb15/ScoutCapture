@@ -6828,6 +6828,12 @@ final class AppState: ObservableObject {
             repository: LocalStoreGuidedShotRepository(store: localStore)
         )
     }
+    private let guidedLifecycleEditorOverride: (any GuidedLifecycleEditing)?
+    private var guidedLifecycleEditor: any GuidedLifecycleEditing {
+        guidedLifecycleEditorOverride ?? GuidedLifecycleEditor(
+            repository: LocalStoreGuidedShotRepository(store: localStore)
+        )
+    }
     private let userDefaults: UserDefaults
     private let cachedDeviceIdentifier: String
     private let cloudBackupManager: CloudBackupManager?
@@ -7200,6 +7206,7 @@ final class AppState: ObservableObject {
         organizationAccessProjector: any OrganizationAccessProjecting = OrganizationAccessProjector(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         guidedSkipEditor: (any GuidedSkipEditing)? = nil,
+        guidedLifecycleEditor: (any GuidedLifecycleEditing)? = nil,
         propertySupportReadRepository: (any PropertySupportReadRepository)? = nil,
         propertyWriteRepository: (any PropertyWriteRepository)? = nil,
         authenticationRepository: (any AuthenticationRepository)? = nil,
@@ -7268,6 +7275,7 @@ final class AppState: ObservableObject {
         self.organizationAccessProjector = organizationAccessProjector
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.guidedSkipEditorOverride = guidedSkipEditor
+        self.guidedLifecycleEditorOverride = guidedLifecycleEditor
         self.propertySupportReadRepositoryOverride = propertySupportReadRepository
         self.propertyWriteRepositoryOverride = propertyWriteRepository
         self.authenticationRepositoryOverride = authenticationRepository
@@ -42467,6 +42475,7 @@ final class AppState: ObservableObject {
                 guidedRows[targetIndex].skipSessionID = nil
                 guidedRows[targetIndex].isRetired = false
                 guidedRows[targetIndex].retiredAt = nil
+                guidedRows[targetIndex].retiredReason = nil
                 guidedRows[targetIndex].retiredInSessionID = nil
             } else {
                 let guided = GuidedShot(
@@ -42769,20 +42778,15 @@ final class AppState: ObservableObject {
         guidedShotID: UUID,
         reason: String
     ) -> Bool {
-        guard canAccessProperty(propertyID),
-              fastRuntimeTrimmedNonEmpty(reason) != nil else { return false }
+        guard canAccessProperty(propertyID) else { return false }
         do {
-            var guidedRows = try localStore.fetchGuidedShots(propertyID: propertyID)
-            guard let index = guidedRows.firstIndex(where: { $0.id == guidedShotID }) else { return false }
-            guidedRows[index].status = .retired
-            guidedRows[index].isRetired = true
-            guidedRows[index].retiredAt = Date()
-            guidedRows[index].retiredInSessionID = sessionID
-            guidedRows[index].skipReason = nil
-            guidedRows[index].skipReasonNote = nil
-            guidedRows[index].skipSessionID = nil
-            try localStore.saveGuidedShots(guidedRows, propertyID: propertyID)
-            return true
+            return try guidedLifecycleEditor.retire(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                guidedShotID: guidedShotID,
+                reason: reason,
+                at: Date()
+            )
         } catch {
             print("[FastLanePanel] guided_retire_failed propertyID=\(propertyID.uuidString) guidedID=\(guidedShotID.uuidString) error=\(error.localizedDescription)")
             return false
@@ -42797,16 +42801,12 @@ final class AppState: ObservableObject {
     ) -> Bool {
         guard canAccessProperty(propertyID) else { return false }
         do {
-            var guidedRows = try localStore.fetchGuidedShots(propertyID: propertyID)
-            guard let index = guidedRows.firstIndex(where: { $0.id == guidedShotID }) else { return false }
-            guidedRows[index].status = .active
-            guidedRows[index].isRetired = false
-            guidedRows[index].retiredAt = nil
-            guidedRows[index].retiredInSessionID = nil
-            guidedRows[index].reassignedAt = Date()
-            guidedRows[index].reassignedInSessionID = sessionID
-            try localStore.saveGuidedShots(guidedRows, propertyID: propertyID)
-            return true
+            return try guidedLifecycleEditor.restore(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                guidedShotID: guidedShotID,
+                at: Date()
+            )
         } catch {
             print("[FastLanePanel] guided_restore_failed propertyID=\(propertyID.uuidString) guidedID=\(guidedShotID.uuidString) error=\(error.localizedDescription)")
             return false
@@ -53394,6 +53394,7 @@ final class AppState: ObservableObject {
                     guided.isRetired = row.lifecycleState.isHistorical
                     guided.status = guided.isRetired ? .retired : .active
                     guided.retiredAt = guided.isRetired ? (row.retiredAt ?? remoteLifecycleAt) : nil
+                    if !guided.isRetired { guided.retiredReason = nil }
                 }
                 // A newer capture can replace the image for an existing Guided
                 // checkpoint without changing that checkpoint's stable ID.

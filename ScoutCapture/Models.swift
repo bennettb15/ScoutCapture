@@ -2124,6 +2124,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
     var skipSessionID: UUID?
     var isRetired: Bool
     var retiredAt: Date?
+    var retiredReason: String?
     var retiredInSessionID: UUID?
     var reassignedFromGuidedShotID: UUID?
     var reassignedToGuidedShotID: UUID?
@@ -2149,6 +2150,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
         skipSessionID: UUID? = nil,
         isRetired: Bool = false,
         retiredAt: Date? = nil,
+        retiredReason: String? = nil,
         retiredInSessionID: UUID? = nil,
         reassignedFromGuidedShotID: UUID? = nil,
         reassignedToGuidedShotID: UUID? = nil,
@@ -2173,6 +2175,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
         self.skipSessionID = skipSessionID
         self.isRetired = isRetired
         self.retiredAt = retiredAt
+        self.retiredReason = retiredReason
         self.retiredInSessionID = retiredInSessionID
         self.reassignedFromGuidedShotID = reassignedFromGuidedShotID
         self.reassignedToGuidedShotID = reassignedToGuidedShotID
@@ -2199,6 +2202,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
         case skipSessionID
         case isRetired
         case retiredAt
+        case retiredReason
         case retiredInSessionID
         case reassignedFromGuidedShotID
         case reassignedToGuidedShotID
@@ -2226,6 +2230,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
         skipSessionID = try c.decodeIfPresent(UUID.self, forKey: .skipSessionID)
         isRetired = try c.decodeIfPresent(Bool.self, forKey: .isRetired) ?? false
         retiredAt = try c.decodeIfPresent(Date.self, forKey: .retiredAt)
+        retiredReason = try c.decodeIfPresent(String.self, forKey: .retiredReason)
         retiredInSessionID = try c.decodeIfPresent(UUID.self, forKey: .retiredInSessionID)
         reassignedFromGuidedShotID = try c.decodeIfPresent(UUID.self, forKey: .reassignedFromGuidedShotID)
         reassignedToGuidedShotID = try c.decodeIfPresent(UUID.self, forKey: .reassignedToGuidedShotID)
@@ -2256,6 +2261,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
         try c.encodeIfPresent(skipSessionID, forKey: .skipSessionID)
         try c.encode(isRetired, forKey: .isRetired)
         try c.encodeIfPresent(retiredAt, forKey: .retiredAt)
+        try c.encodeIfPresent(retiredReason, forKey: .retiredReason)
         try c.encodeIfPresent(retiredInSessionID, forKey: .retiredInSessionID)
         try c.encodeIfPresent(reassignedFromGuidedShotID, forKey: .reassignedFromGuidedShotID)
         try c.encodeIfPresent(reassignedToGuidedShotID, forKey: .reassignedToGuidedShotID)
