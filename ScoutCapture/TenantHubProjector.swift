@@ -25,6 +25,19 @@ protocol TenantHubProjecting {
         canonicalizer: any PropertyCanonicalizing
     ) -> [Property]
 
+    func archivedProperties(
+        from properties: [Property],
+        access: TenantHubAccessScope,
+        allOrganizations: [Organization],
+        accessibleOrganizationIDs: Set<UUID>,
+        canonicalizer: any PropertyCanonicalizing
+    ) -> [Property]
+
+    func recentlyDeletedProperties(
+        from properties: [Property],
+        access: TenantHubAccessScope
+    ) -> [Property]
+
     func project(
         backing: HubBackingState,
         access: TenantHubAccessScope,
@@ -45,6 +58,59 @@ struct TenantHubProjector: TenantHubProjecting {
         guard let organizationID = access.organizationID else { return [] }
         let orgScoped = uniqueProperties.filter {
             $0.orgId == organizationID && $0.deletedAt == nil
+        }
+        guard access.propertyScoped else { return orgScoped }
+        return orgScoped.filter { access.authorizedPropertyIDs.contains($0.id) }
+    }
+
+    func archivedProperties(
+        from properties: [Property],
+        access: TenantHubAccessScope,
+        allOrganizations: [Organization],
+        accessibleOrganizationIDs: Set<UUID>,
+        canonicalizer: any PropertyCanonicalizing
+    ) -> [Property] {
+        let scopedArchived = visibleProperties(
+            from: properties, access: access, canonicalizer: canonicalizer
+        ).filter { $0.isArchived }
+        guard access.requiresAuthentication else { return scopedArchived }
+
+        let visibleIDs = Set(scopedArchived.map(\.id))
+        let accessibleOrgIDs = accessibleOrganizationIDs
+            .union(access.organizationID.map { [$0] } ?? [])
+        let legacyLocalOrgIDs = Set(
+            allOrganizations
+                .filter {
+                    $0.name
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .caseInsensitiveCompare("Individual") == .orderedSame
+                }
+                .map(\.id)
+        )
+        let recoverableLegacyArchived = canonicalizer.canonicalize(properties).filter { property in
+            guard property.deletedAt == nil,
+                  property.isArchived,
+                  !visibleIDs.contains(property.id) else {
+                return false
+            }
+            guard let orgID = property.orgId else { return true }
+            return legacyLocalOrgIDs.contains(orgID) || !accessibleOrgIDs.contains(orgID)
+        }
+
+        return (scopedArchived + recoverableLegacyArchived)
+            .sorted(by: canonicalizer.isOrderedBefore)
+    }
+
+    func recentlyDeletedProperties(
+        from properties: [Property],
+        access: TenantHubAccessScope
+    ) -> [Property] {
+        guard access.requiresAuthentication else {
+            return properties.filter { $0.deletedAt != nil }
+        }
+        guard let organizationID = access.organizationID else { return [] }
+        let orgScoped = properties.filter {
+            $0.orgId == organizationID && $0.deletedAt != nil
         }
         guard access.propertyScoped else { return orgScoped }
         return orgScoped.filter { access.authorizedPropertyIDs.contains($0.id) }

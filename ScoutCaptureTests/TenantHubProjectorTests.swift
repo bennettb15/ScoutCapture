@@ -6,9 +6,10 @@ final class TenantHubProjectorTests: XCTestCase {
     private let canonicalizer = PropertyCanonicalizer()
 
     private func property(id: UUID = UUID(), orgID: UUID? = nil,
+                          isArchived: Bool = false,
                           deletedAt: Date? = nil) -> Property {
         Property(id: id, orgId: orgID, name: id.uuidString,
-                 deletedAt: deletedAt)
+                 isArchived: isArchived, deletedAt: deletedAt)
     }
 
     private func backing(
@@ -125,4 +126,79 @@ final class TenantHubProjectorTests: XCTestCase {
         XCTAssertTrue(result.drafts.isEmpty)
         XCTAssertTrue(result.pending.isEmpty)
     }
+
+    func testArchivedProjectionRetainsLegacyRecoveryWithoutLeakingAccessibleOtherOrganization() {
+        let active = Organization(name: "Active")
+        let other = Organization(name: "Other")
+        let legacy = Organization(name: " individual ")
+        let activeArchived = property(orgID: active.id, isArchived: true)
+        let deniedInActive = property(orgID: active.id, isArchived: true)
+        let accessibleOther = property(orgID: other.id, isArchived: true)
+        let legacyArchived = property(orgID: legacy.id, isArchived: true)
+        let orphanedArchived = property(orgID: UUID(), isArchived: true)
+        let noOrganization = property(isArchived: true)
+        let deletedArchived = property(orgID: active.id, isArchived: true, deletedAt: Date())
+        let activeUnarchived = property(orgID: active.id)
+        let result = projector.archivedProperties(
+            from: [activeArchived, deniedInActive, accessibleOther, legacyArchived,
+                   orphanedArchived, noOrganization, deletedArchived, activeUnarchived],
+            access: access(authenticated: true, orgID: active.id,
+                           propertyScoped: true, authorizedIDs: [activeArchived.id]),
+            allOrganizations: [active, other, legacy],
+            accessibleOrganizationIDs: [active.id, other.id, legacy.id],
+            canonicalizer: canonicalizer
+        )
+        XCTAssertEqual(Set(result.map(\.id)), Set([
+            activeArchived.id, legacyArchived.id, orphanedArchived.id, noOrganization.id
+        ]))
+        XCTAssertEqual(result.count, 4)
+    }
+
+    func testArchivedProjectionUnauthenticatedUsesCanonicalVisibleProperties() {
+        let first = property(isArchived: true)
+        let newer = Property(id: first.id, name: "Updated", isArchived: true,
+                             updatedAt: first.updatedAt.addingTimeInterval(1))
+        let deleted = property(isArchived: true, deletedAt: Date())
+        let result = projector.archivedProperties(
+            from: [first, newer, deleted, property()],
+            access: access(authenticated: false), allOrganizations: [],
+            accessibleOrganizationIDs: [], canonicalizer: canonicalizer
+        )
+        XCTAssertEqual(result.map(\.id), [first.id])
+        XCTAssertEqual(result.first?.name, "Updated")
+    }
+
+    func testRecentlyDeletedProjectionScopesToActiveOrganizationAndAuthorization() {
+        let orgID = UUID()
+        let deletedAllowed = property(orgID: orgID, deletedAt: Date())
+        let deletedDenied = property(orgID: orgID, deletedAt: Date())
+        let deletedOther = property(orgID: UUID(), deletedAt: Date())
+        let active = property(orgID: orgID)
+        let rows = [deletedAllowed, deletedDenied, deletedOther, active]
+
+        XCTAssertEqual(
+            projector.recentlyDeletedProperties(
+                from: rows, access: access(authenticated: false)
+            ).map(\.id),
+            [deletedAllowed.id, deletedDenied.id, deletedOther.id]
+        )
+        XCTAssertEqual(
+            projector.recentlyDeletedProperties(
+                from: rows, access: access(authenticated: true, orgID: orgID)
+            ).map(\.id),
+            [deletedAllowed.id, deletedDenied.id]
+        )
+        XCTAssertEqual(
+            projector.recentlyDeletedProperties(
+                from: rows,
+                access: access(authenticated: true, orgID: orgID,
+                               propertyScoped: true, authorizedIDs: [deletedAllowed.id])
+            ).map(\.id),
+            [deletedAllowed.id]
+        )
+        XCTAssertTrue(projector.recentlyDeletedProperties(
+            from: rows, access: access(authenticated: true)
+        ).isEmpty)
+    }
+
 }

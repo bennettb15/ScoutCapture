@@ -9637,46 +9637,20 @@ final class AppState: ObservableObject {
     }
 
     private func scopedArchivedProperties(from properties: [Property]) -> [Property] {
-        let scopedArchived = scopedProperties(from: properties).filter { $0.isArchived }
-        guard requiresAuthentication else { return scopedArchived }
-
-        let visibleIDs = Set(scopedArchived.map(\.id))
-        let accessibleOrgIDs = Set(accessibleOrganizations.map(\.id))
-            .union(activeOrganizationID.map { [$0] } ?? [])
-        let legacyLocalOrgIDs = Set(
-            allOrganizations
-                .filter {
-                    $0.name
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .caseInsensitiveCompare("Individual") == .orderedSame
-                }
-                .map(\.id)
+        tenantHubProjector.archivedProperties(
+            from: properties,
+            access: tenantHubAccessScope(),
+            allOrganizations: allOrganizations,
+            accessibleOrganizationIDs: Set(accessibleOrganizations.map(\.id)),
+            canonicalizer: propertyCanonicalizer
         )
-        let recoverableLegacyArchived = propertyCanonicalizer.canonicalize(properties).filter { property in
-            guard property.deletedAt == nil,
-                  property.isArchived,
-                  !visibleIDs.contains(property.id) else {
-                return false
-            }
-            guard let orgID = property.orgId else { return true }
-            return legacyLocalOrgIDs.contains(orgID) || !accessibleOrgIDs.contains(orgID)
-        }
-
-        return (scopedArchived + recoverableLegacyArchived)
-            .sorted(by: propertyCanonicalizer.isOrderedBefore)
     }
 
     private func scopedRecentlyDeletedProperties(from properties: [Property]) -> [Property] {
-        guard requiresAuthentication else {
-            return properties.filter { $0.deletedAt != nil }
-        }
-        guard let activeOrganizationID else { return [] }
-        let orgScoped = properties.filter { $0.orgId == activeOrganizationID && $0.deletedAt != nil }
-        guard isPropertyScopedOrganization(activeOrganizationID) else {
-            return orgScoped
-        }
-        let authorizedIDs = authorizedPropertyIDsByOrganization[activeOrganizationID] ?? []
-        return orgScoped.filter { authorizedIDs.contains($0.id) }
+        tenantHubProjector.recentlyDeletedProperties(
+            from: properties,
+            access: tenantHubAccessScope()
+        )
     }
 
     private func canAccessOrganization(_ organizationID: UUID?) -> Bool {
