@@ -11110,7 +11110,7 @@ extension ContentView {
             .sorted { $0.startedAt > $1.startedAt }
         var best: (updatedAt: Date, angleIndex: Int)? = nil
         for session in orderedSessions {
-            guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
+            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
                 continue
             }
             for shot in metadata.shots where shot.issueID == issueID {
@@ -11132,7 +11132,7 @@ extension ContentView {
             .sorted { $0.startedAt > $1.startedAt }
         var best: (updatedAt: Date, trade: String)? = nil
         for session in orderedSessions {
-            guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
+            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
                 continue
             }
             for shot in metadata.shots where shot.issueID == issueID {
@@ -11172,7 +11172,7 @@ extension ContentView {
                 .map(\.id)
         }()
         for candidateSessionID in candidateSessionIDs {
-            guard var metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: candidateSessionID),
+            guard var metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: candidateSessionID),
                   let shotIndex = metadata.shots.firstIndex(where: { $0.shotID == shotID }) else {
                 continue
             }
@@ -11221,7 +11221,7 @@ extension ContentView {
         var maxAngle = 0
 
         for session in orderedSessions {
-            guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
+            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
                 continue
             }
             for existing in metadata.shots {
@@ -11580,7 +11580,7 @@ extension ContentView {
         guard let sessionID else {
             return []
         }
-        if let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
+        if let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID),
            let session = (appState.cameraLocalSessions(propertyID: propertyID)
             .first { $0.id == sessionID } ?? appState.currentSession) {
             let recovered = Self.guidedShotsRecoveredFromCurrentSessionMetadata(
@@ -11622,7 +11622,7 @@ extension ContentView {
             return []
         }
 
-        guard let baselineMetadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: baselineSessionID) else {
+        guard let baselineMetadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: baselineSessionID) else {
             print("[GuidedSeed] session=\(sessionID.uuidString) seededCount=0")
             return []
         }
@@ -11724,7 +11724,7 @@ extension ContentView {
         guard let sessionID,
               let session = (appState.cameraLocalSessions(propertyID: propertyID)
                 .first { $0.id == sessionID } ?? appState.currentSession),
-              let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+              let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
             return guidedShots.map { guided in
                 var scoped = guided
                 scoped.shot = nil
@@ -12231,7 +12231,7 @@ extension ContentView {
         }
         let usedAngles = Set(
             sessionIDs.flatMap { id in
-                ((try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: id))?.shots ?? [])
+                ((try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: id))?.shots ?? [])
                     .compactMap { shot -> Int? in
                         guard shot.shotID != excludingShotID else { return nil }
                         guard shot.building.caseInsensitiveCompare(trimmedBuilding) == .orderedSame else { return nil }
@@ -12264,7 +12264,7 @@ extension ContentView {
         let sessions = appState.cameraLocalSessions(propertyID: propertyID)
         var didUpdate = false
         for session in sessions {
-            guard var metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id),
+            guard var metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id),
                   let idx = metadata.shots.firstIndex(where: { $0.shotID == shotID }) else { continue }
 
             metadata.shots[idx].building = building
@@ -12624,7 +12624,7 @@ extension ContentView {
     ) -> LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence {
         let issueLinkedGuidedShots = appState.cameraLocalSessions(propertyID: propertyID)
             .flatMap { session -> [ShotMetadata] in
-                guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
+                guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
                     return []
                 }
                 return metadata.shots.filter { shot in
@@ -12678,7 +12678,7 @@ extension ContentView {
         let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
         let issueLinkedGuidedShots = appState.cameraLocalSessions(propertyID: propertyID)
             .flatMap { session -> [ShotMetadata] in
-                guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
+                guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
                     return []
                 }
                 return metadata.shots.filter { shot in
@@ -12887,7 +12887,7 @@ extension ContentView {
             session: currentSession
         )
         let currentSessionShots = currentSession.fullDocumentationMode == .followUp
-            ? ((try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: currentSession.id))?.shots
+            ? ((try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: currentSession.id))?.shots
                 .filter { $0.sessionID == currentSession.id } ?? [])
             : []
         let priorPhotoIdentities = currentSession.fullDocumentationMode == .followUp
@@ -12981,7 +12981,7 @@ extension ContentView {
     }
 
     private func persistedGuidedSummary(propertyID: UUID, sessionID: UUID) -> (remaining: Int, metadataShotCount: Int) {
-        guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+        guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
             let fallbackGuided = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
             let activeFlaggedObservations = activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
             let suppressionEvidence = activeFlaggedGuidedSuppressionEvidence(
@@ -13099,7 +13099,7 @@ extension ContentView {
 
     private func sessionMetadataForActiveSession(propertyID: UUID, sessionID: UUID?) -> SessionMetadata? {
         guard let sessionID else { return nil }
-        let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
+        let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID)
         guard metadata?.propertyID == propertyID, metadata?.sessionID == sessionID else { return nil }
         return metadata
     }
@@ -14627,7 +14627,7 @@ extension ContentView {
 
         let existingFilename = URL(fileURLWithPath: existingPath).lastPathComponent
         let angleIndex: Int = {
-            guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
+            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID),
                   let shotMetadata = metadata.shots.first(where: { $0.shotID == linkedShotID }) else {
                 return 1
             }
