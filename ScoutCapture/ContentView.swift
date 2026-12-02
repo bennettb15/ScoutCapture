@@ -7739,14 +7739,12 @@ struct ContentView: View {
             return storedProfile
         }
 
-        guard let sessions = try? localStore.fetchSessions(propertyID: propertyID) else { return nil }
-
-        let priorSessions = sessions
+        let priorSessions = appState.cameraLocalSessions(propertyID: propertyID)
             .filter { $0.id != currentSessionID }
             .sorted { $0.startedAt > $1.startedAt }
 
         for session in priorSessions {
-            guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id),
+            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id),
                   let profile = CaptureProfile(storedValue: metadata.captureProfile) else {
                 continue
             }
@@ -7759,7 +7757,7 @@ struct ContentView: View {
     private func refreshCaptureProfileSessionState() {
         guard let propertyID = appState.selectedPropertyID,
               let sessionID = appState.currentSession?.id,
-              let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+              let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
             sessionCaptureProfileLocked = false
             return
         }
@@ -7804,7 +7802,7 @@ struct ContentView: View {
 
         guard let propertyID = appState.selectedPropertyID,
               let sessionID = appState.currentSession?.id,
-              var metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+              var metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
             return
         }
 
@@ -7823,7 +7821,7 @@ struct ContentView: View {
             sessionID: sessionID,
             profile: profileToPersist
         ) {
-            try? localStore.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: metadata)
+            try? appState.cameraSaveSessionMetadata(propertyID: propertyID, sessionID: sessionID, metadata: metadata)
         }
         syncGuidedShotsToCurrentSessionMetadataIfPersisted(propertyID: propertyID, sessionID: sessionID)
         persistPropertyCaptureProfile(profileToPersist, for: propertyID)
@@ -7844,13 +7842,13 @@ struct ContentView: View {
         sessionID: UUID,
         metadata: SessionMetadata
     ) -> Bool {
-        let allSessions = (try? localStore.fetchSessions(propertyID: propertyID)) ?? []
-        let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+        let allSessions = appState.cameraLocalSessions(propertyID: propertyID)
+        let observations = appState.localObservations(propertyID: propertyID)
 
         return !allSessions.contains { session in
             let sessionMetadata = session.id == sessionID
                 ? metadata
-                : try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id)
+                : try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id)
 
             return captureProfileLockingActivityExists(
                 in: session,

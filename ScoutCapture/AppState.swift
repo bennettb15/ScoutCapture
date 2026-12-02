@@ -6267,6 +6267,12 @@ final class AppState: ObservableObject {
         try sessionMetadataReader.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
     }
 
+    func cameraSaveSessionMetadata(propertyID: UUID, sessionID: UUID, metadata: SessionMetadata) throws {
+        try sessionMetadataWriter.saveSessionMetadataAtomically(
+            propertyID: propertyID, sessionID: sessionID, metadata: metadata
+        )
+    }
+
     func cameraPersistedBaselineSessionID(propertyID: UUID) -> UUID? {
         let baselineID = (try? propertyCacheStore.fetchProperties())?
             .first(where: { $0.id == propertyID })?.baselineSessionID

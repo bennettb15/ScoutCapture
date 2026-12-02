@@ -42,6 +42,11 @@ private final class RecordingSessionMetadataWriter: SessionMetadataWriting {
         lock.lock(); defer { lock.unlock() }
         return savedProfiles.contains(profile.rawValue)
     }
+
+    func saveCount() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return savedProfiles.count
+    }
 }
 
 private final class RecordingSessionMetadataReader: SessionMetadataReading {
@@ -120,6 +125,10 @@ final class SessionMetadataWriterTests: XCTestCase {
         XCTAssertTrue(reader.didLoad(started.id))
         XCTAssertEqual(try app.cameraSessionMetadata(propertyID: property.id, sessionID: started.id).captureProfile,
                        CaptureProfile.commercial.rawValue)
+        let cameraSaveCount = writer.saveCount()
+        let cameraMetadata = try app.cameraSessionMetadata(propertyID: property.id, sessionID: started.id)
+        try app.cameraSaveSessionMetadata(propertyID: property.id, sessionID: started.id, metadata: cameraMetadata)
+        XCTAssertEqual(writer.saveCount(), cameraSaveCount + 1)
         let metadata = try localStore.loadSessionMetadata(propertyID: property.id, sessionID: started.id)
         XCTAssertEqual(metadata.captureProfile, CaptureProfile.commercial.rawValue)
         let readsBeforeViewer = reader.loadCount()
