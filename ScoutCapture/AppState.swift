@@ -6101,7 +6101,7 @@ final class AppState: ObservableObject {
     private var portalOverlayRevisionByPropertyID: [UUID: Int] = [:]
     private var portalGuidedReferenceRevisionByPropertyID: [UUID: Int] = [:]
     private var remoteGuidedPredecessorByPropertyID: [UUID: [String: UUID]] = [:]
-    private var sessionArchiveAvailabilityCache: [String: (checkedAt: Date, availability: LocalStore.SessionArchivePackageAvailability)] = [:]
+    private var sessionArchiveAvailabilityCache: [String: (checkedAt: Date, availability: SessionArchivePackageAvailabilityRecord)] = [:]
     private let sessionArchiveAvailabilityCacheTTL: TimeInterval = 15
     private var reExportAvailabilityCache: [String: ReExportAvailabilityCacheEntry] = [:]
     private var reExportAvailabilityDiagnostics = ReExportAvailabilityDiagnostics()
@@ -10257,7 +10257,7 @@ final class AppState: ObservableObject {
             return summary
         }
 
-        var queuedMutations: [LocalStore.QueuedMutation]
+        var queuedMutations: [OfflineQueuedMutation]
         do {
             queuedMutations = try offlineMutationQueueStore.fetchQueuedMutations()
         } catch {
@@ -10322,7 +10322,7 @@ final class AppState: ObservableObject {
             return lhs.id.uuidString < rhs.id.uuidString
         }
         let replayLimit = automaticOfflineReplayAttemptLimit(for: source)
-        let replayable: [LocalStore.QueuedMutation]
+        let replayable: [OfflineQueuedMutation]
         let cappedReplayCount: Int
         if let replayLimit, replayableCandidates.count > replayLimit {
             replayable = Array(replayableCandidates.prefix(replayLimit))
@@ -10578,12 +10578,12 @@ final class AppState: ObservableObject {
     }
 
     private func preAcknowledgeHistoricalPropertyRLSQueueDebt(
-        in queuedMutations: [LocalStore.QueuedMutation],
+        in queuedMutations: [OfflineQueuedMutation],
         orgID: UUID,
         source: String
-    ) throws -> (queuedMutations: [LocalStore.QueuedMutation], acknowledgedCount: Int) {
+    ) throws -> (queuedMutations: [OfflineQueuedMutation], acknowledgedCount: Int) {
         let acknowledgedAt = Date()
-        var acknowledgedItems: [LocalStore.QueuedMutation] = []
+        var acknowledgedItems: [OfflineQueuedMutation] = []
 
         for item in queuedMutations where item.organizationID == orgID && item.status != .completed {
             guard shouldPreAcknowledgeHistoricalPropertyRLSQueueDebt(item) else { continue }
@@ -10621,7 +10621,7 @@ final class AppState: ObservableObject {
         return (updatedQueue, acknowledgedItems.count)
     }
 
-    private func shouldPreAcknowledgeHistoricalPropertyRLSQueueDebt(_ item: LocalStore.QueuedMutation) -> Bool {
+    private func shouldPreAcknowledgeHistoricalPropertyRLSQueueDebt(_ item: OfflineQueuedMutation) -> Bool {
         guard !item.isAcknowledgedHistoricalDebt else { return false }
         guard item.status == .failed else { return false }
         guard item.operation == "upsert_property" || item.operation == "upsert_session" else { return false }
@@ -10639,7 +10639,7 @@ final class AppState: ObservableObject {
     }
 
     private func shouldAutoAcknowledgePermanentPropertyRLSFailure(
-        item: LocalStore.QueuedMutation,
+        item: OfflineQueuedMutation,
         error: Error
     ) -> Bool {
         guard isPermanentPropertiesRLSReplayError(error) else { return false }
@@ -10781,7 +10781,7 @@ final class AppState: ObservableObject {
         .joined(separator: ":")
     }
 
-    private func makeQueuedPropertyMutation(for property: Property) throws -> LocalStore.QueuedMutation? {
+    private func makeQueuedPropertyMutation(for property: Property) throws -> OfflineQueuedMutation? {
         guard let orgID = property.orgId,
               let idempotencyKey = propertyReplayIdempotencyKey(for: property) else {
             return nil
@@ -10796,7 +10796,7 @@ final class AppState: ObservableObject {
             )
         )
 
-        return LocalStore.QueuedMutation(
+        return OfflineQueuedMutation(
             entityType: "property",
             entityID: property.id,
             organizationID: orgID,
@@ -10812,7 +10812,7 @@ final class AppState: ObservableObject {
         property: Property,
         session: Session,
         metadata: SessionMetadata
-    ) throws -> LocalStore.QueuedMutation? {
+    ) throws -> OfflineQueuedMutation? {
         guard let orgID = property.orgId else { return nil }
 
         let payload = QueuedSessionMutationPayload(
@@ -10832,7 +10832,7 @@ final class AppState: ObservableObject {
             )
         )
 
-        return LocalStore.QueuedMutation(
+        return OfflineQueuedMutation(
             entityType: "session",
             entityID: session.id,
             organizationID: orgID,
@@ -10845,7 +10845,7 @@ final class AppState: ObservableObject {
     }
 
     private func enqueueOfflineMutation(
-        _ mutation: LocalStore.QueuedMutation,
+        _ mutation: OfflineQueuedMutation,
         reason: String
     ) {
         do {
@@ -10977,7 +10977,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func shouldReplayMutation(_ mutation: LocalStore.QueuedMutation, now: Date) -> Bool {
+    private func shouldReplayMutation(_ mutation: OfflineQueuedMutation, now: Date) -> Bool {
         if mutation.isAcknowledgedHistoricalDebt {
             return false
         }
@@ -12918,7 +12918,7 @@ final class AppState: ObservableObject {
         return labels
     }
 
-    private func makeQueueDebtInspectionItem(_ item: LocalStore.QueuedMutation) -> QueueDebtInspectionItem {
+    private func makeQueueDebtInspectionItem(_ item: OfflineQueuedMutation) -> QueueDebtInspectionItem {
         let payloadSummary = queueDebtPayloadSummary(for: item)
         let lastErrorMessage = item.lastError.map(Self.sanitizedDiagnosticsErrorMessage)
         let category = item.lastError
@@ -12955,7 +12955,7 @@ final class AppState: ObservableObject {
         )
     }
 
-    private func queueDebtPayloadSummary(for item: LocalStore.QueuedMutation) -> QueueDebtPayloadSummary {
+    private func queueDebtPayloadSummary(for item: OfflineQueuedMutation) -> QueueDebtPayloadSummary {
         switch item.operation {
         case "upsert_property":
             do {
@@ -13048,7 +13048,7 @@ final class AppState: ObservableObject {
     }
 
     private func validateHistoricalQueueDebtAcknowledgement(
-        item: LocalStore.QueuedMutation,
+        item: OfflineQueuedMutation,
         inspectionItem: QueueDebtInspectionItem
     ) throws {
         guard item.status == .failed else {
@@ -13120,7 +13120,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func decodedPropertyDebtPayload(for item: LocalStore.QueuedMutation) throws -> QueuedPropertyMutationPayload {
+    private func decodedPropertyDebtPayload(for item: OfflineQueuedMutation) throws -> QueuedPropertyMutationPayload {
         do {
             return try JSONDecoder().decode(QueuedPropertyMutationPayload.self, from: item.payloadData)
         } catch {
@@ -13128,7 +13128,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func decodedSessionDebtPayload(for item: LocalStore.QueuedMutation) throws -> QueuedSessionMutationPayload {
+    private func decodedSessionDebtPayload(for item: OfflineQueuedMutation) throws -> QueuedSessionMutationPayload {
         do {
             return try JSONDecoder().decode(QueuedSessionMutationPayload.self, from: item.payloadData)
         } catch {
@@ -13863,7 +13863,7 @@ final class AppState: ObservableObject {
     }
 
     private func makeSessionSnapshotUploadArtifacts(
-        fromRetryItem item: LocalStore.SessionSnapshotUploadRetryWorkItem
+        fromRetryItem item: SnapshotUploadRetryWorkItem
     ) throws -> (row: SessionSnapshotUploadRow, object: SessionSnapshotStorageObject) {
         guard FileManager.default.fileExists(atPath: item.archivePath) else {
             throw NSError(
@@ -14752,7 +14752,7 @@ final class AppState: ObservableObject {
             snapshotKind: .completed,
             snapshotID: snapshotID
         )
-        let item = LocalStore.SessionSnapshotUploadRetryWorkItem(
+        let item = SnapshotUploadRetryWorkItem(
             snapshotID: snapshotID,
             organizationID: orgID,
             propertyID: propertyID,
@@ -14767,7 +14767,7 @@ final class AppState: ObservableObject {
             sourceDeviceID: currentDeviceIdentifier(),
             idempotencyKey: Self.sessionSnapshotAutoUploadCheckpointKey(session: session, triggerSource: triggerSource)
         )
-        let queuedItem: LocalStore.SessionSnapshotUploadRetryWorkItem
+        let queuedItem: SnapshotUploadRetryWorkItem
         do {
             queuedItem = try snapshotUploadWorkStore.upsertSessionSnapshotUploadRetryWorkItem(item)
             persistSessionSnapshotCloudStatus(
@@ -14929,8 +14929,8 @@ final class AppState: ObservableObject {
     }
 
     private static func makeSessionSnapshotCloudStatusBySessionID(
-        records: [LocalStore.SessionSnapshotUploadStatusRecord],
-        retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem]
+        records: [SnapshotUploadStatusRecord],
+        retryItems: [SnapshotUploadRetryWorkItem]
     ) -> [UUID: SessionSnapshotCloudStatus] {
         let uploadedRecords = records.filter { $0.status == .uploaded }
         let activeRetryItems = retryItems.filter {
@@ -15002,9 +15002,9 @@ final class AppState: ObservableObject {
     }
 
     private static func sessionSnapshotRetryItem(
-        for record: LocalStore.SessionSnapshotUploadStatusRecord,
-        retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem]
-    ) -> LocalStore.SessionSnapshotUploadRetryWorkItem? {
+        for record: SnapshotUploadStatusRecord,
+        retryItems: [SnapshotUploadRetryWorkItem]
+    ) -> SnapshotUploadRetryWorkItem? {
         guard record.status == .failed else { return nil }
         return retryItems.first { item in
             item.organizationID == record.organizationID &&
@@ -15034,8 +15034,8 @@ final class AppState: ObservableObject {
     }
 
     private static func sessionSnapshotRetryItem(
-        _ item: LocalStore.SessionSnapshotUploadRetryWorkItem,
-        isSupersededByUploadedStatusRecords records: [LocalStore.SessionSnapshotUploadStatusRecord]
+        _ item: SnapshotUploadRetryWorkItem,
+        isSupersededByUploadedStatusRecords records: [SnapshotUploadStatusRecord]
     ) -> Bool {
         records.contains { record in
             record.status == .uploaded &&
@@ -15050,7 +15050,7 @@ final class AppState: ObservableObject {
     }
 
     private static func sessionSnapshotStatusRecordCanRecoverMissingRetryItem(
-        _ record: LocalStore.SessionSnapshotUploadStatusRecord
+        _ record: SnapshotUploadStatusRecord
     ) -> Bool {
         switch record.status {
         case .queued, .uploading, .retryScheduled:
@@ -15063,8 +15063,8 @@ final class AppState: ObservableObject {
     }
 
     private static func sessionSnapshotStatusRecord(
-        _ candidate: LocalStore.SessionSnapshotUploadStatusRecord,
-        isSupersededByUploadedStatusRecords records: [LocalStore.SessionSnapshotUploadStatusRecord]
+        _ candidate: SnapshotUploadStatusRecord,
+        isSupersededByUploadedStatusRecords records: [SnapshotUploadStatusRecord]
     ) -> Bool {
         records.contains { record in
             record.status == .uploaded &&
@@ -15075,7 +15075,7 @@ final class AppState: ObservableObject {
     }
 
     private static func cloudState(
-        for status: LocalStore.SessionSnapshotUploadRetryWorkItem.Status
+        for status: SnapshotUploadRetryWorkItem.Status
     ) -> SessionSnapshotCloudState {
         switch status {
         case .pending:
@@ -15090,8 +15090,8 @@ final class AppState: ObservableObject {
     }
 
     private static func statusRecordStatus(
-        for status: LocalStore.SessionSnapshotUploadRetryWorkItem.Status
-    ) -> LocalStore.SessionSnapshotUploadStatusRecord.Status {
+        for status: SnapshotUploadRetryWorkItem.Status
+    ) -> SnapshotUploadStatusRecord.Status {
         switch status {
         case .pending:
             return .queued
@@ -15106,7 +15106,7 @@ final class AppState: ObservableObject {
 
     private static func statusRecordStatus(
         for state: SessionSnapshotCloudState
-    ) -> LocalStore.SessionSnapshotUploadStatusRecord.Status {
+    ) -> SnapshotUploadStatusRecord.Status {
         switch state {
         case .queued:
             return .queued
@@ -15122,7 +15122,7 @@ final class AppState: ObservableObject {
     }
 
     private static func cloudState(
-        for status: LocalStore.SessionSnapshotUploadStatusRecord.Status
+        for status: SnapshotUploadStatusRecord.Status
     ) -> SessionSnapshotCloudState {
         switch status {
         case .queued:
@@ -15323,12 +15323,12 @@ final class AppState: ObservableObject {
     }
 
     private func persistSessionSnapshotCloudStatus(
-        for item: LocalStore.SessionSnapshotUploadRetryWorkItem,
-        status: LocalStore.SessionSnapshotUploadStatusRecord.Status,
+        for item: SnapshotUploadRetryWorkItem,
+        status: SnapshotUploadStatusRecord.Status,
         reason: String? = nil,
         updatedAt: Date = Date()
     ) {
-        let record = LocalStore.SessionSnapshotUploadStatusRecord(
+        let record = SnapshotUploadStatusRecord(
             snapshotID: item.snapshotID,
             organizationID: item.organizationID,
             propertyID: item.propertyID,
@@ -15356,7 +15356,7 @@ final class AppState: ObservableObject {
         session: Session,
         orgID: UUID,
         triggerSource: String,
-        status: LocalStore.SessionSnapshotUploadStatusRecord.Status,
+        status: SnapshotUploadStatusRecord.Status,
         reason: String? = nil,
         generatedAt: Date = Date(),
         snapshotID: UUID = UUID()
@@ -15368,7 +15368,7 @@ final class AppState: ObservableObject {
             snapshotKind: .completed,
             snapshotID: snapshotID
         )
-        let record = LocalStore.SessionSnapshotUploadStatusRecord(
+        let record = SnapshotUploadStatusRecord(
             snapshotID: snapshotID,
             organizationID: orgID,
             propertyID: session.propertyID,
@@ -15392,7 +15392,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func logSessionSnapshotCloudStatusPersistence(_ record: LocalStore.SessionSnapshotUploadStatusRecord) {
+    private func logSessionSnapshotCloudStatusPersistence(_ record: SnapshotUploadStatusRecord) {
         let sessionType = sessionSnapshotCloudStatusTraceSessionType(
             propertyID: record.propertyID,
             sessionID: record.sessionID
@@ -15514,7 +15514,7 @@ final class AppState: ObservableObject {
         defer { endSessionSnapshotUploadRetryRun() }
 
         let statusRecords = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? []
-        let initialItems: [LocalStore.SessionSnapshotUploadRetryWorkItem]
+        let initialItems: [SnapshotUploadRetryWorkItem]
         do {
             initialItems = try snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)
         } catch {
@@ -15540,7 +15540,7 @@ final class AppState: ObservableObject {
             retryItems: initialItems,
             now: now
         )
-        let activeItems: [LocalStore.SessionSnapshotUploadRetryWorkItem]
+        let activeItems: [SnapshotUploadRetryWorkItem]
         if recoveredMissingRetryCount > 0 {
             activeItems = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)) ?? initialItems
         } else {
@@ -15662,8 +15662,8 @@ final class AppState: ObservableObject {
 
     @discardableResult
     private func recoverMissingSessionSnapshotUploadRetryItems(
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
+        statusRecords: [SnapshotUploadStatusRecord],
+        retryItems: [SnapshotUploadRetryWorkItem],
         now: Date
     ) -> Int {
         var existingIdempotencyKeys = Set(retryItems.map(\.idempotencyKey))
@@ -15703,7 +15703,7 @@ final class AppState: ObservableObject {
                 continue
             }
 
-            let item = LocalStore.SessionSnapshotUploadRetryWorkItem(
+            let item = SnapshotUploadRetryWorkItem(
                 snapshotID: record.snapshotID,
                 organizationID: record.organizationID,
                 propertyID: record.propertyID,
@@ -15814,7 +15814,7 @@ final class AppState: ObservableObject {
     }
 
     private func shouldReplaySessionSnapshotUploadRetry(
-        _ item: LocalStore.SessionSnapshotUploadRetryWorkItem,
+        _ item: SnapshotUploadRetryWorkItem,
         now: Date
     ) -> Bool {
         switch item.status {
@@ -15843,7 +15843,7 @@ final class AppState: ObservableObject {
     }
 
     private func prepareCanonicalShotStateForNoZIPSnapshotUpload(
-        item: LocalStore.SessionSnapshotUploadRetryWorkItem
+        item: SnapshotUploadRetryWorkItem
     ) async throws {
         guard backendFeatureFlags.supabaseEnabled,
               isPhaseBMetadataShadowWriteEnabled else {
@@ -15968,7 +15968,7 @@ final class AppState: ObservableObject {
 
     @MainActor
     private func performSessionSnapshotUploadRetryAttempt(
-        item: LocalStore.SessionSnapshotUploadRetryWorkItem,
+        item: SnapshotUploadRetryWorkItem,
         now: Date
     ) async -> SessionSnapshotUploadResult {
         var inFlight = item
@@ -32028,7 +32028,7 @@ final class AppState: ObservableObject {
 
     private func queuedPropertyFromPayload(
         _ payload: SupabasePropertyPayload,
-        queueItem: LocalStore.QueuedMutation
+        queueItem: OfflineQueuedMutation
     ) -> Property {
         return Property(
             id: payload.id,
@@ -32053,7 +32053,7 @@ final class AppState: ObservableObject {
 
     private func canonicalQueuedPropertyPayload(
         _ payload: SupabasePropertyPayload,
-        queueItem: LocalStore.QueuedMutation
+        queueItem: OfflineQueuedMutation
     ) -> QueuedPropertyMutationPayload {
         QueuedPropertyMutationPayload(
             property: SupabasePropertyPayload(
@@ -32075,7 +32075,7 @@ final class AppState: ObservableObject {
 
     private func queuedSessionFromPayload(
         _ payload: QueuedSessionMutationPayload,
-        queueItem: LocalStore.QueuedMutation
+        queueItem: OfflineQueuedMutation
     ) -> Session {
         Session(
             id: queueItem.sessionID ?? queueItem.entityID,
@@ -32133,7 +32133,7 @@ final class AppState: ObservableObject {
         }
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            let queuedMutation: LocalStore.QueuedMutation
+            let queuedMutation: OfflineQueuedMutation
             do {
                 guard let built = try self.makeQueuedPropertyMutation(for: property) else {
                     print("[OfflineQueue] skipped entityType=property entityID=\(property.id.uuidString) reason=payload_build_failed")
@@ -32220,7 +32220,7 @@ final class AppState: ObservableObject {
 
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            let queuedMutation: LocalStore.QueuedMutation
+            let queuedMutation: OfflineQueuedMutation
             do {
                 guard let built = try self.makeQueuedSessionMutation(
                     property: property,
@@ -35408,7 +35408,7 @@ final class AppState: ObservableObject {
         )
 #endif
 
-        let queuedMutation: LocalStore.QueuedMutation
+        let queuedMutation: OfflineQueuedMutation
         do {
             guard let built = try makeQueuedSessionMutation(property: property, session: session, metadata: metadata) else {
                 return false
@@ -40350,8 +40350,8 @@ final class AppState: ObservableObject {
         sessionFileLocator: any SessionFileLocating,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
+        statusRecords: [SnapshotUploadStatusRecord],
+        retryItems: [SnapshotUploadRetryWorkItem],
         archiveSummaries: [SessionArchiveSummaryRecord],
         currentUserID: UUID?,
         currentDeviceID: String,
@@ -44484,7 +44484,7 @@ final class AppState: ObservableObject {
                 snapshotKind: .completed,
                 snapshotID: status.snapshotID
             )
-        let record = LocalStore.SessionSnapshotUploadStatusRecord(
+        let record = SnapshotUploadStatusRecord(
             snapshotID: status.snapshotID,
             organizationID: status.organizationID,
             propertyID: status.propertyID,
@@ -52337,7 +52337,7 @@ final class AppState: ObservableObject {
             createdBy: actorID,
             createdAt: Date()
         )
-        let queued = LocalStore.QueuedMutation(
+        let queued = OfflineQueuedMutation(
             entityType: "punchlist_activity",
             entityID: payload.id,
             organizationID: organizationID,
@@ -53478,7 +53478,7 @@ final class AppState: ObservableObject {
 
     nonisolated static func hasUnsyncedLocalPropertyWork(
         propertyID: UUID,
-        queuedMutations: [LocalStore.QueuedMutation]
+        queuedMutations: [OfflineQueuedMutation]
     ) -> Bool {
         queuedMutations.contains { item in
             guard item.acknowledgedAt == nil else { return false }
@@ -54786,7 +54786,7 @@ final class AppState: ObservableObject {
         }
         Task(priority: .userInitiated) { [weak self] in
             guard let self else { return }
-            let mutation: LocalStore.QueuedMutation
+            let mutation: OfflineQueuedMutation
             do {
                 guard let builtMutation = try self.makeQueuedPropertyMutation(for: property) else {
                     print("[PropertyArchive] remote_write_skipped propertyID=\(property.id.uuidString) reason=payload_build_failed")
@@ -58813,7 +58813,7 @@ final class AppState: ObservableObject {
         ).captureProfile
     }
 
-    func _debugSessionSnapshotUploadRetryWorkItemsForTests() throws -> [LocalStore.SessionSnapshotUploadRetryWorkItem] {
+    func _debugSessionSnapshotUploadRetryWorkItemsForTests() throws -> [SnapshotUploadRetryWorkItem] {
         try snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)
     }
 
@@ -60086,8 +60086,8 @@ final class AppState: ObservableObject {
         sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
+        statusRecords: [SnapshotUploadStatusRecord],
+        retryItems: [SnapshotUploadRetryWorkItem],
         archiveSummaries: [SessionArchiveSummaryRecord],
         currentUserID: UUID?,
         currentDeviceID: String
@@ -60145,8 +60145,8 @@ final class AppState: ObservableObject {
     private static func noZIPCompletionSatisfiesManualDelivery(
         for session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
+        statusRecords: [SnapshotUploadStatusRecord],
+        retryItems: [SnapshotUploadRetryWorkItem],
         archiveSummaries: [SessionArchiveSummaryRecord]
     ) -> Bool {
         guard session.status == .completed,
@@ -60186,8 +60186,8 @@ final class AppState: ObservableObject {
         in sessions: [Session],
         sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
+        statusRecords: [SnapshotUploadStatusRecord],
+        retryItems: [SnapshotUploadRetryWorkItem],
         archiveSummaries: [SessionArchiveSummaryRecord],
         currentDeviceID: String,
         reExportWindowDays: Int,
@@ -60230,8 +60230,8 @@ final class AppState: ObservableObject {
         _ session: Session,
         sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
+        statusRecords: [SnapshotUploadStatusRecord],
+        retryItems: [SnapshotUploadRetryWorkItem],
         archiveSummaries: [SessionArchiveSummaryRecord],
         currentDeviceID: String,
         reExportWindowDays: Int,
@@ -60265,7 +60265,7 @@ final class AppState: ObservableObject {
     private static func isReExportEligible(
         _ session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
+        statusRecords: [SnapshotUploadStatusRecord],
         archiveSummaries: [SessionArchiveSummaryRecord],
         reExportWindowDays: Int,
         now: Date
@@ -60293,7 +60293,7 @@ final class AppState: ObservableObject {
     private static func reExportSortDate(
         for session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
+        statusRecords: [SnapshotUploadStatusRecord],
         archiveSummaries: [SessionArchiveSummaryRecord]
     ) -> Date? {
         if let firstDeliveredAt = session.firstDeliveredAt {
@@ -60310,7 +60310,7 @@ final class AppState: ObservableObject {
     private static func noZIPCompletionDeliveredAt(
         for session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
+        statusRecords: [SnapshotUploadStatusRecord],
         archiveSummaries: [SessionArchiveSummaryRecord]
     ) -> Date? {
         if let endedAt = session.endedAt {
@@ -60345,7 +60345,7 @@ final class AppState: ObservableObject {
     private static func noZIPCompletionReExportExpiresAt(
         for session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
-        statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
+        statusRecords: [SnapshotUploadStatusRecord],
         archiveSummaries: [SessionArchiveSummaryRecord],
         reExportWindowDays: Int
     ) -> Date? {
@@ -60365,7 +60365,7 @@ final class AppState: ObservableObject {
         sessionArchiveReader: any SessionArchiveReading,
         requireDelivered: Bool,
         expectedDeviceID: String?
-    ) -> LocalStore.SessionArchivePackageAvailability {
+    ) -> SessionArchivePackageAvailabilityRecord {
         sessionArchivePackageAvailability(
             propertyID: session.propertyID,
             sessionID: session.id,
@@ -60381,13 +60381,13 @@ final class AppState: ObservableObject {
         sessionArchiveReader: any SessionArchiveReading,
         requireDelivered: Bool,
         expectedDeviceID: String?
-    ) -> LocalStore.SessionArchivePackageAvailability {
+    ) -> SessionArchivePackageAvailabilityRecord {
         (try? sessionArchiveReader.sessionArchivePackageAvailability(
             propertyID: propertyID,
             sessionID: sessionID,
             requireDelivered: requireDelivered,
             expectedDeviceID: expectedDeviceID
-        )) ?? LocalStore.SessionArchivePackageAvailability(
+        )) ?? SessionArchivePackageAvailabilityRecord(
             available: false,
             pathExists: false,
             checksumVerified: false,
@@ -60814,7 +60814,7 @@ final class AppState: ObservableObject {
             snapshotKind: .completed,
             snapshotID: snapshotID
         )
-        let item = LocalStore.SessionSnapshotUploadRetryWorkItem(
+        let item = SnapshotUploadRetryWorkItem(
             snapshotID: snapshotID,
             organizationID: orgID,
             propertyID: propertyID,
@@ -61352,7 +61352,7 @@ final class AppState: ObservableObject {
         expectedDeviceID: String?,
         logCacheHit: Bool = false,
         logFresh: Bool = false
-    ) -> LocalStore.SessionArchivePackageAvailability {
+    ) -> SessionArchivePackageAvailabilityRecord {
         let startedAt = Date()
         let key = [
             propertyID.uuidString.lowercased(),
@@ -61384,7 +61384,7 @@ final class AppState: ObservableObject {
             sessionID: sessionID,
             requireDelivered: requireDelivered,
             expectedDeviceID: expectedDeviceID
-        )) ?? LocalStore.SessionArchivePackageAvailability(
+        )) ?? SessionArchivePackageAvailabilityRecord(
             available: false,
             pathExists: false,
             checksumVerified: false,
