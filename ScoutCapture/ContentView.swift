@@ -5387,7 +5387,7 @@ struct ContentView: View {
         currentSession: Session?,
         baselineSessionID: UUID?
     ) -> GuidedSessionThumbnailResolution {
-        let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).sorted { $0.startedAt < $1.startedAt }
+        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID).sorted { $0.startedAt < $1.startedAt }
         let currentSessionMetadata = sessionMetadataForActiveSession(propertyID: propertyID, sessionID: currentSession?.id)
         var metadataCache: [UUID: SessionMetadata] = [:]
         if let currentSessionMetadata, let currentSessionID = currentSession?.id {
@@ -5470,7 +5470,7 @@ struct ContentView: View {
         currentSession: Session?,
         baselineSessionID: UUID?
     ) -> String? {
-        let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).sorted { $0.startedAt < $1.startedAt }
+        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID).sorted { $0.startedAt < $1.startedAt }
         var metadataCache: [UUID: SessionMetadata] = [:]
         let resolved = resolveGuidedRetakeReferenceForDisplay(
             propertyID: propertyID,
