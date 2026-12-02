@@ -6259,6 +6259,19 @@ final class AppState: ObservableObject {
         sessionFileLocator.sessionsFolderURL(propertyID: propertyID)
     }
 
+    func cameraPersistedBaselineSessionID(propertyID: UUID) -> UUID? {
+        let baselineID = (try? propertyCacheStore.fetchProperties())?
+            .first(where: { $0.id == propertyID })?.baselineSessionID
+        if let baselineID { return baselineID }
+        return (try? sessionCatalogReader.fetchSessions(propertyID: propertyID))?
+            .filter { $0.status == .completed }
+            .min(by: { $0.startedAt < $1.startedAt })?.id
+    }
+
+    func cameraLocalSessions(propertyID: UUID) -> [Session] {
+        (try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? []
+    }
+
     func localObservations(propertyID: UUID) -> [Observation] {
         (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
     }

@@ -4106,16 +4106,7 @@ struct ContentView: View {
     }
 
     private func persistedBaselineState(propertyID: UUID) -> (baselineSessionID: UUID?, hasBaseline: Bool) {
-        let persistedProperty = (try? localStore.fetchProperties().first(where: { $0.id == propertyID }))
-        var baselineSessionID = persistedProperty?.baselineSessionID
-        if baselineSessionID == nil {
-            let sessions = (try? localStore.fetchSessions(propertyID: propertyID)) ?? []
-            let inferred = sessions
-                .filter { $0.status == .completed }
-                .sorted { $0.startedAt < $1.startedAt }
-                .first
-            baselineSessionID = inferred?.id
-        }
+        let baselineSessionID = appState.cameraPersistedBaselineSessionID(propertyID: propertyID)
         let hasBaseline = baselineSessionID != nil
         return (baselineSessionID, hasBaseline)
     }
@@ -4196,7 +4187,7 @@ struct ContentView: View {
 
         let expectedSessionID = appState.currentSession?.id
         let baselineState = persistedBaselineState(propertyID: propertyID)
-        let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).sorted { $0.startedAt < $1.startedAt }
+        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID).sorted { $0.startedAt < $1.startedAt }
         let currentSession = orderedSessions.first(where: { $0.id == expectedSessionID }) ?? appState.currentSession
         let sessionMetadata = sessionMetadataForActiveSession(propertyID: propertyID, sessionID: expectedSessionID)
         var metadataCache: [UUID: SessionMetadata] = [:]
@@ -4270,7 +4261,7 @@ struct ContentView: View {
         }
 
         let baselineState = persistedBaselineState(propertyID: propertyID)
-        let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).sorted { $0.startedAt < $1.startedAt }
+        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID).sorted { $0.startedAt < $1.startedAt }
         let currentSessionMetadata = sessionMetadataForActiveSession(propertyID: propertyID, sessionID: currentSession.id)
         var metadataCache: [UUID: SessionMetadata] = [:]
         metadataCache[currentSession.id] = currentSessionMetadata
