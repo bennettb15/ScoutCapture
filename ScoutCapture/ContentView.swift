@@ -11967,7 +11967,7 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
         do {
-            let retired = try localStore.retireGuidedShot(
+            let retired = try appState.cameraRetireGuidedShot(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 guidedShotID: guidedShot.id,
@@ -12001,7 +12001,7 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
         do {
-            let restored = try localStore.restoreRetiredGuidedShot(
+            let restored = try appState.cameraRestoreRetiredGuidedShot(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 guidedShotID: guidedShot.id

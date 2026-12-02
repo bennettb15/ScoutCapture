@@ -38,8 +38,61 @@ private final class RecordingCapturedShotMetadataWriter: CapturedShotMetadataWri
     }
 }
 
+private final class RecordingCameraShotLifecycleStore: ShotLifecycleStoring {
+    private(set) var retiredID: UUID?
+    private(set) var restoredID: UUID?
+
+    func retireShot(propertyID: UUID, sessionID: UUID, shotID: UUID, reason: String, retiredByUserID: UUID?) throws -> ShotMetadata {
+        fatalError("Unused by camera Guided lifecycle test")
+    }
+
+    func restoreRetiredShot(propertyID: UUID, sessionID: UUID, shotID: UUID) throws -> ShotMetadata {
+        fatalError("Unused by camera Guided lifecycle test")
+    }
+
+    func fetchGuidedShots(propertyID: UUID) throws -> [GuidedShot] { [] }
+
+    func retireGuidedShot(propertyID: UUID, sessionID: UUID, guidedShotID: UUID, reason: String, retiredByUserID: UUID?) throws -> GuidedShot {
+        retiredID = guidedShotID
+        return GuidedShot(id: guidedShotID, status: .retired, title: reason, isRetired: true)
+    }
+
+    func restoreRetiredGuidedShot(propertyID: UUID, sessionID: UUID, guidedShotID: UUID) throws -> GuidedShot {
+        restoredID = guidedShotID
+        return GuidedShot(id: guidedShotID, title: "Restored")
+    }
+}
+
 @MainActor
 final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
+    func testCameraGuidedLifecycleUsesInjectedStore() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CameraGuidedLifecycle-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let lifecycle = RecordingCameraShotLifecycleStore()
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            shotLifecycleStore: lifecycle, disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        let propertyID = UUID()
+        let sessionID = UUID()
+        let guidedID = UUID()
+
+        let retired = try app.cameraRetireGuidedShot(
+            propertyID: propertyID, sessionID: sessionID,
+            guidedShotID: guidedID, reason: "duplicate", retiredByUserID: nil
+        )
+        let restored = try app.cameraRestoreRetiredGuidedShot(
+            propertyID: propertyID, sessionID: sessionID, guidedShotID: guidedID
+        )
+
+        XCTAssertEqual(lifecycle.retiredID, guidedID)
+        XCTAssertEqual(lifecycle.restoredID, guidedID)
+        XCTAssertTrue(retired.isRetired)
+        XCTAssertFalse(restored.isRetired)
+    }
+
     func testCapturedShotPortPreservesAppendRetakeAndProfile() throws {
         let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
             .appendingPathComponent("CapturedShotPort-\(UUID().uuidString)", isDirectory: true)

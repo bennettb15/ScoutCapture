@@ -6330,6 +6330,26 @@ final class AppState: ObservableObject {
         try guidedShotRepository.save(shots, propertyID: propertyID)
     }
 
+    func cameraRetireGuidedShot(
+        propertyID: UUID, sessionID: UUID, guidedShotID: UUID,
+        reason: String, retiredByUserID: UUID?
+    ) throws -> GuidedShot {
+        try shotLifecycleStore.retireGuidedShot(
+            propertyID: propertyID, sessionID: sessionID,
+            guidedShotID: guidedShotID, reason: reason,
+            retiredByUserID: retiredByUserID
+        )
+    }
+
+    func cameraRestoreRetiredGuidedShot(
+        propertyID: UUID, sessionID: UUID, guidedShotID: UUID
+    ) throws -> GuidedShot {
+        try shotLifecycleStore.restoreRetiredGuidedShot(
+            propertyID: propertyID, sessionID: sessionID,
+            guidedShotID: guidedShotID
+        )
+    }
+
     func photoViewerShotMetadata(propertyID: UUID, sessionID: UUID) -> [ShotMetadata] {
         ((try? sessionMetadataReader.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID))?.shots) ?? []
     }
