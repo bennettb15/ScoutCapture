@@ -5901,6 +5901,7 @@ final class AppState: ObservableObject {
         issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
     }
     private let userDefaults: UserDefaults
+    private let selectionPreferenceStore: any SelectionPreferenceStoring
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -5931,8 +5932,6 @@ final class AppState: ObservableObject {
     private let captureProfileRemotePropertyIDsFetchOverride: CaptureProfileRemotePropertyIDsFetchOverride?
     private let captureProfileBackfillEnsureOverride: CaptureProfileBackfillEnsureOverride?
     private let captureProfileBackfillWriteOverride: CaptureProfileBackfillWriteOverride?
-    private let selectedPropertyDefaultsKey = "scoutcapture.selectedPropertyID"
-    private let activeOrganizationDefaultsKeyPrefix = "scoutcapture.activeOrganizationID"
     private let propertyActivationTimestampsDefaultsKey = "scoutcapture.propertyActivationTimestamps.v1"
     private let localActivityFeedDefaultsKey = "scoutcapture.localActivityFeed.v1"
     private let deviceIdentifierDefaultsKey = "scoutcapture.deviceIdentifier.v1"
@@ -6264,6 +6263,7 @@ final class AppState: ObservableObject {
     init(
         localStore: LocalStore? = nil,
         userDefaults: UserDefaults = .standard,
+        selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6341,6 +6341,8 @@ final class AppState: ObservableObject {
         self.backendBootstrapPlanner = backendBootstrapPlanner
         self.authenticationDiagnosticReader = authenticationDiagnosticReader
         self.userDefaults = userDefaults
+        self.selectionPreferenceStore = selectionPreferenceStore
+            ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -6435,11 +6437,7 @@ final class AppState: ObservableObject {
             allowSessionSnapshotKillSwitchEnvironmentOverride: AppStateTestEnvironment.isRunningUnderXCTest
         )
 
-        if let rawID = userDefaults.string(forKey: selectedPropertyDefaultsKey) {
-            self.selectedPropertyID = UUID(uuidString: rawID)
-        } else {
-            self.selectedPropertyID = nil
-        }
+        self.selectedPropertyID = self.selectionPreferenceStore.selectedPropertyID()
 
         self.currentSession = nil
         let initialSessionSnapshotCloudStatusBySessionID = Self.makeSessionSnapshotCloudStatusBySessionID(
@@ -7442,7 +7440,7 @@ final class AppState: ObservableObject {
 
         let memberships = try await repository.memberships(for: userID)
 
-        let persistedID = persistedActiveOrganizationID(for: userID)
+        let persistedID = selectionPreferenceStore.activeOrganizationID(for: userID)
         let resolvedActiveID: UUID?
         if let persistedID,
            memberships.contains(where: { $0.id == persistedID }) {
@@ -8521,23 +8519,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func activeOrganizationDefaultsKey(for userID: UUID?) -> String {
-        guard let userID else { return activeOrganizationDefaultsKeyPrefix }
-        return "\(activeOrganizationDefaultsKeyPrefix).\(userID.uuidString.lowercased())"
-    }
-
-    private func persistedActiveOrganizationID(for userID: UUID?) -> UUID? {
-        let rawID = userDefaults.string(forKey: activeOrganizationDefaultsKey(for: userID))
-        return rawID.flatMap(UUID.init(uuidString:))
-    }
-
     private func persistActiveOrganizationID() {
-        let key = activeOrganizationDefaultsKey(for: authenticatedSupabaseUser?.id)
-        if let activeOrganizationID {
-            userDefaults.set(activeOrganizationID.uuidString, forKey: key)
-        } else {
-            userDefaults.removeObject(forKey: key)
-        }
+        selectionPreferenceStore.saveActiveOrganizationID(
+            activeOrganizationID,
+            for: authenticatedSupabaseUser?.id
+        )
     }
 
     private func tenantHubAccessScope() -> TenantHubAccessScope {
@@ -58363,22 +58349,18 @@ final class AppState: ObservableObject {
     }
 
     private func persistSelectedPropertyID() {
-        if let selectedPropertyID {
-            userDefaults.set(selectedPropertyID.uuidString, forKey: selectedPropertyDefaultsKey)
-        } else {
-            userDefaults.removeObject(forKey: selectedPropertyDefaultsKey)
-        }
+        selectionPreferenceStore.saveSelectedPropertyID(selectedPropertyID)
         NotificationCenter.default.post(name: .scoutPersistentDataDidChange, object: nil)
     }
 
     private func clearAllUserDefaults() {
+        selectionPreferenceStore.saveSelectedPropertyID(nil)
+        selectionPreferenceStore.saveActiveOrganizationID(nil, for: authenticatedSupabaseUser?.id)
         if let bundleID = Bundle.main.bundleIdentifier {
             userDefaults.removePersistentDomain(forName: bundleID)
             userDefaults.synchronize()
         } else {
-            userDefaults.removeObject(forKey: selectedPropertyDefaultsKey)
             userDefaults.removeObject(forKey: propertyActivationTimestampsDefaultsKey)
-            userDefaults.removeObject(forKey: activeOrganizationDefaultsKey(for: authenticatedSupabaseUser?.id))
         }
     }
 
