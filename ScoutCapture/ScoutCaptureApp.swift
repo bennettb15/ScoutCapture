@@ -14603,7 +14603,7 @@ private extension EnvironmentValues {
 
 private struct FastLaneCurrentGalleryReaderFactoryEnvironmentKey: EnvironmentKey {
     static let defaultValue: (AppState) -> any FastLaneCurrentGalleryReading = {
-        LocalFastLaneCurrentGalleryReader(localStore: $0.sharedLocalStore)
+        $0.makeFastLaneCurrentGalleryReader()
     }
 }
 
@@ -14616,7 +14616,7 @@ private extension EnvironmentValues {
 
 private struct FastLanePreviousGalleryReaderFactoryEnvironmentKey: EnvironmentKey {
     static let defaultValue: (AppState) -> any FastLanePreviousGalleryReading = {
-        LocalFastLanePreviousGalleryReader(localStore: $0.sharedLocalStore)
+        $0.makeFastLanePreviousGalleryReader()
     }
 }
 

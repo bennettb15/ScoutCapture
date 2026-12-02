@@ -6209,6 +6209,14 @@ final class AppState: ObservableObject {
         localStore
     }
 
+    func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
+        localRepositoryComposition.fastLaneCurrentGalleryReader
+    }
+
+    func makeFastLanePreviousGalleryReader() -> any FastLanePreviousGalleryReading {
+        localRepositoryComposition.fastLanePreviousGalleryReader
+    }
+
     var activeOrganization: ActiveOrganizationMembership? {
         organizationAccessProjector.decision(
             for: activeOrganizationID,

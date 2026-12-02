@@ -4,6 +4,14 @@ import Foundation
 struct LocalRepositoryComposition {
     let store: LocalStore
 
+    var fastLaneCurrentGalleryReader: any FastLaneCurrentGalleryReading {
+        LocalFastLaneCurrentGalleryReader(localStore: store)
+    }
+
+    var fastLanePreviousGalleryReader: any FastLanePreviousGalleryReading {
+        LocalFastLanePreviousGalleryReader(localStore: store)
+    }
+
     var propertyCacheStore: any PropertyCacheStoring { LocalPropertyCacheStore(store: store) }
     var propertyCatalogWriter: any PropertyCatalogWriting { LocalPropertyCatalogWriter(store: store) }
     var organizationCatalogStore: any OrganizationCatalogStoring { LocalOrganizationCatalogStore(store: store) }
