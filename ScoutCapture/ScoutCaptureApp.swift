@@ -15705,8 +15705,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             previewStatusColor: previewStatusColor,
             isPreviewRunning: camera.isPreviewRunning,
             isShutterEnabled: canUseFastShutter,
-            isHDVisible: camera.hdSupported,
-            isHDEnabled: camera.effectiveHDEnabled,
             locationMode: chromeLocationMode,
             isLocationModeEnabled: !isFastLaneCaptureIntentArmed,
             sideControls: fastLaneChromeSideControls,
@@ -15789,11 +15787,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             },
             onZoomTapped: { step in
                 cameraHardwareController.setZoomStep(step)
-            },
-            onHDTapped: {
-                guard cameraHardwareController.toggleHDIfAvailable(isSaving: isSavingFastCapture) else { return }
-                shutterHaptic.impactOccurred(intensity: 0.55)
-                shutterHaptic.prepare()
             },
             onShutterTapped: {
                 guard canUseFastShutter else { return }
@@ -16802,7 +16795,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let hapticAt = Date()
         // Read the live authorization state at the shutter, before any background work.
         let shutterLocation = locationManager.currentLocationForCapture()
-        let shutterCaptureMode = camera.effectiveHDEnabled ? "hd" : "normal"
+        let shutterCaptureMode = "normal"
         let shutterLens = camera.selectedZoomId
         let shutterPropertyAddress = appState.properties.first(where: { $0.id == context.propertyID })?.address
         let capturePersistenceService = capturePersistenceServiceFactory(appState)

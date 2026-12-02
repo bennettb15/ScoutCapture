@@ -5,16 +5,12 @@ import Foundation
 @MainActor
 protocol FastLaneCameraHardwareControlling {
     func setZoomStep(_ step: ZoomStep)
-    @discardableResult func toggleHDIfAvailable(isSaving: Bool) -> Bool
     func cycleFlash()
     func toggleCamera()
 }
 
 @MainActor
 protocol FastLaneCameraHardwareBackend: AnyObject {
-    var hdSupported: Bool { get }
-    var isCapturing: Bool { get }
-    var manualHDEnabled: Bool { get set }
     func setZoomStep(_ step: ZoomStep)
     func cycleFlash()
     func toggleCamera()
@@ -28,13 +24,6 @@ struct LiveFastLaneCameraHardwareController: FastLaneCameraHardwareControlling {
 
     func setZoomStep(_ step: ZoomStep) {
         backend.setZoomStep(step)
-    }
-
-    @discardableResult
-    func toggleHDIfAvailable(isSaving: Bool) -> Bool {
-        guard backend.hdSupported, !backend.isCapturing, !isSaving else { return false }
-        backend.manualHDEnabled.toggle()
-        return true
     }
 
     func cycleFlash() {

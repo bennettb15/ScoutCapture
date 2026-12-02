@@ -71,8 +71,6 @@ struct CameraChromeDisplayModel {
     var previewStatusColor: Color
     var isPreviewRunning: Bool
     var isShutterEnabled: Bool
-    var isHDVisible: Bool
-    var isHDEnabled: Bool
     var locationMode: CameraChromeLocationMode
     var isLocationModeEnabled: Bool = true
     var sideControls: [CameraChromeSideControl]
@@ -98,7 +96,6 @@ struct CameraChromeActions {
     var onMetadataTapped: () -> Void = {}
     var onSideControlTapped: (CameraChromeSideControl.ID) -> Void = { _ in }
     var onZoomTapped: (ZoomStep) -> Void = { _ in }
-    var onHDTapped: () -> Void = {}
     var onShutterTapped: () -> Void = {}
     var onDisabledShutterTapped: () -> Void = {}
     var onThumbnailTapped: () -> Void = {}
@@ -794,12 +791,6 @@ struct CameraChromeView<PreviewContent: View, OverlayContent: View>: View {
             .padding(.bottom, 12)
         }
         .frame(height: bottomBarH)
-    }
-
-    private func hdQuickButton(size: CGFloat) -> some View {
-        Color.clear
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
     }
 
     private func detailNoteQuickButton(size: CGFloat) -> some View {
