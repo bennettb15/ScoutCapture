@@ -2283,7 +2283,7 @@ struct ReportPhotoViewer: View {
             return
         }
 
-        let entries = (try? localStore.fetchShotMetadata(propertyID: propertyID, sessionID: sessionID)) ?? []
+        let entries = appState.photoViewerShotMetadata(propertyID: propertyID, sessionID: sessionID)
         var map: [String: ShotMetadata] = [:]
         var idMap: [UUID: ShotMetadata] = [:]
         for entry in entries {

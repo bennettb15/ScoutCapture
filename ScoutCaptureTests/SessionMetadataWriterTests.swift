@@ -66,6 +66,11 @@ private final class RecordingSessionMetadataReader: SessionMetadataReading {
         lock.lock(); defer { lock.unlock() }
         return loadedSessionIDs.contains(sessionID)
     }
+
+    func loadCount() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return loadedSessionIDs.count
+    }
 }
 
 @MainActor
@@ -115,5 +120,9 @@ final class SessionMetadataWriterTests: XCTestCase {
         XCTAssertTrue(reader.didLoad(started.id))
         let metadata = try localStore.loadSessionMetadata(propertyID: property.id, sessionID: started.id)
         XCTAssertEqual(metadata.captureProfile, CaptureProfile.commercial.rawValue)
+        let readsBeforeViewer = reader.loadCount()
+        XCTAssertEqual(app.photoViewerShotMetadata(propertyID: property.id, sessionID: started.id).count,
+                       metadata.shots.count)
+        XCTAssertEqual(reader.loadCount(), readsBeforeViewer + 1)
     }
 }
