@@ -220,6 +220,56 @@ final class DraftCheckpointRepositoryTests: XCTestCase {
                                        ownerID: UUID(), updatedBy: actorID)))
     }
 
+    func testVerifiedDraftCheckpointSelectorRejectsIncompleteOrForeignRows() {
+        let selector = VerifiedDraftCheckpointSelector()
+        let organizationID = UUID()
+        let propertyID = UUID()
+        let sessionID = UUID()
+        let actorID = UUID()
+        func row(
+            id: UUID = UUID(), organization: UUID? = nil, property: UUID? = nil,
+            session: UUID? = nil, kind: String = "draft", phase: String = "draft",
+            sealed: Bool = false, actor: UUID? = nil, shots: Int = 1,
+            manifestCount: Int = 1, storageCount: Int = 1,
+            missingOriginals: Int = 0
+        ) -> DraftCheckpointRow {
+            DraftCheckpointRow(
+                id: id, orgID: organization ?? organizationID,
+                propertyID: property ?? propertyID, sessionID: session ?? sessionID,
+                snapshotKind: kind, snapshotSchemaVersion: 1,
+                sessionMetadataSchemaVersion: 1, trigger: "test",
+                sessionStatus: phase, isSealed: sealed,
+                exportedAt: nil, firstDeliveredAt: nil, reExportExpiresAt: nil,
+                payloadStorageBucket: "drafts", payloadStoragePath: "test/snapshot.json",
+                payloadByteSize: 123, rawSessionJSONSHA256: "raw",
+                snapshotPayloadSHA256: "payload",
+                manifest: DraftCheckpointManifest(media: []),
+                shotCount: shots, issueCount: 0, guidedCount: 0,
+                mediaManifestCount: manifestCount,
+                missingLocalOriginalsCount: missingOriginals,
+                supabaseStorageMetadataCount: storageCount,
+                createdBy: actor ?? actorID, updatedBy: actorID,
+                createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+            )
+        }
+        let rejected = [
+            row(organization: UUID()), row(property: UUID()), row(session: UUID()),
+            row(kind: "completed"), row(phase: "completed"), row(sealed: true),
+            row(actor: UUID()), row(shots: -1), row(manifestCount: 0),
+            row(storageCount: 0), row(missingOriginals: 1)
+        ]
+        func selected(_ rows: [DraftCheckpointRow]) -> DraftCheckpointRow? {
+            selector.select(from: rows, organizationID: organizationID,
+                            propertyID: propertyID, sessionID: sessionID, actorID: actorID)
+        }
+        XCTAssertNil(selected(rejected))
+        let valid = row()
+        XCTAssertEqual(selected(rejected + [valid]), valid)
+        let secondValid = row()
+        XCTAssertEqual(selected([valid, secondValid]), valid)
+        XCTAssertNotNil(selected([row(shots: 0, manifestCount: 0, storageCount: 0)]))
+    }
+
     func testSnapshotLookupUsesInjectedRepositoryWithoutSupabaseClient() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("DraftCheckpointRepositoryTests-\(UUID().uuidString)")

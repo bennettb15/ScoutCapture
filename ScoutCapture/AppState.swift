@@ -6454,6 +6454,7 @@ final class AppState: ObservableObject {
     private let tenantHubProjector: any TenantHubProjecting
     private let organizationAccessProjector: any OrganizationAccessProjecting
     private let draftMoveEligibility: any DraftMoveEligibilityChecking
+    private let verifiedDraftCheckpointSelector: any VerifiedDraftCheckpointSelecting
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -6849,6 +6850,7 @@ final class AppState: ObservableObject {
         tenantHubProjector: any TenantHubProjecting = TenantHubProjector(),
         organizationAccessProjector: any OrganizationAccessProjecting = OrganizationAccessProjector(),
         draftMoveEligibility: any DraftMoveEligibilityChecking = SavedDraftMoveEligibility(),
+        verifiedDraftCheckpointSelector: any VerifiedDraftCheckpointSelecting = VerifiedDraftCheckpointSelector(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         guidedSkipEditor: (any GuidedSkipEditing)? = nil,
         guidedLifecycleEditor: (any GuidedLifecycleEditing)? = nil,
@@ -6921,6 +6923,7 @@ final class AppState: ObservableObject {
         self.tenantHubProjector = tenantHubProjector
         self.organizationAccessProjector = organizationAccessProjector
         self.draftMoveEligibility = draftMoveEligibility
+        self.verifiedDraftCheckpointSelector = verifiedDraftCheckpointSelector
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.guidedSkipEditorOverride = guidedSkipEditor
         self.guidedLifecycleEditorOverride = guidedLifecycleEditor
@@ -17043,15 +17046,10 @@ final class AppState: ObservableObject {
             let rows = try await fetchSessionSnapshotRows(
                 snapshotID: nil, propertyID: propertyID, sessionID: sessionID
             )
-            guard let checkpoint = rows.first(where: {
-                $0.orgID == organizationID && $0.propertyID == propertyID &&
-                $0.sessionID == sessionID && $0.snapshotKind == "draft" &&
-                $0.sessionStatus == "draft" && !$0.isSealed &&
-                $0.createdBy == actorID && $0.shotCount >= 0 &&
-                $0.mediaManifestCount == $0.shotCount &&
-                $0.supabaseStorageMetadataCount == $0.shotCount &&
-                $0.missingLocalOriginalsCount == 0
-            }) else { return false }
+            guard let checkpoint = verifiedDraftCheckpointSelector.select(
+                from: rows, organizationID: organizationID, propertyID: propertyID,
+                sessionID: sessionID, actorID: actorID
+            ) else { return false }
 
             let restore = await hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
                 propertyID: propertyID, activeOrganizationID: organizationID,
