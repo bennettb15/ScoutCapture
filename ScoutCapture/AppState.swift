@@ -5892,6 +5892,7 @@ final class AppState: ObservableObject {
     private let snapshotModeReceiptStore: any SnapshotModeReceiptStoring
     private let fastRuntimeDraftIndexStore: any FastRuntimeDraftIndexStoring
     private let fastRuntimeCaptureContextStore: any FastRuntimeCaptureContextStoring
+    private let fastRuntimeDraftResumeReader: any FastRuntimeDraftResumeReading
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -6256,6 +6257,7 @@ final class AppState: ObservableObject {
         snapshotModeReceiptStore: (any SnapshotModeReceiptStoring)? = nil,
         fastRuntimeDraftIndexStore: (any FastRuntimeDraftIndexStoring)? = nil,
         fastRuntimeCaptureContextStore: (any FastRuntimeCaptureContextStoring)? = nil,
+        fastRuntimeDraftResumeReader: (any FastRuntimeDraftResumeReading)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6350,6 +6352,8 @@ final class AppState: ObservableObject {
             ?? FileFastRuntimeDraftIndexStore()
         self.fastRuntimeCaptureContextStore = fastRuntimeCaptureContextStore
             ?? FileFastRuntimeCaptureContextStore()
+        self.fastRuntimeDraftResumeReader = fastRuntimeDraftResumeReader
+            ?? FileFastRuntimeDraftResumeReader()
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -43795,7 +43799,12 @@ final class AppState: ObservableObject {
         }
 
         if let summary = fastRuntimeDraftsByPropertyID[propertyID] {
-            let resolved = Self.resolvedFastRuntimeDraftStorage(for: summary)
+            let resolved = fastRuntimeDraftResumeReader.resolve(
+                summary: summary,
+                stableRoot: try? Self.stableFastRuntimeDraftRoot(
+                    propertyID: summary.propertyID, sessionID: summary.sessionID
+                )
+            )
             let context = ActiveCaptureContext(
                 sessionID: summary.sessionID,
                 propertyID: summary.propertyID,
@@ -46441,7 +46450,12 @@ final class AppState: ObservableObject {
             return nil
         }
 
-        let resolvedDraft = Self.resolvedFastRuntimeDraftStorage(for: draftSummary)
+        let resolvedDraft = fastRuntimeDraftResumeReader.resolve(
+            summary: draftSummary,
+            stableRoot: try? Self.stableFastRuntimeDraftRoot(
+                propertyID: draftSummary.propertyID, sessionID: draftSummary.sessionID
+            )
+        )
         let summary = resolvedDraft.summary
         guard !fastRuntimeDraftSessionWasFinalized(propertyID: propertyID, sessionID: summary.sessionID),
               !fastRuntimeCompletionRecoveryCandidates(propertyID: propertyID).contains(where: {
@@ -46459,7 +46473,7 @@ final class AppState: ObservableObject {
 
         let storageRoot = resolvedDraft.storageRoot
         let metadataURL = resolvedDraft.metadataURL
-        guard FileManager.default.fileExists(atPath: storageRoot.path) else {
+        guard fastRuntimeDraftResumeReader.exists(at: storageRoot) else {
             return FastRuntimeDraftResumeState(
                 propertyID: propertyID,
                 propertyName: propertyName,
@@ -46469,7 +46483,7 @@ final class AppState: ObservableObject {
                 errorMessage: "Fast-lane draft folder is missing."
             )
         }
-        guard FileManager.default.fileExists(atPath: metadataURL.path) else {
+        guard fastRuntimeDraftResumeReader.exists(at: metadataURL) else {
             return FastRuntimeDraftResumeState(
                 propertyID: propertyID,
                 propertyName: propertyName,
@@ -46482,10 +46496,7 @@ final class AppState: ObservableObject {
 
         let localSessionStart = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
             .first(where: { $0.id == summary.sessionID && $0.status == .draft })?.startedAt
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let savedCaptureRecords = (try? Data(contentsOf: metadataURL))
-            .flatMap { try? decoder.decode([FastRuntimePrototypeShotRecord].self, from: $0) } ?? []
+        let savedCaptureRecords = fastRuntimeDraftResumeReader.loadShots(at: metadataURL)
         let firstSavedCapture = savedCaptureRecords
             .filter { $0.sessionID == summary.sessionID && $0.propertyID == propertyID }
             .map(\.capturedAt).min()
@@ -47034,51 +47045,6 @@ final class AppState: ObservableObject {
                 metadataPath: metadataPath
             )
         }.value
-    }
-
-    private static func resolvedFastRuntimeDraftStorage(
-        for summary: FastRuntimeDraftSummary
-    ) -> (
-        summary: FastRuntimeDraftSummary,
-        storageRoot: URL,
-        metadataURL: URL,
-        didRelocate: Bool
-    ) {
-        let indexedRoot = URL(fileURLWithPath: summary.draftRootPath, isDirectory: true)
-        let indexedMetadataURL = URL(fileURLWithPath: summary.metadataPath, isDirectory: false)
-        if FileManager.default.fileExists(atPath: indexedRoot.path) {
-            return (summary, indexedRoot, indexedMetadataURL, false)
-        }
-
-        guard let stableRoot = try? stableFastRuntimeDraftRoot(
-            propertyID: summary.propertyID,
-            sessionID: summary.sessionID
-        ) else {
-            return (summary, indexedRoot, indexedMetadataURL, false)
-        }
-        let stableMetadataURL = fastRuntimeDraftMetadataURL(root: stableRoot)
-        guard FileManager.default.fileExists(atPath: stableRoot.path) else {
-            return (summary, indexedRoot, indexedMetadataURL, false)
-        }
-
-        let relocatedSummary = FastRuntimeDraftSummary(
-            propertyID: summary.propertyID,
-            sessionID: summary.sessionID,
-            orgID: summary.orgID,
-            sessionType: summary.sessionType,
-            fullDocumentationMode: summary.fullDocumentationMode,
-            ownerUserID: summary.ownerUserID,
-            ownerEmail: summary.ownerEmail,
-            ownerDeviceID: summary.ownerDeviceID,
-            createdAt: summary.createdAt,
-            updatedAt: summary.updatedAt,
-            photoCount: summary.photoCount,
-            lastLocationMode: summary.lastLocationMode,
-            lastMetadataContext: summary.lastMetadataContext,
-            draftRootPath: stableRoot.path,
-            metadataPath: stableMetadataURL.path
-        )
-        return (relocatedSummary, stableRoot, stableMetadataURL, true)
     }
 
     private static func removeFastRuntimePrototypeStorage(at root: URL) throws {
