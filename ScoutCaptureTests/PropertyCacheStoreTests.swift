@@ -34,6 +34,32 @@ private final class RecordingPropertyCacheStore: PropertyCacheStoring {
 
 @MainActor
 final class PropertyCacheStoreTests: XCTestCase {
+    func testDebugOrgRepairBridgeReadsAndWritesLocalCatalog() throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("DebugOrgRepairBridge-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "DebugOrgRepairBridge-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LocalStore(testStorageRootURL: root)
+        let originalOrg = try store.createOrganization(Organization(name: "Original Org"))
+        let property = try store.createProperty(Property(orgId: originalOrg.id, name: "Repair Candidate"))
+        let app = AppState(localStore: store, userDefaults: defaults, disableCloudBackupForTests: true)
+        defer { app.shutdown() }
+
+        XCTAssertEqual(app.debugLocalOrgRepairProperties().map(\.id), [property.id])
+        XCTAssertTrue(app.debugLocalOrgRepairOrganizations().contains { $0.id == originalOrg.id })
+
+        let targetOrg = Organization(name: "Target Org")
+        try app.debugCreateLocalOrgRepairOrganization(targetOrg)
+        var updated = property
+        updated.orgId = targetOrg.id
+        try app.debugUpdateLocalOrgRepairProperty(updated)
+
+        XCTAssertEqual(try store.fetchProperties().first?.orgId, targetOrg.id)
+        XCTAssertTrue(app.debugLocalOrgRepairOrganizations().contains { $0.id == targetOrg.id })
+    }
+
     func testLocalRefreshReadsInjectedCacheInsteadOfDefaultLocalStore() throws {
         let organization = Organization(name: "Cache Test")
         let property = Property(orgId: organization.id, name: "Injected Property")

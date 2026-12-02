@@ -6247,6 +6247,22 @@ final class AppState: ObservableObject {
         )
     }
 
+    func debugLocalOrgRepairProperties() -> [Property] {
+        (try? propertyCacheStore.fetchProperties()) ?? []
+    }
+
+    func debugLocalOrgRepairOrganizations() -> [Organization] {
+        (try? propertyCacheStore.fetchOrganizations()) ?? []
+    }
+
+    func debugUpdateLocalOrgRepairProperty(_ property: Property) throws {
+        _ = try propertyCatalogWriter.updateProperty(property)
+    }
+
+    func debugCreateLocalOrgRepairOrganization(_ organization: Organization) throws {
+        _ = try organizationCatalogStore.createOrganization(organization)
+    }
+
     var activeOrganization: ActiveOrganizationMembership? {
         organizationAccessProjector.decision(
             for: activeOrganizationID,

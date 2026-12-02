@@ -7580,7 +7580,6 @@ private struct DebugLocalOrgRepairView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
-    private let localStore = LocalStore()
 
     @State private var candidates: [Property] = []
     @State private var selectedPropertyIDs: Set<UUID> = []
@@ -7715,7 +7714,7 @@ private struct DebugLocalOrgRepairView: View {
             return
         }
 
-        let allProperties = (try? localStore.fetchProperties()) ?? []
+        let allProperties = appState.debugLocalOrgRepairProperties()
         candidates = allProperties
             .filter { $0.orgId != activeOrganizationID }
             .sorted { lhs, rhs in
@@ -7750,7 +7749,7 @@ private struct DebugLocalOrgRepairView: View {
             for property in selectedProperties {
                 var updated = property
                 updated.orgId = activeOrganizationID
-                _ = try localStore.updateProperty(updated)
+                try appState.debugUpdateLocalOrgRepairProperty(updated)
             }
 
             appState.refreshProperties()
@@ -7768,7 +7767,7 @@ private struct DebugLocalOrgRepairView: View {
     }
 
     private func ensureActiveOrganizationExistsLocally(activeOrganizationID: UUID) throws {
-        let localOrganizations = (try? localStore.fetchOrganizations()) ?? []
+        let localOrganizations = appState.debugLocalOrgRepairOrganizations()
         if localOrganizations.contains(where: { $0.id == activeOrganizationID }) {
             return
         }
@@ -7778,7 +7777,7 @@ private struct DebugLocalOrgRepairView: View {
             ?? appState.organizations.first(where: { $0.id == activeOrganizationID })?.name
             ?? "Organization \(activeOrganizationID.uuidString)"
 
-        _ = try localStore.createOrganization(
+        try appState.debugCreateLocalOrgRepairOrganization(
             Organization(
                 id: activeOrganizationID,
                 name: organizationName,
