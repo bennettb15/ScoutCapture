@@ -1,6 +1,79 @@
 import XCTest
 @testable import ScoutCapture
 
+private enum MediaReaderTestError: Error { case unexpectedCall }
+
+private final class EmptyShotWriterTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
+@MainActor
+private final class ExistingMediaPropertyReader: PropertySupportReadRepository {
+    let expectedPropertyID: UUID
+    let expectedOrganizationID: UUID
+    let record: RemotePropertyFreshnessRecord
+    private(set) var freshnessCalls = 0
+
+    init(propertyID: UUID, organizationID: UUID, record: RemotePropertyFreshnessRecord) {
+        expectedPropertyID = propertyID
+        expectedOrganizationID = organizationID
+        self.record = record
+    }
+
+    func freshness(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyFreshnessRecord? {
+        guard propertyID == expectedPropertyID, organizationID == expectedOrganizationID else {
+            throw MediaReaderTestError.unexpectedCall
+        }
+        freshnessCalls += 1
+        return record
+    }
+    func deltas(organizationID: UUID, updatedAfter: Date?) async throws -> [RemotePropertyDeltaRecord] { throw MediaReaderTestError.unexpectedCall }
+    func shadowTimestamp(propertyID: UUID, organizationID: UUID) async throws -> Date? { throw MediaReaderTestError.unexpectedCall }
+    func divergence(organizationID: UUID) async throws -> [DivergenceRemotePropertyRecord] { throw MediaReaderTestError.unexpectedCall }
+    func canonical(organizationID: UUID, propertyID: UUID) async throws -> [CanonicalReadRemotePropertyRecord] { throw MediaReaderTestError.unexpectedCall }
+    func activeParent(propertyID: UUID) async throws -> SessionSnapshotRemotePropertyPreflightRow? { throw MediaReaderTestError.unexpectedCall }
+    func exists(propertyID: UUID, organizationID: UUID) async throws -> Bool {
+        propertyID == expectedPropertyID && organizationID == expectedOrganizationID
+    }
+    func identities(organizationID: UUID) async throws -> [RemotePropertyIdentityRecord] { throw MediaReaderTestError.unexpectedCall }
+    func identity(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyIdentityRecord? { throw MediaReaderTestError.unexpectedCall }
+    func delta(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyDeltaRecord? { throw MediaReaderTestError.unexpectedCall }
+    func propertyIDs(organizationID: UUID) async throws -> Set<UUID> { throw MediaReaderTestError.unexpectedCall }
+    func captureProfile(propertyID: UUID, organizationID: UUID) async throws -> PropertyCaptureProfileReadRecord? { throw MediaReaderTestError.unexpectedCall }
+    func baselineSessionID(propertyID: UUID, organizationID: UUID) async throws -> UUID? { throw MediaReaderTestError.unexpectedCall }
+    func recentlyDeleted(organizationID: UUID) async throws -> [RecentlyDeletedPropertyRecord] { throw MediaReaderTestError.unexpectedCall }
+}
+
+@MainActor
+private final class ExistingMediaSessionReader: SessionReadRepository {
+    private(set) var deletedCalls: [(organizationID: UUID, propertyID: UUID?)] = []
+
+    func ids(organizationID: UUID, propertyID: UUID, sessionID: UUID?) async throws -> [UUID] {
+        sessionID.map { [$0] } ?? []
+    }
+    func activityLookup(ids: [UUID]) async throws -> [SessionActivityLookupRecord] { [] }
+    func delta(organizationID: UUID, updatedAfter: Date?) async throws -> [RemoteSessionDeltaRecord] { [] }
+    func updatedAt(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> Date? { nil }
+    func divergence(organizationID: UUID) async throws -> [DivergenceRemoteSessionRecord] { [] }
+    func remoteOnlyDetails(organizationID: UUID) async throws -> [RemoteOnlySessionDetailSessionRecord] { [] }
+    func canonical(organizationID: UUID, propertyID: UUID, sessionID: UUID?) async throws -> [CanonicalReadRemoteSessionRecord] { [] }
+    func canonical(ids: [UUID]) async throws -> [CanonicalReadRemoteSessionRecord] { [] }
+    func activeParent(sessionID: UUID) async throws -> SessionSnapshotRemoteSessionPreflightRow? { nil }
+    func lifecycle(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> RemoteSessionLifecycleReplayRecord? { nil }
+    func coordination(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> RemoteSessionCoordinationRecord? { nil }
+    func deletePreflight(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> RemoteSessionDeletePreflightRecord? { nil }
+    func activePropertySessions(propertyID: UUID, organizationID: UUID) async throws -> [RemotePropertySessionLockRecord] { [] }
+    func identities(organizationID: UUID) async throws -> [SessionIdentityRecord] { [] }
+    func identity(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> SessionIdentityRecord? { nil }
+    func reportSession(sessionID: UUID, propertyID: UUID) async throws -> FastRuntimeReportRemoteSessionRecord? { nil }
+    func finalizedCandidates(propertyID: UUID, organizationID: UUID) async throws -> [RemoteSessionDeltaRecord] { [] }
+    func captureProfile(sessionID: UUID, propertyID: UUID, organizationID: UUID) async throws -> SessionCaptureProfileWriteResult? { nil }
+    func recentlyDeleted(organizationID: UUID, propertyID: UUID?) async throws -> [SessionRecentlyDeletedRecord] {
+        deletedCalls.append((organizationID, propertyID))
+        return []
+    }
+}
+
 @MainActor
 private final class RecordingShotWriteRepository: ShotWriteRepository {
     private(set) var richWrites: [(insert: ShotRichWriteRecord, update: ShotRichWriteRecord, allowInsert: Bool)] = []
@@ -20,6 +93,29 @@ private final class RecordingShotWriteRepository: ShotWriteRepository {
 }
 
 final class Phase2C1610BShotLifecycleTests: XCTestCase {
+    @MainActor
+    func testShotStorageWriteRequiresInjectedWriter() async throws {
+        let suite = "ShotWriterGuard-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "supabase_enabled")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let appState = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: defaults, environment: [:], bundle: EmptyShotWriterTestBundle(),
+            disableCloudBackupForTests: true
+        )
+        defer { appState.shutdown() }
+        do {
+            try await appState._debugPersistShotStorageMetadataForTests(
+                orgID: UUID(), propertyID: UUID(), sessionID: UUID(), shotID: UUID()
+            )
+            XCTFail("Expected missing shot writer error")
+        } catch let error as AppState.RemoteWriteAdapterError {
+            XCTAssertEqual(error, .missingShotWriter)
+        }
+    }
+
     private func makeTempStorageRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ScoutCapture-2C1610Lifecycle-\(UUID().uuidString)", isDirectory: true)
@@ -917,6 +1013,14 @@ final class Phase2C1610BShotLifecycleTests: XCTestCase {
                 "SCOUTCAPTURE_SUPABASE_URL": "invalid-url",
                 "SCOUTCAPTURE_SUPABASE_ANON_KEY": "test-key"
             ],
+            propertySupportReadRepository: ExistingMediaPropertyReader(
+                propertyID: fixture.propertyID, organizationID: orgID,
+                record: RemotePropertyFreshnessRecord(
+                    id: fixture.propertyID, orgID: orgID, updatedAt: Date(),
+                    revision: 1, deletedAt: nil, isArchived: false, captureProfile: nil
+                )
+            ),
+            sessionReadRepository: ExistingMediaSessionReader(),
             shotWriteRepository: writer,
             disableCloudBackupForTests: true
         )

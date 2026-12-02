@@ -32641,12 +32641,7 @@ final class AppState: ObservableObject {
         guard let sessionReadRepository else {
             throw MediaParentRowError.missingSessionReader
         }
-        guard let actorID = authenticatedSupabaseUser?.id else {
-            throw NSError(domain: "ScoutCapture.SupabaseMedia", code: 5, userInfo: [
-                NSLocalizedDescriptionKey: "Cannot ensure Supabase session row without an authenticated actor."
-            ])
-        }
-
+        let actorID = authenticatedSupabaseUser?.id
         let authDiagnostic = await authenticationDiagnosticReader.identity(repository: authenticationRepository)
         print(
             "[SupabaseSessionEnsure] event=attempt " +
@@ -32654,7 +32649,7 @@ final class AppState: ObservableObject {
             "orgID=\(orgID.uuidString) " +
             "propertyID=\(propertyID.uuidString) " +
             "sessionID=\(sessionID.uuidString) " +
-            "updatedBy=\(actorID.uuidString) " +
+            "updatedBy=\(actorID?.uuidString ?? "nil") " +
             "appAuthUserID=\(authenticatedSupabaseUser?.id.uuidString ?? "nil") " +
             "clientAuthUserID=\(authDiagnostic.userID) " +
             "clientAuthError=\(authDiagnostic.error)"
@@ -32681,6 +32676,12 @@ final class AppState: ObservableObject {
                 "sessionID=\(sessionID.uuidString) " +
                 "error=\(error.localizedDescription)"
             )
+        }
+
+        guard let actorID else {
+            throw NSError(domain: "ScoutCapture.SupabaseMedia", code: 5, userInfo: [
+                NSLocalizedDescriptionKey: "Cannot insert a Supabase session row without an authenticated actor."
+            ])
         }
 
         let insertPayload = makeSupabaseSessionEnsureInsertPayload(
@@ -32745,7 +32746,9 @@ final class AppState: ObservableObject {
         uploadAttempts: Int,
         lastUploadError: String?
     ) async throws {
-        guard let repository = shotWriteRepository else { return }
+        guard let repository = shotWriteRepository else {
+            throw RemoteWriteAdapterError.missingShotWriter
+        }
         guard canAccessOrganization(orgID) else {
             throw NSError(domain: "ScoutCapture.SupabaseMedia", code: 4, userInfo: [
                 NSLocalizedDescriptionKey: "Blocked Supabase shot metadata write outside the active organization."
@@ -33019,7 +33022,9 @@ final class AppState: ObservableObject {
             return
         }
 #endif
-        guard let repository = shotWriteRepository else { return }
+        guard let repository = shotWriteRepository else {
+            throw RemoteWriteAdapterError.missingShotWriter
+        }
         guard canAccessOrganization(orgID) else {
             throw NSError(domain: "ScoutCapture.SupabaseShotMetadata", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Blocked Supabase rich shot metadata write outside the active organization."
@@ -33288,6 +33293,7 @@ final class AppState: ObservableObject {
     enum RemoteWriteAdapterError: LocalizedError, Equatable {
         case missingPropertyWriter
         case missingSessionWriter
+        case missingShotWriter
 
         var errorDescription: String? {
             switch self {
@@ -33295,6 +33301,8 @@ final class AppState: ObservableObject {
                 return "Property writer is unavailable for remote upsert."
             case .missingSessionWriter:
                 return "Session writer is unavailable for remote upsert."
+            case .missingShotWriter:
+                return "Shot writer is unavailable for remote metadata write."
             }
         }
     }
@@ -58627,6 +58635,22 @@ final class AppState: ObservableObject {
             updatedBy: updatedBy
         )
         return try Self.debugJSONObject(payload)
+    }
+
+    func _debugPersistShotStorageMetadataForTests(
+        orgID: UUID,
+        propertyID: UUID,
+        sessionID: UUID,
+        shotID: UUID
+    ) async throws {
+        try await persistShotStorageMetadataToSupabase(
+            orgID: orgID, propertyID: propertyID,
+            sessionID: sessionID, shotID: shotID,
+            storageBucket: nil, storagePath: nil,
+            checksumSHA256: nil, byteSize: nil,
+            uploadState: "pending", uploadAttempts: 0,
+            lastUploadError: nil
+        )
     }
 
     func _debugEncodeShotStoragePayloadForTests(
