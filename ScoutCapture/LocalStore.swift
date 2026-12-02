@@ -459,14 +459,7 @@ final class LocalStore {
 
     typealias SessionArchivePackageAvailability = SessionArchivePackageAvailabilityRecord
 
-    struct PortalPunchlistOperationalOverlayApplyResult: Equatable {
-        let appliedCount: Int
-        let skippedNoMatchCount: Int
-        let skippedAmbiguousCount: Int
-        let skippedResolvedCount: Int
-
-        var didApply: Bool { appliedCount > 0 }
-    }
+    typealias PortalPunchlistOperationalOverlayApplyResult = PortalPunchlistOverlayApplyResult
 
     private let fileManager: FileManager
     private let encoder: JSONEncoder

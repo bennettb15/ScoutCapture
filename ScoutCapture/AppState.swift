@@ -5935,6 +5935,10 @@ final class AppState: ObservableObject {
     private var shotStorageMetadataWriter: any ShotStorageMetadataWriting {
         shotStorageMetadataWriterOverride ?? LocalShotStorageMetadataWriter(store: localStore)
     }
+    private let portalPunchlistOverlayApplierOverride: (any PortalPunchlistOverlayApplying)?
+    private var portalPunchlistOverlayApplier: any PortalPunchlistOverlayApplying {
+        portalPunchlistOverlayApplierOverride ?? LocalPortalPunchlistOverlayApplier(store: localStore)
+    }
     private let observationReferenceMergerOverride: (any ObservationReferenceMerging)?
     private var observationReferenceMerger: any ObservationReferenceMerging {
         observationReferenceMergerOverride ?? LocalObservationReferenceMerger(store: localStore)
@@ -6342,6 +6346,7 @@ final class AppState: ObservableObject {
         observationCatalogReader: (any ObservationCatalogReading)? = nil,
         observationCatalogWriter: (any ObservationCatalogWriting)? = nil,
         observationReferenceMerger: (any ObservationReferenceMerging)? = nil,
+        portalPunchlistOverlayApplier: (any PortalPunchlistOverlayApplying)? = nil,
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
         sessionMetadataReader: (any SessionMetadataReading)? = nil,
@@ -6452,6 +6457,7 @@ final class AppState: ObservableObject {
         self.observationCatalogReaderOverride = observationCatalogReader
         self.observationCatalogWriterOverride = observationCatalogWriter
         self.observationReferenceMergerOverride = observationReferenceMerger
+        self.portalPunchlistOverlayApplierOverride = portalPunchlistOverlayApplier
         self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.sessionMetadataWriterOverride = sessionMetadataWriter
         self.sessionMetadataReaderOverride = sessionMetadataReader
@@ -51127,7 +51133,7 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         activeOrganizationID: UUID,
         remoteShots: [RemoteShotMetadataRecord]
-    ) async -> LocalStore.PortalPunchlistOperationalOverlayApplyResult? {
+    ) async -> PortalPunchlistOverlayApplyResult? {
         guard backendFeatureFlags.supabaseEnabled || issueReadRepositoryOverride != nil,
               let issueReadRepository else {
             print(
@@ -51203,14 +51209,9 @@ final class AppState: ObservableObject {
             // Matching portal overlays scans the property's saved session
             // metadata. Keep that disk work off the camera's main actor so
             // an open Guided list remains scrollable during cloud refresh.
-            let store = localStore
+            let applier = portalPunchlistOverlayApplier
             let result = try await Task.detached(priority: .userInitiated) {
-                try store.performFileIOSync {
-                    try store.applyPortalPunchlistOperationalOverlays(
-                        propertyID: propertyID,
-                        overlays: overlays
-                    )
-                }
+                try applier.apply(propertyID: propertyID, overlays: overlays)
             }.value
             if result.appliedCount > 0 ||
                 result.skippedNoMatchCount > 0 ||

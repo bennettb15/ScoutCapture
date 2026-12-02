@@ -14,7 +14,7 @@ final class ClientPortalPriorityTradeSyncTests: XCTestCase {
             observationTitle: "Test 3412", observationPriority: "High",
             observationTrade: "Foundation", activityRows: []
         ).first)
-        XCTAssertEqual(try store.applyPortalPunchlistOperationalOverlays(
+        XCTAssertEqual(try LocalPortalPunchlistOverlayApplier(store: store).apply(
             propertyID: property.id, overlays: [overlay]
         ).appliedCount, 1)
         let rows = try store.fetchObservations(propertyID: property.id)
@@ -22,7 +22,7 @@ final class ClientPortalPriorityTradeSyncTests: XCTestCase {
         XCTAssertEqual(rows[0].currentReason, "Test 3412")
         XCTAssertEqual(rows[0].priority, "High")
         XCTAssertEqual(rows[0].trade, "Foundation")
-        XCTAssertEqual(try store.applyPortalPunchlistOperationalOverlays(
+        XCTAssertEqual(try LocalPortalPunchlistOverlayApplier(store: store).apply(
             propertyID: property.id, overlays: [overlay]
         ).appliedCount, 0)
     }
