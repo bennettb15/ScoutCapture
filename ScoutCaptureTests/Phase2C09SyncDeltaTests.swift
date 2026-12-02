@@ -1,6 +1,16 @@
 import XCTest
 @testable import ScoutCapture
 
+private struct EmptySyncDeltaReader: SyncDeltaReading {
+    func fetch(
+        organizationID: UUID,
+        propertyCursor: Date?,
+        sessionCursor: Date?
+    ) async throws -> ([RemotePropertyDeltaRecord], [RemoteSessionDeltaRecord]) {
+        ([], [])
+    }
+}
+
 final class Phase2C09SyncDeltaTests: XCTestCase {
     private struct Fixture {
         let defaultsSuiteName: String
@@ -40,7 +50,10 @@ final class Phase2C09SyncDeltaTests: XCTestCase {
 
         let storageRoot = try makeTempStorageRoot()
         let localStore = LocalStore(testStorageRootURL: storageRoot)
-        let appState = AppState(localStore: localStore, userDefaults: defaults)
+        let appState = AppState(
+            localStore: localStore, userDefaults: defaults,
+            syncDeltaReader: EmptySyncDeltaReader()
+        )
         return Fixture(
             defaultsSuiteName: defaultsFixture.suiteName,
             storageRoot: storageRoot,
@@ -1137,12 +1150,12 @@ final class Phase2C09SyncDeltaTests: XCTestCase {
             disabledFixture.appState._debugSetSyncDeltaEnvironmentForTests(
                 activeOrganizationID: orgID,
                 ready: true,
-                clientConfigured: true
+                clientConfigured: false
             )
             enabledFixture.appState._debugSetSyncDeltaEnvironmentForTests(
                 activeOrganizationID: orgID,
                 ready: true,
-                clientConfigured: true
+                clientConfigured: false
             )
         }
 

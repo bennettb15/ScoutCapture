@@ -5860,6 +5860,15 @@ final class AppState: ObservableObject {
     private var propertySupportReadRepository: (any PropertySupportReadRepository)? {
         propertySupportReadRepositoryOverride ?? activeRepositorySet?.propertySupportRead
     }
+    private let syncDeltaReaderOverride: (any SyncDeltaReading)?
+    private var syncDeltaReader: (any SyncDeltaReading)? {
+        if let syncDeltaReaderOverride { return syncDeltaReaderOverride }
+        guard let propertySupportReadRepository, let sessionReadRepository else { return nil }
+        return RepositorySyncDeltaReader(
+            properties: propertySupportReadRepository,
+            sessions: sessionReadRepository
+        )
+    }
     private let propertyListRepositoryOverride: (any PropertyListRepository)?
     private var propertyListRepository: (any PropertyListRepository)? {
         propertyListRepositoryOverride ?? activeRepositorySet?.propertyList
@@ -6264,6 +6273,7 @@ final class AppState: ObservableObject {
         backendFeatureFlagLoader: any BackendFeatureFlagLoading = BackendFeatureFlagLoader(),
         backendBootstrapPlanner: any BackendBootstrapPlanning = BackendBootstrapPlanner(),
         authenticationDiagnosticReader: any AuthenticationDiagnosticReading = RepositoryAuthenticationDiagnosticReader(),
+        syncDeltaReader: (any SyncDeltaReading)? = nil,
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
@@ -6340,6 +6350,7 @@ final class AppState: ObservableObject {
         self.cloudBackupManager = CloudBackupManager(userDefaults: userDefaults)
         #endif
         self.cloudBackupStatus = cloudBackupManager?.status ?? Self.unavailableCloudBackupStatus
+        self.syncDeltaReaderOverride = syncDeltaReader
         self.propertyListRepositoryOverride = propertyListRepository
         self.propertyDeltaPlanner = propertyDeltaPlanner
         self.propertyRefreshMerger = propertyRefreshMerger
@@ -9619,19 +9630,12 @@ final class AppState: ObservableObject {
         propertyCursor: Date?,
         sessionCursor: Date?
     ) async throws -> ([RemotePropertyDeltaRecord], [RemoteSessionDeltaRecord]) {
-        guard let propertySupportReadRepository else { return ([], []) }
-        guard let sessionReadRepository else { throw SyncDeltaReadError.missingSessionReader }
-
-        async let propertyFetch: [RemotePropertyDeltaRecord] = propertySupportReadRepository.deltas(
-            organizationID: orgID, updatedAfter: propertyCursor
-        )
-
-        async let sessionFetch: [RemoteSessionDeltaRecord] = sessionReadRepository.delta(
+        guard let syncDeltaReader else { throw SyncDeltaReadError.missingSessionReader }
+        return try await syncDeltaReader.fetch(
             organizationID: orgID,
-            updatedAfter: sessionCursor
+            propertyCursor: propertyCursor,
+            sessionCursor: sessionCursor
         )
-
-        return try await (propertyFetch, sessionFetch)
     }
 
     @discardableResult
@@ -49745,7 +49749,7 @@ final class AppState: ObservableObject {
     private var isSyncDeltaEnabled: Bool {
         backendFeatureFlags.supabaseEnabled &&
         backendFeatureFlags.syncDeltaEnabled &&
-        supabaseClient != nil &&
+        syncDeltaReader != nil &&
         activeOrganizationID != nil
     }
 
