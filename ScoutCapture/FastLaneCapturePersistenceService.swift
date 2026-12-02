@@ -14,13 +14,13 @@ protocol FastLaneCapturePersistenceBackend {
 
     func project(
         context: ActiveCaptureContext,
-        shot: AppState.FastRuntimePrototypeShotRecord,
+        shot: FastRuntimeShotRecord,
         guidedID: UUID?
     ) -> AppState.FastRuntimeCaptureProjectionTimings
 
     func uploadOriginal(
         context: ActiveCaptureContext,
-        shot: AppState.FastRuntimePrototypeShotRecord
+        shot: FastRuntimeShotRecord
     ) async
 }
 
@@ -44,7 +44,7 @@ protocol FastLaneCapturePersisting {
 
     func uploadOriginal(
         context: ActiveCaptureContext,
-        shot: AppState.FastRuntimePrototypeShotRecord
+        shot: FastRuntimeShotRecord
     ) async
 }
 
@@ -87,7 +87,7 @@ struct FastLaneCapturePersistenceService: FastLaneCapturePersisting {
 
     func uploadOriginal(
         context: ActiveCaptureContext,
-        shot: AppState.FastRuntimePrototypeShotRecord
+        shot: FastRuntimeShotRecord
     ) async {
         await backend.uploadOriginal(context: context, shot: shot)
     }
@@ -115,7 +115,7 @@ struct AppStateFastLaneCapturePersistenceBackend: FastLaneCapturePersistenceBack
 
     func project(
         context: ActiveCaptureContext,
-        shot: AppState.FastRuntimePrototypeShotRecord,
+        shot: FastRuntimeShotRecord,
         guidedID: UUID?
     ) -> AppState.FastRuntimeCaptureProjectionTimings {
         appState.projectFastRuntimeCaptureToLocalCameraState(
@@ -127,7 +127,7 @@ struct AppStateFastLaneCapturePersistenceBackend: FastLaneCapturePersistenceBack
 
     func uploadOriginal(
         context: ActiveCaptureContext,
-        shot: AppState.FastRuntimePrototypeShotRecord
+        shot: FastRuntimeShotRecord
     ) async {
         await appState.uploadFastRuntimeOriginalIfNeeded(context: context, shot: shot)
     }

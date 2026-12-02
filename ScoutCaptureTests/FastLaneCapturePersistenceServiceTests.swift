@@ -107,6 +107,38 @@ final class FastLaneCapturePersistenceServiceTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(FastRuntimeCaptureMetadata.self, from: data), reclassified)
     }
 
+    func testShotRecordKeepsDurableJSONFieldsAndLegacyAlias() throws {
+        let (context, original) = fixture()
+        let shot = FastRuntimeShotRecord(
+            id: original.id,
+            sessionID: context.sessionID,
+            propertyID: context.propertyID,
+            orgID: context.orgID,
+            sessionType: context.sessionType,
+            capturedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            localFilePath: original.localFilePath,
+            originalRelativePath: original.originalRelativePath,
+            captureKind: original.captureKind,
+            firstCaptureKind: original.firstCaptureKind,
+            captureLocationMode: "Exterior",
+            metadataContext: metadata()
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(shot)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["id"] as? String, shot.id.uuidString)
+        XCTAssertEqual(object["sessionID"] as? String, context.sessionID.uuidString)
+        XCTAssertEqual(object["originalRelativePath"] as? String, "Originals/photo.jpg")
+        XCTAssertEqual((object["metadataContext"] as? [String: Any])?["shotKey"] as? String,
+                       "b1|north|overview|1")
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        XCTAssertEqual(try decoder.decode(FastRuntimeShotRecord.self, from: data), shot)
+        XCTAssertEqual(try decoder.decode(AppState.FastRuntimePrototypeShotRecord.self, from: data), shot)
+    }
+
     func testSuccessfulSaveProjectsOnceAndUploadStaysAfterCameraCleanup() async {
         let (context, shot) = fixture()
         let backend = FakeBackend(shot: shot)

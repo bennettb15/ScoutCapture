@@ -1,12 +1,12 @@
 import Foundation
 
 struct FastLaneCurrentGalleryItem {
-    let shot: AppState.FastRuntimePrototypeShotRecord
+    let shot: FastRuntimeShotRecord
     let asset: ReportAsset
 }
 
 struct FastLaneCurrentGallerySnapshot {
-    let shots: [AppState.FastRuntimePrototypeShotRecord]
+    let shots: [FastRuntimeShotRecord]
     let items: [FastLaneCurrentGalleryItem]
 }
 
@@ -36,7 +36,7 @@ struct LocalFastLaneCurrentGalleryReader: FastLaneCurrentGalleryReading {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let records = try? decoder.decode(
-            [AppState.FastRuntimePrototypeShotRecord].self, from: data
+            [FastRuntimeShotRecord].self, from: data
         ) else {
             return FastLaneCurrentGallerySnapshot(shots: [], items: [])
         }
@@ -67,7 +67,7 @@ struct LocalFastLaneCurrentGalleryReader: FastLaneCurrentGalleryReading {
     }
 
     private func resolvedLocalPath(
-        for shot: AppState.FastRuntimePrototypeShotRecord,
+        for shot: FastRuntimeShotRecord,
         storageRoot: URL
     ) -> String? {
         let direct = shot.localFilePath.trimmingCharacters(in: .whitespacesAndNewlines)

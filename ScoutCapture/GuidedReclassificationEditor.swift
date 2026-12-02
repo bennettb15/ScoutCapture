@@ -72,14 +72,14 @@ struct LocalGuidedReclassificationEditor: GuidedReclassificationEditing {
         )
         let recordsURL = Self.recordsURL(for: request)
         var previousRecordsData: Data?
-        var updatedRecord: AppState.FastRuntimePrototypeShotRecord?
+        var updatedRecord: FastRuntimeShotRecord?
         var updatedRecordsData: Data?
         if let linkedShotID, FileManager.default.fileExists(atPath: recordsURL.path) {
             let data = try Data(contentsOf: recordsURL)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             var records = try decoder.decode(
-                [AppState.FastRuntimePrototypeShotRecord].self, from: data
+                [FastRuntimeShotRecord].self, from: data
             )
             if let recordIndex = records.firstIndex(where: {
                 $0.id == linkedShotID &&

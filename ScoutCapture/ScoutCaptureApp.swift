@@ -17052,7 +17052,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func showFastLaneGuidedCaptureImmediately(
         guidedID: UUID,
-        savedShot: AppState.FastRuntimePrototypeShotRecord
+        savedShot: FastRuntimeShotRecord
     ) {
         guard let index = fastLaneSideControlPayload.guidedShots.firstIndex(where: { $0.id == guidedID }) else {
             return
@@ -17391,7 +17391,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func fastLaneObservationHandledByCurrentDraft(
         _ observation: Observation,
-        localShots: [AppState.FastRuntimePrototypeShotRecord]
+        localShots: [FastRuntimeShotRecord]
     ) -> Bool {
         for shot in localShots {
             if shot.id == observation.linkedShotID { return true }
@@ -17754,7 +17754,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         return "\(building)|\(elevation)|\(detail)|\(max(1, guidedShot.angleIndex ?? 1))"
     }
 
-    private func fastLaneGuidedShotRow(from shot: AppState.FastRuntimePrototypeShotRecord) -> GuidedShot? {
+    private func fastLaneGuidedShotRow(from shot: FastRuntimeShotRecord) -> GuidedShot? {
         guard let metadata = shot.metadataContext else { return nil }
         let title = fastLaneConciseContextLabel(
             building: metadata.building,
@@ -17780,7 +17780,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         )
     }
 
-    private func fastLaneObservationRow(from shot: AppState.FastRuntimePrototypeShotRecord) -> Observation? {
+    private func fastLaneObservationRow(from shot: FastRuntimeShotRecord) -> Observation? {
         guard let metadata = shot.metadataContext,
               metadata.isFlagged == true,
               let issueID = metadata.issueID else {
@@ -17962,7 +17962,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func fastLaneGuidedShotScopedToCurrentSession(
         _ guidedShot: GuidedShot,
-        localShots: [AppState.FastRuntimePrototypeShotRecord],
+        localShots: [FastRuntimeShotRecord],
         explicitlyLinkedShotIDs: Set<UUID>,
         assignedCurrentShotIDs: Set<UUID>
     ) -> GuidedShot {
@@ -18020,7 +18020,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             candidates.first(where: { !fastLanePathBelongsToCurrentSession($0) })
     }
 
-    private func fastLaneLocalShotRecords() -> [AppState.FastRuntimePrototypeShotRecord] {
+    private func fastLaneLocalShotRecords() -> [FastRuntimeShotRecord] {
         guard let root = fastStorageRoot ?? storageRoot ?? prototypeResult.tempStorageRoot else {
             return []
         }
@@ -18032,7 +18032,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return ((try? decoder.decode([AppState.FastRuntimePrototypeShotRecord].self, from: data)) ?? [])
+        return ((try? decoder.decode([FastRuntimeShotRecord].self, from: data)) ?? [])
             .filter { $0.propertyID == context.propertyID && $0.sessionID == context.sessionID }
             .sorted {
                 if $0.capturedAt != $1.capturedAt { return $0.capturedAt < $1.capturedAt }
@@ -18045,7 +18045,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         return savedShotCount > 0 ? savedShotCount : capturedCount
     }
 
-    private func fastLaneResolvedLocalPath(for shot: AppState.FastRuntimePrototypeShotRecord) -> String? {
+    private func fastLaneResolvedLocalPath(for shot: FastRuntimeShotRecord) -> String? {
         let direct = shot.localFilePath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !direct.isEmpty, FileManager.default.fileExists(atPath: direct) {
             return direct
@@ -18088,7 +18088,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneShot(
-        _ shot: AppState.FastRuntimePrototypeShotRecord,
+        _ shot: FastRuntimeShotRecord,
         matches guidedShot: GuidedShot
     ) -> Bool {
         guard let metadata = shot.metadataContext else { return false }
@@ -19176,7 +19176,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         guard let data = try? Data(contentsOf: metadataURL) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard var shots = try? decoder.decode([AppState.FastRuntimePrototypeShotRecord].self, from: data),
+        guard var shots = try? decoder.decode([FastRuntimeShotRecord].self, from: data),
               let index = shots.firstIndex(where: {
                   $0.id == shotID &&
                       $0.propertyID == propertyID &&
@@ -19207,7 +19207,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             issueStatus: issueStatus ?? existingMetadata.issueStatus,
             captureIntentSource: existingMetadata.captureIntentSource
         )
-        shots[index] = AppState.FastRuntimePrototypeShotRecord(
+        shots[index] = FastRuntimeShotRecord(
             id: existing.id,
             sessionID: existing.sessionID,
             propertyID: existing.propertyID,
@@ -19258,7 +19258,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 guard let data = try? Data(contentsOf: metadataURL) else { return [] }
                 let decoder = JSONDecoder()
                 decoder.dateDecodingStrategy = .iso8601
-                guard let shots = try? decoder.decode([AppState.FastRuntimePrototypeShotRecord].self, from: data) else { return [] }
+                guard let shots = try? decoder.decode([FastRuntimeShotRecord].self, from: data) else { return [] }
                 return shots.compactMap { shot in
                     guard shot.sessionID == sessionID, shot.propertyID == propertyID,
                           let metadata = shot.metadataContext,
@@ -19298,7 +19298,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             guard let data = try? Data(contentsOf: metadataURL) else { return }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            guard var shots = try? decoder.decode([AppState.FastRuntimePrototypeShotRecord].self, from: data) else {
+            guard var shots = try? decoder.decode([FastRuntimeShotRecord].self, from: data) else {
                 return
             }
 
@@ -19325,7 +19325,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func pruneFastLaneRetakenGuidedRecords(
         guidedID: UUID,
-        keepingShot: AppState.FastRuntimePrototypeShotRecord,
+        keepingShot: FastRuntimeShotRecord,
         storageRoot: URL?
     ) async {
         let root = storageRoot ?? fastStorageRoot ?? self.storageRoot ?? prototypeResult.tempStorageRoot
@@ -19347,7 +19347,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             guard let data = try? Data(contentsOf: metadataURL) else { return }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            guard var shots = try? decoder.decode([AppState.FastRuntimePrototypeShotRecord].self, from: data) else {
+            guard var shots = try? decoder.decode([FastRuntimeShotRecord].self, from: data) else {
                 return
             }
 
@@ -19600,7 +19600,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func scheduleFastLaneGalleryMediaHydrationIfNeeded(
-        localShots: [AppState.FastRuntimePrototypeShotRecord]
+        localShots: [FastRuntimeShotRecord]
     ) {
         let requests = appState.fastRuntimeGalleryMediaHydrationRequests(
             propertyID: context.propertyID,

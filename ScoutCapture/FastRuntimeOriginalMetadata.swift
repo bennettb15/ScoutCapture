@@ -34,7 +34,7 @@ enum FastRuntimeOriginalMetadata {
         }
     }
 
-    static func schedule(_ shot: AppState.FastRuntimePrototypeShotRecord) {
+    static func schedule(_ shot: FastRuntimeShotRecord) {
         queue.async {
             do {
                 try annotateIfNeeded(shot)
@@ -46,7 +46,7 @@ enum FastRuntimeOriginalMetadata {
     }
 
     static func scheduleDurableCopy(
-        _ shot: AppState.FastRuntimePrototypeShotRecord,
+        _ shot: FastRuntimeShotRecord,
         to durableURL: URL
     ) {
         queue.async {
@@ -60,7 +60,7 @@ enum FastRuntimeOriginalMetadata {
     }
 
     static func prepareForUpload(
-        _ shots: [AppState.FastRuntimePrototypeShotRecord],
+        _ shots: [FastRuntimeShotRecord],
         durableURLsByShotID: [UUID: URL] = [:],
         sourceURLsByShotID: [UUID: URL] = [:],
         authorizationStatus: CLAuthorizationStatus? = nil
@@ -87,7 +87,7 @@ enum FastRuntimeOriginalMetadata {
     }
 
     private static func synchronizeDurableCopy(
-        _ shot: AppState.FastRuntimePrototypeShotRecord,
+        _ shot: FastRuntimeShotRecord,
         to durableURL: URL
     ) throws {
         try synchronizeDurableCopy(
@@ -97,7 +97,7 @@ enum FastRuntimeOriginalMetadata {
     }
 
     private static func synchronizeDurableCopy(
-        _ shot: AppState.FastRuntimePrototypeShotRecord,
+        _ shot: FastRuntimeShotRecord,
         from originalURL: URL,
         to durableURL: URL
     ) throws {
@@ -115,7 +115,7 @@ enum FastRuntimeOriginalMetadata {
     // Internal for focused tests. The production caller reads authorization immediately before
     // writing, while coordinates are always the fix saved at the original shutter press.
     static func annotateIfNeeded(
-        _ shot: AppState.FastRuntimePrototypeShotRecord,
+        _ shot: FastRuntimeShotRecord,
         authorizationStatus: CLAuthorizationStatus? = nil
     ) throws {
         try annotateIfNeeded(
@@ -125,7 +125,7 @@ enum FastRuntimeOriginalMetadata {
     }
 
     private static func annotateIfNeeded(
-        _ shot: AppState.FastRuntimePrototypeShotRecord,
+        _ shot: FastRuntimeShotRecord,
         at originalURL: URL,
         authorizationStatus: CLAuthorizationStatus?
     ) throws {
@@ -200,7 +200,7 @@ enum FastRuntimeOriginalMetadata {
 
     private static func containsCurrentScoutClassification(
         _ data: Data,
-        shot: AppState.FastRuntimePrototypeShotRecord
+        shot: FastRuntimeShotRecord
     ) -> Bool {
         guard containsScoutShotID(data, shotID: shot.id) else { return false }
         guard let expectedKey = shot.metadataContext?.shotKey else { return true }
