@@ -11106,7 +11106,7 @@ extension ContentView {
     }
 
     private func persistedAngleIndexForIssue(propertyID: UUID, issueID: UUID) -> Int? {
-        let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID)
             .sorted { $0.startedAt > $1.startedAt }
         var best: (updatedAt: Date, angleIndex: Int)? = nil
         for session in orderedSessions {
@@ -11128,7 +11128,7 @@ extension ContentView {
     }
 
     private func latestTradeForIssue(propertyID: UUID, issueID: UUID) -> String? {
-        let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID)
             .sorted { $0.startedAt > $1.startedAt }
         var best: (updatedAt: Date, trade: String)? = nil
         for session in orderedSessions {
@@ -11167,7 +11167,7 @@ extension ContentView {
             if let sessionID {
                 return [sessionID]
             }
-            return ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+            return appState.cameraLocalSessions(propertyID: propertyID)
                 .sorted { $0.startedAt > $1.startedAt }
                 .map(\.id)
         }()
@@ -11217,7 +11217,7 @@ extension ContentView {
         let normalizedElevation = CanonicalElevation.normalize(elevation) ?? elevation
         let normalizedBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedDetailType = detailType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID)
         var maxAngle = 0
 
         for session in orderedSessions {
@@ -11391,7 +11391,7 @@ extension ContentView {
             metadata: sessionMetadata
         )
         let isBaselineSessionActive = baselineState.baselineSessionID == activeSessionID
-        let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).sorted { $0.startedAt < $1.startedAt }
+        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID).sorted { $0.startedAt < $1.startedAt }
         let currentSession = orderedSessions.first(where: { $0.id == activeSessionID }) ?? appState.currentSession
         var metadataCache: [UUID: SessionMetadata] = [:]
         if let currentSessionMetadata = sessionMetadata, let activeSessionID {
@@ -11581,7 +11581,7 @@ extension ContentView {
             return []
         }
         if let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
-           let session = (((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+           let session = (appState.cameraLocalSessions(propertyID: propertyID)
             .first { $0.id == sessionID } ?? appState.currentSession) {
             let recovered = Self.guidedShotsRecoveredFromCurrentSessionMetadata(
                 metadata,
@@ -11722,7 +11722,7 @@ extension ContentView {
         sessionID: UUID?
     ) -> [GuidedShot] {
         guard let sessionID,
-              let session = (((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+              let session = (appState.cameraLocalSessions(propertyID: propertyID)
                 .first { $0.id == sessionID } ?? appState.currentSession),
               let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
             return guidedShots.map { guided in
@@ -11862,7 +11862,7 @@ extension ContentView {
         var retakeReferenceSource = "none"
         if let propertyID = appState.selectedPropertyID {
             let baselineState = persistedBaselineState(propertyID: propertyID)
-            let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).sorted { $0.startedAt < $1.startedAt }
+            let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID).sorted { $0.startedAt < $1.startedAt }
             let currentSession = orderedSessions.first(where: { $0.id == appState.currentSession?.id }) ?? appState.currentSession
             var metadataCache: [UUID: SessionMetadata] = [:]
             let resolved = resolveGuidedRetakeReferenceForDisplay(
@@ -12216,7 +12216,7 @@ extension ContentView {
         let normalizedElevation = CanonicalElevation.normalize(elevation) ?? elevation
         let trimmedBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDetailType = detailType.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let sessions = appState.cameraLocalSessions(propertyID: propertyID)
             .sorted { lhs, rhs in
                 if lhs.startedAt == rhs.startedAt {
                     return lhs.id.uuidString < rhs.id.uuidString
@@ -12261,7 +12261,7 @@ extension ContentView {
         issueStatus: String? = nil,
         captureKind: String? = nil
     ) {
-        let sessions = (try? localStore.fetchSessions(propertyID: propertyID)) ?? []
+        let sessions = appState.cameraLocalSessions(propertyID: propertyID)
         var didUpdate = false
         for session in sessions {
             guard var metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id),
@@ -12622,7 +12622,7 @@ extension ContentView {
         propertyID: UUID,
         observations: [Observation]
     ) -> LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence {
-        let issueLinkedGuidedShots = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let issueLinkedGuidedShots = appState.cameraLocalSessions(propertyID: propertyID)
             .flatMap { session -> [ShotMetadata] in
                 guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
                     return []
@@ -12676,7 +12676,7 @@ extension ContentView {
         let retiredRows = retiredGuidedShots(from: guidedShots)
         guard !retiredRows.isEmpty else { return [] }
         let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
-        let issueLinkedGuidedShots = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let issueLinkedGuidedShots = appState.cameraLocalSessions(propertyID: propertyID)
             .flatMap { session -> [ShotMetadata] in
                 guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
                     return []
@@ -12716,7 +12716,7 @@ extension ContentView {
     }
 
     private func currentSessionIsPersisted(propertyID: UUID, sessionID: UUID) -> Bool {
-        ((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).contains { $0.id == sessionID }
+        appState.cameraLocalSessions(propertyID: propertyID).contains { $0.id == sessionID }
     }
 
     private func syncGuidedShotsToCurrentSessionMetadataIfPersisted(
@@ -15112,7 +15112,7 @@ extension ContentView {
             var angleMap: [UUID: Int] = [:]
             if allowReferenceThumbnailResolution {
                 let baselineState = persistedBaselineState(propertyID: propertyID)
-                let orderedSessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).sorted { $0.startedAt < $1.startedAt }
+                let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID).sorted { $0.startedAt < $1.startedAt }
                 let currentSession = orderedSessions.first(where: { $0.id == currentSessionID }) ?? appState.currentSession
                 let currentSessionMetadata = sessionMetadataForActiveSession(propertyID: propertyID, sessionID: currentSessionID)
                 var metadataCache: [UUID: SessionMetadata] = [:]
@@ -16607,7 +16607,7 @@ extension ContentView {
 
         private func previousSessionID(currentSessionID: UUID) -> UUID? {
             guard let propertyID = appState.selectedPropertyID else { return nil }
-            let sessions = (try? localStore.fetchSessions(propertyID: propertyID)) ?? []
+            let sessions = appState.cameraLocalSessions(propertyID: propertyID)
             let currentStart = appState.currentSession?.startedAt ?? .distantFuture
             let previous = sessions
                 .filter {
@@ -17035,7 +17035,7 @@ extension ContentView {
 
         private func baselineGuidedTemplateKeys(propertyID: UUID) -> Set<String> {
             guard let baselineSessionID = appState.selectedProperty?.baselineSessionID else { return [] }
-            let sessions = (try? localStore.fetchSessions(propertyID: propertyID)) ?? []
+            let sessions = appState.cameraLocalSessions(propertyID: propertyID)
             let baselineSession = sessions.first(where: { $0.id == baselineSessionID })
             let start = baselineSession?.startedAt ?? .distantPast
             let end = baselineSession?.endedAt ?? .distantFuture
