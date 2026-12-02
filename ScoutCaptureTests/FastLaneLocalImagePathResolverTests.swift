@@ -33,11 +33,17 @@ final class FastLaneLocalImagePathResolverTests: XCTestCase {
         let resolver = LocalFastLaneImagePathResolver()
         XCTAssertEqual(resolver.resolve(
             original.path, propertyID: propertyID, currentSessionID: currentID,
-            localStore: store, indexedPathForFilename: { _ in nil }
+            sources: FastLaneImagePathSources(
+                sessions: LocalSessionCatalogReader(store: store),
+                files: LocalSessionFileLocator(store: store)
+            ), indexedPathForFilename: { _ in nil }
         ), original.path)
         XCTAssertEqual(resolver.resolve(
             "Originals/current.jpg", propertyID: propertyID, currentSessionID: currentID,
-            localStore: store, indexedPathForFilename: { _ in nil }
+            sources: FastLaneImagePathSources(
+                sessions: LocalSessionCatalogReader(store: store),
+                files: LocalSessionFileLocator(store: store)
+            ), indexedPathForFilename: { _ in nil }
         ), original.path)
     }
 
@@ -50,7 +56,10 @@ final class FastLaneLocalImagePathResolverTests: XCTestCase {
         let stale = "/old/device/Sessions/\(previousID.uuidString)/Originals/historic.jpg"
         XCTAssertEqual(LocalFastLaneImagePathResolver().resolve(
             stale, propertyID: propertyID, currentSessionID: currentID,
-            localStore: store, indexedPathForFilename: { _ in nil }
+            sources: FastLaneImagePathSources(
+                sessions: LocalSessionCatalogReader(store: store),
+                files: LocalSessionFileLocator(store: store)
+            ), indexedPathForFilename: { _ in nil }
         ), original.path)
     }
 
@@ -62,16 +71,25 @@ final class FastLaneLocalImagePathResolverTests: XCTestCase {
         let resolver = LocalFastLaneImagePathResolver()
         XCTAssertEqual(resolver.resolve(
             "/missing/indexed.jpg", propertyID: propertyID, currentSessionID: currentID,
-            localStore: store, indexedPathForFilename: { $0 == "indexed.jpg" ? indexed.path : nil }
+            sources: FastLaneImagePathSources(
+                sessions: LocalSessionCatalogReader(store: store),
+                files: LocalSessionFileLocator(store: store)
+            ), indexedPathForFilename: { $0 == "indexed.jpg" ? indexed.path : nil }
         ), indexed.path)
         try Data().write(to: indexed)
         XCTAssertNil(resolver.resolve(
             "/missing/indexed.jpg", propertyID: propertyID, currentSessionID: currentID,
-            localStore: store, indexedPathForFilename: { _ in indexed.path }
+            sources: FastLaneImagePathSources(
+                sessions: LocalSessionCatalogReader(store: store),
+                files: LocalSessionFileLocator(store: store)
+            ), indexedPathForFilename: { _ in indexed.path }
         ))
         XCTAssertNil(resolver.resolve(
             "  ", propertyID: propertyID, currentSessionID: currentID,
-            localStore: store, indexedPathForFilename: { _ in indexed.path }
+            sources: FastLaneImagePathSources(
+                sessions: LocalSessionCatalogReader(store: store),
+                files: LocalSessionFileLocator(store: store)
+            ), indexedPathForFilename: { _ in indexed.path }
         ))
     }
 }

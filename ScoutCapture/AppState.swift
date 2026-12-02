@@ -6235,6 +6235,10 @@ final class AppState: ObservableObject {
         (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
     }
 
+    func cameraImagePathSources() -> FastLaneImagePathSources {
+        FastLaneImagePathSources(sessions: sessionCatalogReader, files: sessionFileLocator)
+    }
+
     var activeOrganization: ActiveOrganizationMembership? {
         organizationAccessProjector.decision(
             for: activeOrganizationID,

@@ -1,5 +1,10 @@
 import Foundation
 
+struct FastLaneImagePathSources {
+    let sessions: any SessionCatalogReading
+    let files: any SessionFileLocating
+}
+
 /// Resolves saved camera/reference paths without exposing the lookup strategy
 /// to Guided, Active Issues, or the gallery UI.
 protocol FastLaneLocalImagePathResolving {
@@ -7,7 +12,7 @@ protocol FastLaneLocalImagePathResolving {
         _ candidate: String?,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore,
+        sources: FastLaneImagePathSources,
         indexedPathForFilename: (String) -> String?
     ) -> String?
 }
@@ -19,14 +24,14 @@ struct LocalFastLaneImagePathResolver: FastLaneLocalImagePathResolving {
         _ candidate: String?,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore,
+        sources: FastLaneImagePathSources,
         indexedPathForFilename: (String) -> String?
     ) -> String? {
         guard let storedPath = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
               !storedPath.isEmpty else { return nil }
         if isReadable(URL(fileURLWithPath: storedPath)) { return storedPath }
         if !storedPath.hasPrefix("/"),
-           let resolved = localStore.resolveSessionRelativeFileURL(
+           let resolved = sources.files.resolveSessionRelativeFileURL(
             propertyID: propertyID,
             sessionID: currentSessionID,
             relativePath: storedPath
@@ -37,7 +42,7 @@ struct LocalFastLaneImagePathResolver: FastLaneLocalImagePathResolving {
             storedPath,
             propertyID: propertyID,
             currentSessionID: currentSessionID,
-            localStore: localStore,
+            sources: sources,
             indexedPathForFilename: indexedPathForFilename
         )
     }
@@ -46,7 +51,7 @@ struct LocalFastLaneImagePathResolver: FastLaneLocalImagePathResolving {
         _ storedPath: String,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore,
+        sources: FastLaneImagePathSources,
         indexedPathForFilename: (String) -> String?
     ) -> String? {
         let filename = URL(fileURLWithPath: storedPath).lastPathComponent
@@ -64,12 +69,12 @@ struct LocalFastLaneImagePathResolver: FastLaneLocalImagePathResolving {
             return nil
         }()
         let sessionIDs = storedSessionID.map { [$0] } ??
-            (((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+            (((try? sources.sessions.fetchSessions(propertyID: propertyID)) ?? [])
                 .sorted { $0.startedAt > $1.startedAt }
                 .map(\.id))
 
         for sessionID in sessionIDs {
-            let original = localStore.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
+            let original = sources.files.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
                 .appendingPathComponent(filename, isDirectory: false)
             if isReadable(original) { return original.path }
 

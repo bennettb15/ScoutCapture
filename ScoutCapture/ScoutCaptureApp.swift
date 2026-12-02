@@ -18752,7 +18752,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             candidate,
             propertyID: context.propertyID,
             currentSessionID: context.sessionID,
-            localStore: appState.sharedLocalStore,
+            sources: appState.cameraImagePathSources(),
             indexedPathForFilename: { fastLaneLocalImageIndex.path(for: $0) }
         )
     }
