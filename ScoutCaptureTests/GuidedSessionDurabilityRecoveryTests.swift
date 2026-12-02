@@ -3,6 +3,26 @@ import UIKit
 import ImageIO
 @testable import ScoutCapture
 
+private final class RecordingCapturedShotMetadataWriter: CapturedShotMetadataWriting {
+    let store: LocalStore
+    private(set) var upsertedShotIDs: [UUID] = []
+    private(set) var syncedGuidedShotCounts: [Int] = []
+
+    init(store: LocalStore) { self.store = store }
+
+    func upsertShotMetadata(_ shot: ShotMetadata) throws {
+        upsertedShotIDs.append(shot.shotID)
+        try store.upsertShotMetadata(shot)
+    }
+
+    func syncGuidedShotsToSessionMetadata(propertyID: UUID, sessionID: UUID, guidedShots: [GuidedShot]) throws {
+        syncedGuidedShotCounts.append(guidedShots.count)
+        try store.syncGuidedShotsToSessionMetadata(
+            propertyID: propertyID, sessionID: sessionID, guidedShots: guidedShots
+        )
+    }
+}
+
 @MainActor
 final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
     func testUploadedFastCameraCompletionDoesNotRemainAnOpenDraft() {
@@ -56,7 +76,11 @@ final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
         defaults.set(false, forKey: "supabase_enabled")
         defaults.set(false, forKey: "supabase_read_enabled")
         defaults.set(false, forKey: "shadow_write_enabled")
-        let appState = AppState(localStore: store, userDefaults: defaults)
+        let metadataWriter = RecordingCapturedShotMetadataWriter(store: store)
+        let appState = AppState(
+            localStore: store, userDefaults: defaults,
+            capturedShotMetadataWriter: metadataWriter
+        )
         appState._debugRefreshPropertiesLocallyForTests()
         let deviceID = try XCTUnwrap(defaults.string(forKey: "scoutcapture.deviceIdentifier.v1"))
         let context = ActiveCaptureContext(
@@ -83,6 +107,8 @@ final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
             .appendingPathComponent("Metadata/fast-lane-shots.json"))
         XCTAssertFalse(draftRecords.isEmpty)
         appState.projectFastRuntimeCaptureToLocalCameraState(context: context, shot: shot)
+        XCTAssertEqual(metadataWriter.upsertedShotIDs, [shot.id])
+        XCTAssertEqual(metadataWriter.syncedGuidedShotCounts, [1])
         // The draft folder moved after capture; preparation must resolve the stable
         // source and finish the durable original before the upload is scheduled.
         await appState.uploadFastRuntimeOriginalIfNeeded(context: context, shot: shot)

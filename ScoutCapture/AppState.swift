@@ -5894,6 +5894,10 @@ final class AppState: ObservableObject {
     private var sessionMetadataWriter: any SessionMetadataWriting {
         sessionMetadataWriterOverride ?? LocalSessionMetadataWriter(store: localStore)
     }
+    private let capturedShotMetadataWriterOverride: (any CapturedShotMetadataWriting)?
+    private var capturedShotMetadataWriter: any CapturedShotMetadataWriting {
+        capturedShotMetadataWriterOverride ?? LocalCapturedShotMetadataWriter(store: localStore)
+    }
     private let observationReferenceMergerOverride: (any ObservationReferenceMerging)?
     private var observationReferenceMerger: any ObservationReferenceMerging {
         observationReferenceMergerOverride ?? LocalObservationReferenceMerger(store: localStore)
@@ -6303,6 +6307,7 @@ final class AppState: ObservableObject {
         observationReferenceMerger: (any ObservationReferenceMerging)? = nil,
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
+        capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
@@ -6402,6 +6407,7 @@ final class AppState: ObservableObject {
         self.observationReferenceMergerOverride = observationReferenceMerger
         self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.sessionMetadataWriterOverride = sessionMetadataWriter
+        self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
@@ -41547,10 +41553,10 @@ final class AppState: ObservableObject {
                 imageHeight: nil,
                 supersedesShotID: metadata.supersedesShotID
             )
-            try localStore.upsertShotMetadata(shot)
+            try capturedShotMetadataWriter.upsertShotMetadata(shot)
             if metadata.isGuided == true {
                 let guided = try projectedGuidedRows ?? guidedShotRepository.fetch(propertyID: context.propertyID)
-                try localStore.syncGuidedShotsToSessionMetadata(
+                try capturedShotMetadataWriter.syncGuidedShotsToSessionMetadata(
                     propertyID: context.propertyID,
                     sessionID: context.sessionID,
                     guidedShots: guided
