@@ -40074,6 +40074,7 @@ final class AppState: ObservableObject {
         let localStore = localStore
         let sessionArchiveReader = sessionArchiveReader
         let sessionCatalogReader = sessionCatalogReader
+        let sessionMetadataReader = sessionMetadataReader
         let snapshotUploadWorkStore = snapshotUploadWorkStore
         let cloudStatusBySessionID = sessionSnapshotCloudStatusBySessionID
         let propertyStatusByPropertyID = propertyStatusByPropertyID
@@ -40087,6 +40088,7 @@ final class AppState: ObservableObject {
             localStore: localStore,
             sessionArchiveReader: sessionArchiveReader,
             sessionCatalogReader: sessionCatalogReader,
+            sessionMetadataReader: sessionMetadataReader,
             snapshotUploadWorkStore: snapshotUploadWorkStore,
             cloudStatusBySessionID: cloudStatusBySessionID,
             propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40105,6 +40107,7 @@ final class AppState: ObservableObject {
         localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
+        sessionMetadataReader: any SessionMetadataReading,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40121,6 +40124,7 @@ final class AppState: ObservableObject {
                     localStore: localStore,
                     sessionArchiveReader: sessionArchiveReader,
                     sessionCatalogReader: sessionCatalogReader,
+                    sessionMetadataReader: sessionMetadataReader,
                     snapshotUploadWorkStore: snapshotUploadWorkStore,
                     cloudStatusBySessionID: cloudStatusBySessionID,
                     propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40140,6 +40144,7 @@ final class AppState: ObservableObject {
         localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
+        sessionMetadataReader: any SessionMetadataReading,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID existingCloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40172,6 +40177,7 @@ final class AppState: ObservableObject {
                 localStore: localStore,
                 sessionArchiveReader: sessionArchiveReader,
                 sessionCatalogReader: sessionCatalogReader,
+                sessionMetadataReader: sessionMetadataReader,
                 cloudStatusBySessionID: cloudStatusBySessionID,
                 propertyStatusByPropertyID: propertyStatusByPropertyID,
                 statusRecords: noZIPStatusRecords,
@@ -40196,6 +40202,7 @@ final class AppState: ObservableObject {
         localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
+        sessionMetadataReader: any SessionMetadataReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
@@ -40213,6 +40220,7 @@ final class AppState: ObservableObject {
         let latestDraft = latestVisibleDraft(
             in: sessions,
             localStore: localStore,
+            sessionMetadataReader: sessionMetadataReader,
             cloudStatusBySessionID: cloudStatusBySessionID
         )
         let pendingSession = activeSessions
@@ -40228,7 +40236,7 @@ final class AppState: ObservableObject {
                     archiveSummaries: archiveSummaries,
                     currentUserID: currentUserID,
                     currentDeviceID: currentDeviceID
-                ) && sessionHasCaptures($0, localStore: localStore)
+                ) && sessionHasCaptures($0, localStore: localStore, sessionMetadataReader: sessionMetadataReader)
             }
             .sorted { $0.startedAt > $1.startedAt }
             .first {
@@ -59813,6 +59821,7 @@ final class AppState: ObservableObject {
     private static func latestVisibleDraft(
         in sessions: [Session],
         localStore: LocalStore,
+        sessionMetadataReader: any SessionMetadataReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Session? {
         sessions
@@ -59820,6 +59829,7 @@ final class AppState: ObservableObject {
                 reusableDraftSession(
                     $0,
                     localStore: localStore,
+                    sessionMetadataReader: sessionMetadataReader,
                     cloudStatusBySessionID: cloudStatusBySessionID
                 )
             }
@@ -59830,6 +59840,7 @@ final class AppState: ObservableObject {
     private static func reusableDraftSession(
         _ session: Session,
         localStore: LocalStore,
+        sessionMetadataReader: any SessionMetadataReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Bool {
         session.deletedAt == nil &&
@@ -59839,9 +59850,10 @@ final class AppState: ObservableObject {
             !sessionHasFinalLocalStateEvidence(
                 session,
                 localStore: localStore,
+                sessionMetadataReader: sessionMetadataReader,
                 cloudStatusBySessionID: cloudStatusBySessionID
             ) &&
-            sessionHasCaptures(session, localStore: localStore)
+            sessionHasCaptures(session, localStore: localStore, sessionMetadataReader: sessionMetadataReader)
     }
 
     private static func isFinalSession(_ session: Session?) -> Bool {
@@ -59867,12 +59879,13 @@ final class AppState: ObservableObject {
     private static func sessionHasFinalLocalStateEvidence(
         _ session: Session,
         localStore: LocalStore,
+        sessionMetadataReader: any SessionMetadataReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Bool {
         if fastRuntimeCompletionWasRequested(propertyID: session.propertyID, sessionID: session.id) {
             return true
         }
-        if let metadata = try? localStore.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id),
+        if let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id),
            metadata.status == .completed ||
             metadata.endedAt != nil ||
             metadata.exportedAt != nil ||
@@ -59889,12 +59902,22 @@ final class AppState: ObservableObject {
         return true
     }
 
-    private static func sessionHasCaptures(_ session: Session, localStore: LocalStore) -> Bool {
-        sessionMaterialContentCount(session, localStore: localStore) > 0
+    private static func sessionHasCaptures(
+        _ session: Session,
+        localStore: LocalStore,
+        sessionMetadataReader: any SessionMetadataReading
+    ) -> Bool {
+        sessionMaterialContentCount(
+            session, localStore: localStore, sessionMetadataReader: sessionMetadataReader
+        ) > 0
     }
 
-    private static func sessionMaterialContentCount(_ session: Session, localStore: LocalStore) -> Int {
-        guard let metadata = try? localStore.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id) else {
+    private static func sessionMaterialContentCount(
+        _ session: Session,
+        localStore: LocalStore,
+        sessionMetadataReader: any SessionMetadataReading
+    ) -> Int {
+        guard let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id) else {
             return 0
         }
         return metadata.shots.filter { shot in
