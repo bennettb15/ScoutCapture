@@ -46466,7 +46466,7 @@ final class AppState: ObservableObject {
         let propertyID = summary.propertyID
         let deviceID = currentDeviceIdentifier()
         guard backendFeatureFlags.supabaseEnabled,
-              supabaseClient != nil,
+              propertyStatusRepository != nil,
               let currentUserID = authenticatedSupabaseUser?.id,
               summary.photoCount > 0,
               !Self.fastRuntimeClaimWasTransferred(summary.draftRootPath),
