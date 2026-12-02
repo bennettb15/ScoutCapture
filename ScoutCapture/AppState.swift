@@ -5470,7 +5470,7 @@ final class AppState: ObservableObject {
 
     func diagnosticsFailedQueueItems() -> [OfflineQueueDiagnosticItem] {
         let now = Date()
-        let queued = (try? localStore.fetchQueuedMutations()) ?? []
+        let queued = (try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []
         return queued
             .filter { $0.status == .failed }
             .sorted {
@@ -5505,7 +5505,7 @@ final class AppState: ObservableObject {
         reason: String,
         acknowledgementSource: String = "local_health"
     ) throws -> QueueDebtInspectionItem {
-        let queued = try localStore.fetchQueuedMutations()
+        let queued = try offlineMutationQueueStore.fetchQueuedMutations()
         guard var item = queued.first(where: { $0.id == queueItemID }) else {
             throw QueueDebtAcknowledgementError.notFound
         }
@@ -5516,7 +5516,7 @@ final class AppState: ObservableObject {
         item.acknowledgedReason = Self.sanitizedDiagnosticsErrorMessage(reason)
         item.acknowledgedClassification = inspectionItem.classification.rawValue
         item.acknowledgementSource = Self.sanitizedDiagnosticsErrorMessage(acknowledgementSource)
-        _ = try localStore.updateQueuedMutation(item)
+        _ = try offlineMutationQueueStore.updateQueuedMutation(item)
         refreshOfflineQueueDiagnostics()
         return makeQueueDebtInspectionItem(item)
     }
@@ -5881,6 +5881,10 @@ final class AppState: ObservableObject {
     private let issueReclassificationEditorOverride: (any IssueReclassificationEditing)?
     private var issueReclassificationEditor: any IssueReclassificationEditing {
         issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
+    }
+    private let offlineMutationQueueStoreOverride: (any OfflineMutationQueueStoring)?
+    private var offlineMutationQueueStore: any OfflineMutationQueueStoring {
+        offlineMutationQueueStoreOverride ?? LocalOfflineMutationQueueStore(store: localStore)
     }
     private let userDefaults: UserDefaults
     private let selectionPreferenceStore: any SelectionPreferenceStoring
@@ -6249,6 +6253,7 @@ final class AppState: ObservableObject {
     init(
         localStore: LocalStore? = nil,
         userDefaults: UserDefaults = .standard,
+        offlineMutationQueueStore: (any OfflineMutationQueueStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6336,6 +6341,7 @@ final class AppState: ObservableObject {
         self.backendRuntimeBuilder = backendRuntimeBuilder
         self.backendBootstrapPlanner = backendBootstrapPlanner
         self.authenticationDiagnosticReader = authenticationDiagnosticReader
+        self.offlineMutationQueueStoreOverride = offlineMutationQueueStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -10006,13 +10012,13 @@ final class AppState: ObservableObject {
 
         var normalizedInFlightCount = 0
         do {
-            let queuedMutations = try localStore.fetchQueuedMutations()
+            let queuedMutations = try offlineMutationQueueStore.fetchQueuedMutations()
             for item in queuedMutations where item.status == .inFlight {
                 var normalized = item
                 normalized.status = .pending
                 normalized.updatedAt = Date()
                 normalizedInFlightCount += 1
-                try localStore.updateQueuedMutation(normalized)
+                try offlineMutationQueueStore.updateQueuedMutation(normalized)
             }
         } catch {
             print("[OfflineReplay] skipped source=\(source) reason=queue_read_failed error=\(error.localizedDescription)")
@@ -10033,7 +10039,7 @@ final class AppState: ObservableObject {
 
         var queuedMutations: [LocalStore.QueuedMutation]
         do {
-            queuedMutations = try localStore.fetchQueuedMutations()
+            queuedMutations = try offlineMutationQueueStore.fetchQueuedMutations()
         } catch {
             print("[OfflineReplay] skipped source=\(source) reason=queue_read_failed error=\(error.localizedDescription)")
             recordDiagnosticsError(error)
@@ -10144,7 +10150,7 @@ final class AppState: ObservableObject {
             inFlightItem.updatedAt = Date()
 
             do {
-                try localStore.updateQueuedMutation(inFlightItem)
+                try offlineMutationQueueStore.updateQueuedMutation(inFlightItem)
             } catch {
                 print(
                     "[OfflineReplay] item_failure " +
@@ -10218,7 +10224,7 @@ final class AppState: ObservableObject {
                         var pendingItem = inFlightItem
                         pendingItem.status = .pending
                         pendingItem.updatedAt = Date()
-                        try localStore.updateQueuedMutation(pendingItem)
+                        try offlineMutationQueueStore.updateQueuedMutation(pendingItem)
                         continue
                     }
                 default:
@@ -10236,9 +10242,9 @@ final class AppState: ObservableObject {
                     completedItem.updatedAt = Date()
                     completedItem.lastError = nil
                     completedItem.nextAttemptAt = nil
-                    try localStore.updateQueuedMutation(completedItem)
+                    try offlineMutationQueueStore.updateQueuedMutation(completedItem)
                 } else {
-                    try localStore.removeQueuedMutation(id: item.id)
+                    try offlineMutationQueueStore.removeQueuedMutation(id: item.id)
                 }
                 succeededCount += 1
                 let elapsedMs = Int(Date().timeIntervalSince(attemptStartedAt) * 1000)
@@ -10276,7 +10282,7 @@ final class AppState: ObservableObject {
                     failedItem.acknowledgedClassification = inspectionItem.classification.rawValue
                     failedItem.acknowledgementSource = "offline_replay"
                     failedItem.nextAttemptAt = nil
-                    _ = try? localStore.updateQueuedMutation(failedItem)
+                    _ = try? offlineMutationQueueStore.updateQueuedMutation(failedItem)
                     print(
                         "[OfflineReplay] item_terminal_acknowledged " +
                         "source=\(source) " +
@@ -10299,7 +10305,7 @@ final class AppState: ObservableObject {
                     continue
                 }
                 failedCount += 1
-                try? localStore.updateQueuedMutation(failedItem)
+                try? offlineMutationQueueStore.updateQueuedMutation(failedItem)
                 print(
                     "[OfflineReplay] item_failure " +
                     "source=\(source) " +
@@ -10376,7 +10382,7 @@ final class AppState: ObservableObject {
             return (queuedMutations, 0)
         }
 
-        try localStore.updateQueuedMutations(acknowledgedItems)
+        try offlineMutationQueueStore.updateQueuedMutations(acknowledgedItems)
 
         var updatedQueue = queuedMutations
         let acknowledgedByID = Dictionary(uniqueKeysWithValues: acknowledgedItems.map { ($0.id, $0) })
@@ -10623,9 +10629,9 @@ final class AppState: ObservableObject {
         reason: String
     ) {
         do {
-            let beforeCount = try localStore.fetchQueuedMutations().count
-            let persisted = try localStore.appendQueuedMutation(mutation)
-            let afterCount = try localStore.fetchQueuedMutations().count
+            let beforeCount = try offlineMutationQueueStore.fetchQueuedMutations().count
+            let persisted = try offlineMutationQueueStore.appendQueuedMutation(mutation)
+            let afterCount = try offlineMutationQueueStore.fetchQueuedMutations().count
             let result = afterCount == beforeCount ? "deduplicated" : "enqueued"
             print(
                 "[OfflineQueue] result=\(result) " +
@@ -10656,14 +10662,14 @@ final class AppState: ObservableObject {
         reason: String
     ) {
         do {
-            let queuedMutations = try localStore.fetchQueuedMutations()
+            let queuedMutations = try offlineMutationQueueStore.fetchQueuedMutations()
             guard let existing = queuedMutations.first(where: {
                 $0.idempotencyKey == idempotencyKey && $0.status != .completed
             }) else {
                 return
             }
 
-            try localStore.removeQueuedMutation(id: existing.id)
+            try offlineMutationQueueStore.removeQueuedMutation(id: existing.id)
             refreshOfflineQueueDiagnostics()
             print(
                 "[OfflineQueue] result=removed_after_direct_success " +
@@ -10805,7 +10811,7 @@ final class AppState: ObservableObject {
 
     private func refreshOfflineQueueDiagnostics() {
         do {
-            let queued = try localStore.fetchQueuedMutations()
+            let queued = try offlineMutationQueueStore.fetchQueuedMutations()
             let now = Date()
             let failed = queued.filter { $0.status == .failed }
             let acknowledgedHistorical = failed.filter(\.isAcknowledgedHistoricalDebt)
@@ -12455,7 +12461,7 @@ final class AppState: ObservableObject {
         remote: RemoteDivergenceSnapshot?,
         divergenceAuditSummary: DivergenceAuditSummary
     ) -> SyncDebtInspectionReport {
-        let failedQueueItems = ((try? localStore.fetchQueuedMutations()) ?? [])
+        let failedQueueItems = ((try? offlineMutationQueueStore.fetchQueuedMutations()) ?? [])
             .filter { $0.status == .failed }
             .sorted {
                 let lhsDate = $0.lastAttemptAt ?? $0.updatedAt
@@ -16823,7 +16829,7 @@ final class AppState: ObservableObject {
 
     private func hasPendingLocalSessionContentWork(propertyID: UUID, sessionID: UUID) -> Bool {
         if currentSession?.id == sessionID { return true }
-        let hasQueuedWork = ((try? localStore.fetchQueuedMutations()) ?? []).contains { item in
+        let hasQueuedWork = ((try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []).contains { item in
             guard item.acknowledgedAt == nil,
                   item.status == .pending || item.status == .failed || item.status == .inFlight else {
                 return false
@@ -50116,7 +50122,7 @@ final class AppState: ObservableObject {
     private func pendingPropertyArchiveStateByPropertyID(
         replacingOrganizationID organizationID: UUID
     ) -> [UUID: Bool] {
-        let queued = (try? localStore.fetchQueuedMutations()) ?? []
+        let queued = (try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []
         var result: [UUID: (state: Bool, updatedAt: Date)] = [:]
         for item in queued {
             guard item.organizationID == organizationID,
@@ -50471,7 +50477,7 @@ final class AppState: ObservableObject {
 
             let hasUnsyncedLocalPropertyWork = Self.hasUnsyncedLocalPropertyWork(
                 propertyID: propertyID,
-                queuedMutations: (try? localStore.fetchQueuedMutations()) ?? []
+                queuedMutations: (try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []
             )
 
             do {
@@ -50657,7 +50663,7 @@ final class AppState: ObservableObject {
 
         let hasUnsyncedLocalPropertyWork = Self.hasUnsyncedLocalPropertyWork(
             propertyID: propertyID,
-            queuedMutations: (try? localStore.fetchQueuedMutations()) ?? []
+            queuedMutations: (try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []
         )
 
         do {
@@ -52046,7 +52052,7 @@ final class AppState: ObservableObject {
 
     private func hasPendingAppIssueNotes() -> Bool {
         guard let organizationID = activeOrganizationID else { return false }
-        return ((try? localStore.fetchQueuedMutations()) ?? []).contains {
+        return ((try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []).contains {
             $0.organizationID == organizationID
                 && $0.operation == "add_issue_note"
                 && $0.status != .completed
@@ -52098,7 +52104,7 @@ final class AppState: ObservableObject {
             payloadData: try JSONEncoder().encode(payload),
             idempotencyKey: "app_issue_note:\(payload.id.uuidString.lowercased())"
         )
-        try localStore.appendQueuedMutation(queued)
+        try offlineMutationQueueStore.appendQueuedMutation(queued)
         refreshOfflineQueueDiagnostics()
         Task { [weak self] in
             _ = await self?.performOfflineReplay(source: "app_issue_note_created")
@@ -52122,7 +52128,7 @@ final class AppState: ObservableObject {
         organizationID: UUID,
         issueIDs: Set<UUID>
     ) -> [UUID: [PortalPunchlistNote]] {
-        let queued = (try? localStore.fetchQueuedMutations()) ?? []
+        let queued = (try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []
         var result: [UUID: [PortalPunchlistNote]] = [:]
         for item in queued where item.operation == "add_issue_note"
             && item.organizationID == organizationID && item.propertyID == propertyID {
@@ -52172,14 +52178,14 @@ final class AppState: ObservableObject {
         organizationID: UUID,
         completedBeforeRead: Set<UUID>
     ) {
-        let queued = (try? localStore.fetchQueuedMutations()) ?? []
+        let queued = (try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []
         for item in queued where item.operation == "add_issue_note"
             && item.status == .completed
             && completedBeforeRead.contains(item.entityID)
             && item.organizationID == organizationID
             && item.propertyID == propertyID {
             do {
-                try localStore.removeQueuedMutation(id: item.id)
+                try offlineMutationQueueStore.removeQueuedMutation(id: item.id)
             } catch {
                 recordDiagnosticsError(error)
             }

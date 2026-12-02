@@ -80,11 +80,13 @@ final class Phase2C10OfflineReplayTests: XCTestCase {
     private func makeAppState(
         fixture: Fixture,
         propertyOverride: AppState.PropertyShadowWriteOverride? = nil,
-        sessionOverride: AppState.SessionShadowWriteOverride? = nil
+        sessionOverride: AppState.SessionShadowWriteOverride? = nil,
+        offlineMutationQueueStore: (any OfflineMutationQueueStoring)? = nil
     ) -> AppState {
         AppState(
             localStore: fixture.localStore,
             userDefaults: fixture.defaults,
+            offlineMutationQueueStore: offlineMutationQueueStore,
             propertyShadowWriteOverride: propertyOverride,
             sessionShadowWriteOverride: sessionOverride
         )
@@ -202,10 +204,12 @@ final class Phase2C10OfflineReplayTests: XCTestCase {
 
     private func createQueuedPropertyMutation(
         fixture: Fixture,
-        name: String = "Queued Property"
+        name: String = "Queued Property",
+        queueStore: LocalStore? = nil
     ) async throws -> LocalStore.QueuedMutation {
+        let queueStore = queueStore ?? fixture.localStore
         let expectedCount = try await MainActor.run {
-            try fixture.localStore.fetchQueuedMutations().count + 1
+            try queueStore.fetchQueuedMutations().count + 1
         }
         let appState = makeAppState(
             fixture: fixture,
@@ -214,7 +218,8 @@ final class Phase2C10OfflineReplayTests: XCTestCase {
                     var errorDescription: String? { "forced property shadow write failure" }
                 }
                 throw ForcedFailure()
-            }
+            },
+            offlineMutationQueueStore: LocalOfflineMutationQueueStore(store: queueStore)
         )
         await configureReplayEnvironment(appState, orgID: fixture.organizationID)
 
@@ -231,7 +236,7 @@ final class Phase2C10OfflineReplayTests: XCTestCase {
             expectedCount: expectedCount,
             entityType: "property",
             operation: "upsert_property",
-            localStore: fixture.localStore
+            localStore: queueStore
         )
     }
 
@@ -287,6 +292,35 @@ final class Phase2C10OfflineReplayTests: XCTestCase {
         XCTAssertEqual(mutation.organizationID, fixture.organizationID)
         XCTAssertEqual(mutation.status, .pending)
         XCTAssertEqual(mutation.attemptCount, 0)
+    }
+
+    func testInjectedOfflineQueueOwnsAppendAndReplayWithoutWritingDefaultQueue() async throws {
+        let fixture = try makeFixture()
+        defer { tearDownFixture(fixture) }
+        let alternateRoot = try makeTempStorageRoot()
+        defer { try? FileManager.default.removeItem(at: alternateRoot) }
+        let alternateStore = LocalStore(testStorageRootURL: alternateRoot)
+
+        let mutation = try await createQueuedPropertyMutation(
+            fixture: fixture, name: "Alternate Queue Property", queueStore: alternateStore
+        )
+        XCTAssertEqual(mutation.status, .pending)
+        XCTAssertTrue(try fixture.localStore.fetchQueuedMutations().isEmpty)
+        XCTAssertEqual(try alternateStore.fetchQueuedMutations().count, 1)
+
+        let replayAppState = makeAppState(
+            fixture: fixture,
+            propertyOverride: { _ in },
+            offlineMutationQueueStore: LocalOfflineMutationQueueStore(store: alternateStore)
+        )
+        await configureReplayEnvironment(replayAppState, orgID: fixture.organizationID)
+        let summary = await replayAppState._debugPerformOfflineReplayForTests(
+            source: "injected_queue_test"
+        )
+        XCTAssertTrue(summary.didStart)
+        XCTAssertEqual(summary.succeededCount, 1)
+        XCTAssertTrue(try alternateStore.fetchQueuedMutations().isEmpty)
+        XCTAssertTrue(try fixture.localStore.fetchQueuedMutations().isEmpty)
     }
 
     func testQueueAppendsFailedSessionMutation() async throws {
