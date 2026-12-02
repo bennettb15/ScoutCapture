@@ -5890,6 +5890,10 @@ final class AppState: ObservableObject {
     private var sessionCatalogWriter: any SessionCatalogWriting {
         sessionCatalogWriterOverride ?? LocalSessionCatalogWriter(store: localStore)
     }
+    private let observationReferenceMergerOverride: (any ObservationReferenceMerging)?
+    private var observationReferenceMerger: any ObservationReferenceMerging {
+        observationReferenceMergerOverride ?? LocalObservationReferenceMerger(store: localStore)
+    }
     private let observationCatalogWriterOverride: (any ObservationCatalogWriting)?
     private var observationCatalogWriter: any ObservationCatalogWriting {
         observationCatalogWriterOverride ?? LocalObservationCatalogWriter(store: localStore)
@@ -6292,6 +6296,7 @@ final class AppState: ObservableObject {
         sessionCatalogReader: (any SessionCatalogReading)? = nil,
         observationCatalogReader: (any ObservationCatalogReading)? = nil,
         observationCatalogWriter: (any ObservationCatalogWriting)? = nil,
+        observationReferenceMerger: (any ObservationReferenceMerging)? = nil,
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
@@ -6389,6 +6394,7 @@ final class AppState: ObservableObject {
         self.sessionCatalogReaderOverride = sessionCatalogReader
         self.observationCatalogReaderOverride = observationCatalogReader
         self.observationCatalogWriterOverride = observationCatalogWriter
+        self.observationReferenceMergerOverride = observationReferenceMerger
         self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
@@ -17101,7 +17107,7 @@ final class AppState: ObservableObject {
             snapshotShots: mergedMetadata.shots,
             propertyID: propertyID
         )
-        try localStore.mergeRemoteFlaggedReferenceObservations(
+        try observationReferenceMerger.mergeRemoteFlaggedReferenceObservations(
             propertyID: propertyID,
             sessionID: sessionID,
             metadata: mergedMetadata
@@ -51489,7 +51495,7 @@ final class AppState: ObservableObject {
             return 0
         }
 
-        let references = remoteShots.compactMap { row -> LocalStore.RemoteFlaggedShotReference? in
+        let references = remoteShots.compactMap { row -> FlaggedShotReference? in
             guard row.deletedAt == nil,
                   row.propertyID == propertyID,
                   row.orgID == activeOrganizationID,
@@ -51536,7 +51542,7 @@ final class AppState: ObservableObject {
             } else {
                 guidedShot = nil
             }
-            return LocalStore.RemoteFlaggedShotReference(
+            return FlaggedShotReference(
                 issueID: row.issueID,
                 shot: shot,
                 guidedShot: guidedShot
@@ -51544,7 +51550,7 @@ final class AppState: ObservableObject {
         }
 
         do {
-            return try localStore.mergeRemoteFlaggedShotReferences(
+            return try observationReferenceMerger.mergeRemoteFlaggedShotReferences(
                 propertyID: propertyID,
                 references: references
             )
@@ -57432,7 +57438,7 @@ final class AppState: ObservableObject {
                 return lhs.issueID.uuidString < rhs.issueID.uuidString
             }
             try? localStore.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: refreshed)
-            try? localStore.mergeRemoteFlaggedReferenceObservations(
+            try? observationReferenceMerger.mergeRemoteFlaggedReferenceObservations(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 metadata: refreshed

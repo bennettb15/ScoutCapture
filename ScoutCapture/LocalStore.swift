@@ -5497,11 +5497,7 @@ final class LocalStore {
         }
     }
 
-    struct RemoteFlaggedShotReference {
-        let issueID: UUID?
-        let shot: Shot
-        let guidedShot: GuidedShot?
-    }
+    typealias RemoteFlaggedShotReference = FlaggedShotReference
 
     @discardableResult
     func mergeRemoteFlaggedShotReferences(
