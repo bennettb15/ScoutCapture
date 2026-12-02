@@ -146,6 +146,12 @@ final class RepositoryCompositionTests: XCTestCase {
         XCTAssertTrue(injected._debugCaptureProfileSessionWritePathAvailableForTests(orgID: orgID))
         XCTAssertTrue(injected._debugQueuedPropertyWritePathAvailableForTests(orgID: orgID))
         XCTAssertTrue(injected._debugQueuedSessionWritePathAvailableForTests(orgID: orgID))
+        XCTAssertTrue(injected._debugCaptureProfileBackfillPathAvailableForTests(
+            orgID: orgID, includeSessions: false
+        ))
+        XCTAssertTrue(injected._debugCaptureProfileBackfillPathAvailableForTests(
+            orgID: orgID, includeSessions: true
+        ))
 
         let missing = AppState(
             localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("missing")),
@@ -160,6 +166,12 @@ final class RepositoryCompositionTests: XCTestCase {
         XCTAssertFalse(missing._debugCaptureProfileSessionWritePathAvailableForTests(orgID: orgID))
         XCTAssertFalse(missing._debugQueuedPropertyWritePathAvailableForTests(orgID: orgID))
         XCTAssertFalse(missing._debugQueuedSessionWritePathAvailableForTests(orgID: orgID))
+        XCTAssertFalse(missing._debugCaptureProfileBackfillPathAvailableForTests(
+            orgID: orgID, includeSessions: false
+        ))
+        XCTAssertFalse(missing._debugCaptureProfileBackfillPathAvailableForTests(
+            orgID: orgID, includeSessions: true
+        ))
     }
 
     func testCompositionSharesSwappedDependenciesAndAppConsumesWholeSet() async throws {

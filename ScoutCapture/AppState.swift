@@ -53811,7 +53811,7 @@ final class AppState: ObservableObject {
         }
 
         let canAttemptRemote = captureProfileBackfillFetchOverride != nil ||
-            remoteMutationPathAvailable(for: orgID)
+            captureProfileBackfillPathAvailable(for: orgID, includeSessions: sessionID != nil)
         guard canAttemptRemote else { return false }
 
         do {
@@ -54086,7 +54086,7 @@ final class AppState: ObservableObject {
             return result
         }
         let canAttemptRemote = captureProfileBackfillFetchOverride != nil ||
-            remoteMutationPathAvailable(for: activeOrganizationID)
+            captureProfileBackfillPathAvailable(for: activeOrganizationID, includeSessions: true)
         guard canAttemptRemote else {
             print(
                 "[CaptureProfileSync] event=maintenance_backfill_scan " +
@@ -54681,6 +54681,17 @@ final class AppState: ObservableObject {
                 self?.recordShadowWriteDiagnostics(entity: .captureProfile, succeeded: false, error: error)
             }
         }
+    }
+
+    private func captureProfileBackfillPathAvailable(
+        for orgID: UUID,
+        includeSessions: Bool
+    ) -> Bool {
+        guard remoteMutationContextAvailable(for: orgID),
+              propertySupportReadRepository != nil,
+              propertyWriteRepository != nil else { return false }
+        return !includeSessions ||
+            (sessionReadRepository != nil && sessionWriteRepository != nil)
     }
 
     private func captureProfileSessionWritePathAvailable(for orgID: UUID) -> Bool {
@@ -58814,6 +58825,13 @@ final class AppState: ObservableObject {
             session: session
         )
         return try Self.debugJSONObject(payload)
+    }
+
+    func _debugCaptureProfileBackfillPathAvailableForTests(
+        orgID: UUID,
+        includeSessions: Bool
+    ) -> Bool {
+        captureProfileBackfillPathAvailable(for: orgID, includeSessions: includeSessions)
     }
 
     func _debugFetchCaptureProfileBackfillStateForTests(
