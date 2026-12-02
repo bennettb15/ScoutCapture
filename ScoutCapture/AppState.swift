@@ -5890,6 +5890,10 @@ final class AppState: ObservableObject {
     private var sessionCatalogWriter: any SessionCatalogWriting {
         sessionCatalogWriterOverride ?? LocalSessionCatalogWriter(store: localStore)
     }
+    private let observationCatalogReaderOverride: (any ObservationCatalogReading)?
+    private var observationCatalogReader: any ObservationCatalogReading {
+        observationCatalogReaderOverride ?? LocalObservationCatalogReader(store: localStore)
+    }
     private let sessionCatalogReaderOverride: (any SessionCatalogReading)?
     private var sessionCatalogReader: any SessionCatalogReading {
         sessionCatalogReaderOverride ?? LocalSessionCatalogReader(store: localStore)
@@ -6282,6 +6286,7 @@ final class AppState: ObservableObject {
         sessionArchiveSnapshotStore: (any SessionArchiveSnapshotStoring)? = nil,
         sessionArchiveReader: (any SessionArchiveReading)? = nil,
         sessionCatalogReader: (any SessionCatalogReading)? = nil,
+        observationCatalogReader: (any ObservationCatalogReading)? = nil,
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
@@ -6376,6 +6381,7 @@ final class AppState: ObservableObject {
         self.sessionArchiveSnapshotStoreOverride = sessionArchiveSnapshotStore
         self.sessionArchiveReaderOverride = sessionArchiveReader
         self.sessionCatalogReaderOverride = sessionCatalogReader
+        self.observationCatalogReaderOverride = observationCatalogReader
         self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
@@ -41639,7 +41645,7 @@ final class AppState: ObservableObject {
         )
 
         do {
-            let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+            let observations = (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
             if var existing = observations.first(where: { $0.id == issueID }) {
                 let existingShotIDs = Set(existing.shots.map(\.id))
                 existing.status = status
@@ -42080,7 +42086,7 @@ final class AppState: ObservableObject {
         openingSnapshot: FastRuntimeOpeningLocalSnapshot? = nil
     ) -> FastRuntimeReclassificationAngleSources {
         let guided = openingSnapshot?.guidedShots ?? ((try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? [])
-        let observations = openingSnapshot?.observations ?? ((try? localStore.fetchObservations(propertyID: propertyID)) ?? [])
+        let observations = openingSnapshot?.observations ?? ((try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? [])
         let shots: [ShotMetadata]
         if let openingSnapshot {
             shots = openingSnapshot.sessionShots
@@ -42203,7 +42209,7 @@ final class AppState: ObservableObject {
     ) -> Bool {
         guard canAccessProperty(propertyID) else { return false }
         do {
-            var observations = try localStore.fetchObservations(propertyID: propertyID)
+            var observations = try observationCatalogReader.fetchObservations(propertyID: propertyID)
             guard let index = observations.firstIndex(where: { $0.id == observationID }) else { return false }
             observations[index].status = .active
             observations[index].resolutionPhotoRef = nil
@@ -42225,7 +42231,7 @@ final class AppState: ObservableObject {
     ) -> Observation? {
         guard canAccessProperty(propertyID) else { return nil }
         do {
-            var observations = try localStore.fetchObservations(propertyID: propertyID)
+            var observations = try observationCatalogReader.fetchObservations(propertyID: propertyID)
             guard let index = observations.firstIndex(where: { $0.id == observationID }) else { return nil }
             var observation = observations[index]
             guard observation.status != .resolutionRequired else { return nil }
@@ -42259,7 +42265,7 @@ final class AppState: ObservableObject {
     func updateFlagReason(propertyID: UUID, observationID: UUID, sessionID: UUID?, reason: String) -> Bool {
         guard canAccessProperty(propertyID), !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         do {
-            guard var observation = try localStore.fetchObservations(propertyID: propertyID)
+            guard var observation = try observationCatalogReader.fetchObservations(propertyID: propertyID)
                 .first(where: { $0.id == observationID }) else { return false }
             if observation.updateCurrentReason(reason, sessionID: sessionID) {
                 _ = try localStore.updateObservation(observation)
@@ -42284,7 +42290,7 @@ final class AppState: ObservableObject {
         let priority = priority.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canAccessProperty(propertyID), !reason.isEmpty, !priority.isEmpty else { return false }
         do {
-            guard var observation = try localStore.fetchObservations(propertyID: propertyID)
+            guard var observation = try observationCatalogReader.fetchObservations(propertyID: propertyID)
                 .first(where: { $0.id == observationID }) else { return false }
             _ = observation.updateCurrentReason(reason, sessionID: sessionID)
             observation.priority = priority
@@ -42342,7 +42348,7 @@ final class AppState: ObservableObject {
     ) -> Bool {
         guard canAccessProperty(propertyID) else { return false }
         do {
-            var observations = try localStore.fetchObservations(propertyID: propertyID)
+            var observations = try observationCatalogReader.fetchObservations(propertyID: propertyID)
             guard let index = observations.firstIndex(where: { $0.id == observationID }) else { return false }
             var observation = observations[index]
             guard observation.status != .resolutionRequired else { return false }
@@ -45919,7 +45925,7 @@ final class AppState: ObservableObject {
 
     private func fastRuntimeLocalObservationByIssueID(propertyID: UUID) -> [UUID: Observation] {
         guard canAccessProperty(propertyID),
-              let observations = try? localStore.fetchObservations(propertyID: propertyID) else {
+              let observations = try? observationCatalogReader.fetchObservations(propertyID: propertyID) else {
             return [:]
         }
         var mapped: [UUID: Observation] = [:]
@@ -45945,7 +45951,7 @@ final class AppState: ObservableObject {
         currentSessionID: UUID,
         openingSnapshot: FastRuntimeOpeningLocalSnapshot? = nil
     ) -> (guidedShotKeys: Set<String>, guidedShotIDs: Set<UUID>, flaggedIssueIDs: Set<UUID>) {
-        let observations = openingSnapshot?.observations ?? ((try? localStore.fetchObservations(propertyID: propertyID)) ?? [])
+        let observations = openingSnapshot?.observations ?? ((try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? [])
         let priorSessions = sessions(for: propertyID)
             .filter {
                 $0.id != currentSessionID &&
@@ -53415,7 +53421,7 @@ final class AppState: ObservableObject {
             return true
         }
 
-        if let observations = try? localStore.fetchObservations(propertyID: propertyID),
+        if let observations = try? observationCatalogReader.fetchObservations(propertyID: propertyID),
            observations.contains(where: { observation in
                observation.linkedShotID != nil ||
                    !observation.shots.isEmpty ||
@@ -54714,7 +54720,7 @@ final class AppState: ObservableObject {
         }
         let sessions = (try? sessionCatalogReader.fetchSessions(propertyID: propertyID).count) ?? 0
         let guided = (try? localStore.fetchGuidedShots(propertyID: propertyID).count) ?? 0
-        let observations = (try? localStore.fetchObservations(propertyID: propertyID).count) ?? 0
+        let observations = (try? observationCatalogReader.fetchObservations(propertyID: propertyID).count) ?? 0
         return PropertyDataCounts(sessions: sessions, guided: guided, observations: observations)
     }
 
@@ -54726,7 +54732,7 @@ final class AppState: ObservableObject {
             return .empty
         }
 
-        let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+        let observations = (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
         let activeIssueCount = observations.filter { $0.status == .active || $0.status == .resolutionRequired }.count
 
         let guidedRemainingCount: Int
@@ -54755,7 +54761,7 @@ final class AppState: ObservableObject {
             return .empty
         }
 
-        let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+        let observations = (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
         let resolvedReferences = fastRuntimeResolvedIssueReferencesByObservationID(
             propertyID: propertyID,
             observations: observations
@@ -54800,7 +54806,7 @@ final class AppState: ObservableObject {
         priorPayload: FastRuntimePreviewSideControlPayload
     ) -> FastRuntimePreviewSideControlPayload {
         guard canAccessProperty(propertyID) else { return .empty }
-        let observations = ((try? localStore.fetchObservations(propertyID: propertyID)) ?? [])
+        let observations = ((try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? [])
             .sorted { lhs, rhs in
                 if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
                 return lhs.id.uuidString < rhs.id.uuidString
@@ -54928,7 +54934,7 @@ final class AppState: ObservableObject {
             return .empty
         }
 
-        let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+        let observations = (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
         let referenceScan = fastRuntimeResolvedIssueReferenceScan(
             propertyID: propertyID,
             observations: observations
@@ -55555,7 +55561,7 @@ final class AppState: ObservableObject {
             }
         }
 
-        let observations = openingSnapshot?.observations ?? ((try? localStore.fetchObservations(propertyID: propertyID)) ?? [])
+        let observations = openingSnapshot?.observations ?? ((try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? [])
         for observation in observations {
             if let targetAngle = observation.targetAngleIndex {
                 appendReservation(
@@ -57423,7 +57429,7 @@ final class AppState: ObservableObject {
                 sessionID: sessionID,
                 metadata: refreshed
             )
-            let localFlaggedCount = (try? localStore.fetchObservations(propertyID: propertyID)
+            let localFlaggedCount = (try? observationCatalogReader.fetchObservations(propertyID: propertyID)
                 .filter { $0.sessionID == sessionID || $0.updatedInSessionID == sessionID }
                 .count) ?? 0
             print(
