@@ -54549,6 +54549,14 @@ final class AppState: ObservableObject {
         print(message)
     }
 
+    enum CaptureProfileBackfillReadError: LocalizedError, Equatable {
+        case missingSessionReader
+
+        var errorDescription: String? {
+            "Session reader is unavailable for capture-profile backfill."
+        }
+    }
+
     private func fetchCaptureProfileBackfillRemoteState(
         orgID: UUID,
         propertyID: UUID,
@@ -54566,7 +54574,10 @@ final class AppState: ObservableObject {
 
         var sessionRows: [SupabaseCaptureProfileUpdateResult] = []
         if let sessionID {
-            if let row = try await sessionReadRepository!.captureProfile(
+            guard let sessionReadRepository else {
+                throw CaptureProfileBackfillReadError.missingSessionReader
+            }
+            if let row = try await sessionReadRepository.captureProfile(
                 sessionID: sessionID,
                 propertyID: propertyID,
                 organizationID: orgID
@@ -58803,6 +58814,16 @@ final class AppState: ObservableObject {
             session: session
         )
         return try Self.debugJSONObject(payload)
+    }
+
+    func _debugFetchCaptureProfileBackfillStateForTests(
+        orgID: UUID,
+        propertyID: UUID,
+        sessionID: UUID?
+    ) async throws -> CaptureProfileBackfillRemoteState {
+        try await fetchCaptureProfileBackfillRemoteState(
+            orgID: orgID, propertyID: propertyID, sessionID: sessionID
+        )
     }
 
     func _debugQueuedSessionWritePathAvailableForTests(orgID: UUID) -> Bool {

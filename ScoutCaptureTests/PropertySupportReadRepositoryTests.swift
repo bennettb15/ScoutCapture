@@ -43,13 +43,51 @@ private final class FakePropertySupportReadRepository: PropertySupportReadReposi
     func identity(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyIdentityRecord? { throw PropertyReaderTestError.unexpectedCall }
     func delta(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyDeltaRecord? { throw PropertyReaderTestError.unexpectedCall }
     func propertyIDs(organizationID: UUID) async throws -> Set<UUID> { throw PropertyReaderTestError.unexpectedCall }
-    func captureProfile(propertyID: UUID, organizationID: UUID) async throws -> PropertyCaptureProfileReadRecord? { throw PropertyReaderTestError.unexpectedCall }
+    func captureProfile(propertyID: UUID, organizationID: UUID) async throws -> PropertyCaptureProfileReadRecord? {
+        guard propertyID == expectedPropertyID,
+              organizationID == expectedOrganizationID else { throw PropertyReaderTestError.unexpectedCall }
+        return nil
+    }
     func baselineSessionID(propertyID: UUID, organizationID: UUID) async throws -> UUID? { throw PropertyReaderTestError.unexpectedCall }
     func recentlyDeleted(organizationID: UUID) async throws -> [RecentlyDeletedPropertyRecord] { throw PropertyReaderTestError.unexpectedCall }
 }
 
 @MainActor
 final class PropertySupportReadRepositoryTests: XCTestCase {
+    func testCaptureProfileBackfillRequiresSessionReaderOnlyForSessionLookup() async throws {
+        let propertyID = UUID(), organizationID = UUID()
+        let reader = FakePropertySupportReadRepository(
+            propertyID: propertyID, organizationID: organizationID,
+            record: RemotePropertyFreshnessRecord(
+                id: propertyID, orgID: organizationID, updatedAt: Date(),
+                revision: 1, deletedAt: nil, isArchived: false, captureProfile: nil
+            )
+        )
+        let suite = "PropertySupportReadRepositoryTests-profile-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: defaults, environment: [:], bundle: EmptyPropertyReaderTestBundle(),
+            propertySupportReadRepository: reader, disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+
+        let propertyOnly = try await app._debugFetchCaptureProfileBackfillStateForTests(
+            orgID: organizationID, propertyID: propertyID, sessionID: nil
+        )
+        XCTAssertFalse(propertyOnly.propertyRowExists)
+        do {
+            _ = try await app._debugFetchCaptureProfileBackfillStateForTests(
+                orgID: organizationID, propertyID: propertyID, sessionID: UUID()
+            )
+            XCTFail("Expected missing session reader")
+        } catch let error as AppState.CaptureProfileBackfillReadError {
+            XCTAssertEqual(error, .missingSessionReader)
+        }
+    }
+
     func testMediaParentRowsRequirePropertyAndSessionReaders() async throws {
         let propertyID = UUID(), organizationID = UUID(), sessionID = UUID()
         let suite = "PropertySupportReadRepositoryTests-media-\(UUID().uuidString)"
