@@ -57916,7 +57916,7 @@ final class AppState: ObservableObject {
             properties.first(where: { $0.id == propertyID })
         let sessionForAudit = sessions(for: propertyID).first(where: { $0.id == sessionID })
         do {
-            try localStore.deleteSessionCascade(id: sessionID, propertyID: propertyID)
+            try sessionCatalogWriter.deleteSessionCascade(id: sessionID, propertyID: propertyID)
             if currentSession?.id == sessionID {
                 clearCurrentSession()
             }
@@ -57932,7 +57932,7 @@ final class AppState: ObservableObject {
         } catch {
             if case LocalStore.StoreError.sessionNotFound = error {
                 do {
-                    try localStore.deleteSession(id: sessionID, propertyID: propertyID)
+                    try sessionCatalogWriter.deleteSession(id: sessionID, propertyID: propertyID)
                 } catch {
                     return false
                 }

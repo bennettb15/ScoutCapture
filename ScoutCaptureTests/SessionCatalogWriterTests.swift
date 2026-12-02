@@ -3,6 +3,16 @@ import XCTest
 
 private final class RecordingSessionCatalogWriter: SessionCatalogWriting {
     private(set) var sessions: [Session] = []
+    private(set) var cascadeDeletedSessionIDs: [UUID] = []
+    private(set) var directlyDeletedSessionIDs: [UUID] = []
+
+    func deleteSession(id: UUID, propertyID: UUID) throws {
+        directlyDeletedSessionIDs.append(id)
+    }
+
+    func deleteSessionCascade(id: UUID, propertyID: UUID) throws {
+        cascadeDeletedSessionIDs.append(id)
+    }
 
     func upsertSession(_ session: Session) throws -> Session {
         sessions.append(session)
@@ -49,5 +59,8 @@ final class SessionCatalogWriterTests: XCTestCase {
         XCTAssertEqual(writer.sessions.map(\.id), [started.id])
         XCTAssertEqual(writer.sessions.first?.sessionType, .punchlistVisit)
         XCTAssertTrue(try localStore.fetchSessionsForCacheBuild(propertyID: property.id).isEmpty)
+        XCTAssertTrue(app.deleteSession(propertyID: property.id, sessionID: started.id))
+        XCTAssertEqual(writer.cascadeDeletedSessionIDs, [started.id])
+        XCTAssertTrue(writer.directlyDeletedSessionIDs.isEmpty)
     }
 }
