@@ -8,7 +8,7 @@ protocol FastLaneDraftExitServing {
         storageRoot: URL?,
         photoCount: Int,
         metadata: FastRuntimeCaptureMetadata?
-    ) async -> AppState.FastRuntimePrototypeCloseResult
+    ) async -> FastRuntimeDraftCloseResult
 }
 
 /// Adapts the current local checkpoint, cloud claim, and occupancy workflow.
@@ -21,7 +21,7 @@ struct AppStateFastLaneDraftExitService: FastLaneDraftExitServing {
         storageRoot: URL?,
         photoCount: Int,
         metadata: FastRuntimeCaptureMetadata?
-    ) async -> AppState.FastRuntimePrototypeCloseResult {
+    ) async -> FastRuntimeDraftCloseResult {
         await appState.closeFastRuntimePrototypePreview(
             context: context,
             tempStorageRoot: storageRoot,

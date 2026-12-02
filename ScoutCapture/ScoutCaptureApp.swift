@@ -910,7 +910,7 @@ struct SessionHubView: View {
     @State private var showInitialPunchlistConfirmation = false
     @State private var fastLaneOpeningProperty: Property? = nil
     @State private var fastLanePreviewRequest: FastRuntimeCameraPreviewRequest? = nil
-    @State private var fastLaneCloseResult: AppState.FastRuntimePrototypeCloseResult? = nil
+    @State private var fastLaneCloseResult: FastRuntimeDraftCloseResult? = nil
     @State private var transferredClaimPropertyName: String? = nil
     @State private var transferredClaimPhotoCount: Int = 0
     @State private var fastLaneDraftIssue: FastLaneDraftIssue? = nil
@@ -4096,7 +4096,7 @@ struct SessionHubView: View {
     }
 
     private func fastLaneCloseResultOverlay(
-        _ result: AppState.FastRuntimePrototypeCloseResult
+        _ result: FastRuntimeDraftCloseResult
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Fast-Lane Close Needs Attention")
@@ -4485,7 +4485,7 @@ struct SessionHubView: View {
         Task {
             let result = await appState.clearFastRuntimePrototypeState()
             await MainActor.run {
-                fastLaneCloseResult = AppState.FastRuntimePrototypeCloseResult(
+                fastLaneCloseResult = FastRuntimeDraftCloseResult(
                     propertyID: UUID(),
                     propertyName: "Fast-Lane Cleanup",
                     sessionID: UUID(),
@@ -4495,7 +4495,7 @@ struct SessionHubView: View {
                     tempDiscarded: result.draftFolderDeleted || result.tempFoldersDeletedCount > 0,
                     draftRootPath: nil,
                     errorMessage: result.summary,
-                    timings: AppState.FastRuntimePrototypeCloseTimings(
+                    timings: FastRuntimeDraftCloseTimings(
                         persistMilliseconds: nil,
                         releaseMilliseconds: nil,
                         cleanupMilliseconds: nil,
@@ -13994,7 +13994,7 @@ private struct DebugFastRuntimePrototypeView: View {
     @State private var isReleasingCurrentUserClaim: Bool = false
     @State private var result: AppState.FastRuntimePrototypeResult?
     @State private var releaseResult: AppState.FastRuntimePrototypeReleaseResult?
-    @State private var previewCloseResult: AppState.FastRuntimePrototypeCloseResult?
+    @State private var previewCloseResult: FastRuntimeDraftCloseResult?
     @State private var prototypeCameraRequest: FastRuntimeCameraPreviewRequest?
 
     private var availableProperties: [Property] {
@@ -14772,7 +14772,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     let initialMetadataContext: AppState.FastRuntimeCaptureMetadataContext?
     let initialProfileLocked: Bool
     let isDebugMode: Bool
-    let onDismiss: (AppState.FastRuntimePrototypeCloseResult) -> Void
+    let onDismiss: (FastRuntimeDraftCloseResult) -> Void
 
     @State private var previewRunningAt: Date?
     @State private var readyInteractionTrace = FastLaneReadyInteractionTrace()
@@ -19781,7 +19781,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         releaseStartedAt = Date()
         camera.stopPreviewAsync()
         releaseFinishedAt = Date()
-        onDismiss(AppState.FastRuntimePrototypeCloseResult(
+        onDismiss(FastRuntimeDraftCloseResult(
             propertyID: context.propertyID,
             propertyName: propertyName,
             sessionID: context.sessionID,
@@ -19791,7 +19791,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             tempDiscarded: false,
             draftRootPath: fastStorageRoot?.path,
             errorMessage: nil,
-            timings: AppState.FastRuntimePrototypeCloseTimings(
+            timings: FastRuntimeDraftCloseTimings(
                 persistMilliseconds: nil,
                 releaseMilliseconds: nil,
                 cleanupMilliseconds: nil,
@@ -19991,7 +19991,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         if didCompleteUpload {
             camera.stopPreviewAsync()
             releaseFinishedAt = Date()
-            onDismiss(AppState.FastRuntimePrototypeCloseResult(
+            onDismiss(FastRuntimeDraftCloseResult(
                 propertyID: context.propertyID,
                 propertyName: propertyName,
                 sessionID: context.sessionID,
@@ -20001,7 +20001,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 tempDiscarded: false,
                 draftRootPath: fastStorageRoot?.path,
                 errorMessage: nil,
-                timings: AppState.FastRuntimePrototypeCloseTimings(
+                timings: FastRuntimeDraftCloseTimings(
                     persistMilliseconds: nil,
                     releaseMilliseconds: nil,
                     cleanupMilliseconds: nil,
@@ -24448,7 +24448,7 @@ private struct DebugToolsView: View {
     @State private var isStartingFastLaneSession: Bool = false
     @State private var fastLaneLauncherResult: AppState.FastRuntimePrototypeResult? = nil
     @State private var fastLaneLauncherPreviewRequest: FastRuntimeCameraPreviewRequest? = nil
-    @State private var fastLaneLauncherCloseResult: AppState.FastRuntimePrototypeCloseResult? = nil
+    @State private var fastLaneLauncherCloseResult: FastRuntimeDraftCloseResult? = nil
     @State private var isRunningFastLaneReportDryRun: Bool = false
     @State private var fastLaneReportDryRunResult: AppState.FastRuntimeReportPackageDryRunResult? = nil
     @State private var isRunningFastLaneReportHandoff: Bool = false
@@ -25496,7 +25496,7 @@ private struct DebugToolsView: View {
     }
 
     private func fastLaneLauncherCloseResultBlock(
-        _ result: AppState.FastRuntimePrototypeCloseResult
+        _ result: FastRuntimeDraftCloseResult
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Fast-Lane Close Result")

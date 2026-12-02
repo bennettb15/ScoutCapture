@@ -4793,25 +4793,8 @@ final class AppState: ObservableObject {
         let metadataPath: String
     }
 
-    struct FastRuntimePrototypeCloseTimings: Equatable {
-        let persistMilliseconds: Double?
-        let releaseMilliseconds: Double?
-        let cleanupMilliseconds: Double?
-        let totalMilliseconds: Double
-    }
-
-    struct FastRuntimePrototypeCloseResult: Equatable {
-        let propertyID: UUID
-        let propertyName: String
-        let sessionID: UUID
-        let draftPersisted: Bool
-        let photoCount: Int
-        let lockAction: String
-        let tempDiscarded: Bool
-        let draftRootPath: String?
-        let errorMessage: String?
-        let timings: FastRuntimePrototypeCloseTimings
-    }
+    typealias FastRuntimePrototypeCloseTimings = FastRuntimeDraftCloseTimings
+    typealias FastRuntimePrototypeCloseResult = FastRuntimeDraftCloseResult
 
     struct FastRuntimeDraftResumeState: Equatable {
         let propertyID: UUID
