@@ -42345,7 +42345,7 @@ final class AppState: ObservableObject {
                 shotID: shotID
             )
             let persisted = try observationCatalogWriter.updateObservation(observation)
-            _ = try? localStore.syncFlaggedObservationUpdateToSessionMetadata(
+            try? sessionMetadataWriter.syncFlaggedObservationUpdateToSessionMetadata(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 observation: persisted,

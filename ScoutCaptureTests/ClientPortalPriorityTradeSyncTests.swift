@@ -2525,7 +2525,7 @@ extension ClientPortalPriorityTradeSyncTests {
         var observation = makeObservation(id: UUID(), propertyID: property.id)
         observation.recordFieldResolution(requiresReview: false, sessionID: sessionID, shotID: nil, at: newest)
         observation = try store.createObservation(observation)
-        _ = try store.syncFlaggedObservationUpdateToSessionMetadata(
+        try LocalSessionMetadataWriter(store: store).syncFlaggedObservationUpdateToSessionMetadata(
             propertyID: property.id, sessionID: sessionID, observation: observation, shotID: nil,
             trade: observation.trade, activeCaptureKind: "resolved_capture", updatedAt: newest
         )

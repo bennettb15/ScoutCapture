@@ -23,6 +23,16 @@ private final class RecordingSessionMetadataWriter: SessionMetadataWriting {
         try store.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: metadata)
     }
 
+    func syncFlaggedObservationUpdateToSessionMetadata(
+        propertyID: UUID, sessionID: UUID, observation: Observation, shotID: UUID?,
+        trade: String?, activeCaptureKind: String, updatedAt: Date
+    ) throws {
+        _ = try store.syncFlaggedObservationUpdateToSessionMetadata(
+            propertyID: propertyID, sessionID: sessionID, observation: observation,
+            shotID: shotID, trade: trade, activeCaptureKind: activeCaptureKind, updatedAt: updatedAt
+        )
+    }
+
     func didEnsure(_ sessionID: UUID) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return ensuredSessionIDs.contains(sessionID)
