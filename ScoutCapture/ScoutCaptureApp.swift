@@ -17688,6 +17688,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             linkedShotID: shot.id,
             resolutionPhotoRef: status == .resolutionRequired ? fastLaneResolvedLocalPath(for: shot) : nil,
             resolutionStatement: status == .resolutionRequired ? metadata.detailNote : nil,
+            updatedInSessionID: shot.sessionID,
             building: metadata.building,
             targetElevation: metadata.elevation,
             detailType: metadata.detailType,
@@ -17790,13 +17791,18 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     ) -> Observation {
         guard let localObservation else { return observation }
         var scoped = observation
-        if !observation.hasFieldResolutionHistory {
-            if localObservation.status != .active || scoped.status == .active {
+        // A local photo from this session wins over older server ownership. The
+        // issue row and its Retake action must use the same capture evidence.
+        let hasLocalSessionCapture = localObservation.updatedInSessionID == context.sessionID &&
+            localObservation.linkedShotID != nil
+        if !observation.hasFieldResolutionHistory || hasLocalSessionCapture {
+            if localObservation.status != .active || scoped.status == .active || hasLocalSessionCapture {
                 scoped.status = localObservation.status
             }
             scoped.linkedShotID = localObservation.linkedShotID ?? scoped.linkedShotID
             scoped.updatedInSessionID = localObservation.updatedInSessionID ?? scoped.updatedInSessionID
-            scoped.resolvedInSessionID = localObservation.resolvedInSessionID ?? scoped.resolvedInSessionID
+            scoped.resolvedInSessionID = hasLocalSessionCapture && localObservation.status == .active
+                ? nil : (localObservation.resolvedInSessionID ?? scoped.resolvedInSessionID)
         }
         if fastLaneTrimmedNonEmpty(scoped.resolutionPhotoRef) == nil {
             scoped.resolutionPhotoRef = localObservation.resolutionPhotoRef
