@@ -9101,7 +9101,7 @@ final class AppState: ObservableObject {
         do {
             if let persistedProperty = try propertyCacheStore.fetchProperties().first(where: { $0.id == propertyID }),
                persistedProperty.orgId != orgID {
-                _ = try localStore.repairPropertyOrgIDForSessionSnapshotValidation(
+                _ = try propertyCatalogWriter.repairPropertyOrgIDForSessionSnapshotValidation(
                     propertyID: propertyID,
                     canonicalOrgID: orgID,
                     organizationName: activeOrganization?.name ?? "Remote Organization"
@@ -14103,7 +14103,7 @@ final class AppState: ObservableObject {
                         ?? allOrganizations.first(where: { $0.id == mismatch.canonicalOrgID })?.name
                         ?? activeOrganization?.name
                         ?? "Remote Organization"
-                    _ = try localStore.repairPropertyOrgIDForSessionSnapshotValidation(
+                    _ = try propertyCatalogWriter.repairPropertyOrgIDForSessionSnapshotValidation(
                         propertyID: mismatch.propertyID,
                         canonicalOrgID: mismatch.canonicalOrgID,
                         organizationName: organizationName
@@ -14233,7 +14233,7 @@ final class AppState: ObservableObject {
                 ?? allOrganizations.first(where: { $0.id == canonicalOrgID })?.name
                 ?? activeOrganization?.name
                 ?? "Remote Organization"
-            let repairedProperty = try localStore.repairPropertyOrgIDForSessionSnapshotValidation(
+            let repairedProperty = try propertyCatalogWriter.repairPropertyOrgIDForSessionSnapshotValidation(
                 propertyID: target.propertyID,
                 canonicalOrgID: canonicalOrgID,
                 organizationName: organizationName
@@ -53425,7 +53425,7 @@ final class AppState: ObservableObject {
                 let organizationName = accessibleOrganizations.first(where: { $0.id == resolvedOrgID })?.name ??
                     organizationSelectionOptions.first(where: { $0.id == resolvedOrgID })?.name ??
                     "Remote Organization"
-                updated = try localStore.repairPropertyOrgIDForSessionSnapshotValidation(
+                updated = try propertyCatalogWriter.repairPropertyOrgIDForSessionSnapshotValidation(
                     propertyID: propertyID,
                     canonicalOrgID: resolvedOrgID,
                     organizationName: organizationName
@@ -57016,7 +57016,7 @@ final class AppState: ObservableObject {
                 ?? allOrganizations.first(where: { $0.id == canonicalOrgID })?.name
                 ?? activeOrganization?.name
                 ?? "Remote Organization"
-            let repaired = try localStore.repairPropertyOrgIDForSessionSnapshotValidation(
+            let repaired = try propertyCatalogWriter.repairPropertyOrgIDForSessionSnapshotValidation(
                 propertyID: propertyID,
                 canonicalOrgID: canonicalOrgID,
                 organizationName: organizationName

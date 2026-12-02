@@ -27,6 +27,15 @@ private final class RecordingPropertyCatalogWriter: PropertyCatalogWriting {
         deletedIDs.append(id)
         try store.deleteProperty(id: id)
     }
+
+    func repairPropertyOrgIDForSessionSnapshotValidation(
+        propertyID: UUID, canonicalOrgID: UUID, organizationName: String
+    ) throws -> Property {
+        try store.repairPropertyOrgIDForSessionSnapshotValidation(
+            propertyID: propertyID, canonicalOrgID: canonicalOrgID,
+            organizationName: organizationName
+        )
+    }
 }
 
 @MainActor
