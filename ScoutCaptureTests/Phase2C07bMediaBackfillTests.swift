@@ -2079,6 +2079,44 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         XCTAssertTrue(result.message.localizedCaseInsensitiveContains("already"))
     }
 
+    func testMediaRecoveryRetryReportsMissingRepositoryBundleWithoutClient() async throws {
+        let fixture = try makeAppStateWithSingleSession(
+            uploadStates: [("failed", 1, Date())], supabaseEnabled: true
+        )
+        defer {
+            fixture.appState.shutdown()
+            try? FileManager.default.removeItem(at: fixture.storageRoot)
+        }
+        let shot = try XCTUnwrap(fixture.shots.first)
+        try createOriginalFile(
+            storageRoot: fixture.storageRoot,
+            propertyID: fixture.propertyID,
+            sessionID: fixture.sessionID,
+            shot: shot
+        )
+        let orgID = try XCTUnwrap(fixture.appState._debugLoadSessionMetadataForTests(
+            propertyID: fixture.propertyID, sessionID: fixture.sessionID
+        ).orgID)
+        await fixture.appState._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: orgID, clientConfigured: false
+        )
+        fixture.appState._debugSetMediaRecoveryRemoteSnapshotForTests(
+            AppState.DebugDivergenceRemoteInput(
+                propertyIDs: [fixture.propertyID.uuidString],
+                sessions: [(fixture.sessionID.uuidString, fixture.propertyID.uuidString)],
+                orgID: orgID
+            )
+        )
+
+        let result = await fixture.appState.retryMediaRecoveryCandidate(
+            propertyID: fixture.propertyID,
+            sessionID: fixture.sessionID,
+            shotID: shot.shotID
+        )
+        XCTAssertEqual(result.status, .failed)
+        XCTAssertTrue(result.message.localizedCaseInsensitiveContains("repositories"))
+    }
+
     func testMediaRecoveryRetryUsesActiveReconciledOrgAndMarksUploadedAfterSuccess() async throws {
         let now = Date()
         let staleOrganizationID = UUID()

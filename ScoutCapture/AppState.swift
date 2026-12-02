@@ -11472,6 +11472,14 @@ final class AppState: ObservableObject {
         )
     }
 
+    enum MediaRecoveryAdapterError: LocalizedError, Equatable {
+        case missingRepositories
+
+        var errorDescription: String? {
+            "Required media repositories are unavailable for recovery upload."
+        }
+    }
+
     private func performMediaRecoveryRetryUpload(
         propertyID: UUID,
         sessionID: UUID,
@@ -11498,10 +11506,8 @@ final class AppState: ObservableObject {
             return
         }
 #endif
-        guard supabaseClient != nil else {
-            throw NSError(domain: "ScoutCapture.MediaRecovery", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Supabase client is unavailable."
-            ])
+        guard let adapters = operationalMediaUploadAdapters else {
+            throw MediaRecoveryAdapterError.missingRepositories
         }
         guard let localFileURL = resolveMediaRecoveryFileURL(
             propertyID: propertyID,
@@ -11536,7 +11542,7 @@ final class AppState: ObservableObject {
             shot: shot,
             allowInsert: true
         )
-        try await mediaTransferRepository!.uploadFile(
+        try await adapters.transfer.uploadFile(
             bucket: supabaseOperationalMediaBucket,
             path: storagePath,
             fileURL: localFileURL,
