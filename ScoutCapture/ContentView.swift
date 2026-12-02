@@ -6503,7 +6503,7 @@ struct ContentView: View {
         guard let metadata = sessionMetadataForActiveSession(propertyID: propertyID, sessionID: sessionID) else {
             return ElevationChecklist.rows(captures: [], building: selectedBuilding, elevation: elevation)
         }
-        let originals = localStore.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
+        let originals = appState.cameraOriginalsFolderURL(propertyID: propertyID, sessionID: sessionID)
         let captures = metadata.shots.compactMap { shot -> ElevationChecklistCapture? in
             guard shot.sessionID == sessionID, shot.isActiveForDefaultWorkflows,
                   shot.createdAt >= currentSession.startedAt else { return nil }
@@ -6870,7 +6870,7 @@ struct ContentView: View {
                                 return
                             }
                             armedIssueNoteText = reason
-                            let updated = (try? localStore.fetchObservations(propertyID: captureTarget.propertyID))?
+                            let updated = appState.localObservations(propertyID: captureTarget.propertyID)
                                 .first(where: { $0.id == issue.id })
                             if flaggedActionTargetObservation?.id == issue.id {
                                 flaggedActionTargetObservation = updated
