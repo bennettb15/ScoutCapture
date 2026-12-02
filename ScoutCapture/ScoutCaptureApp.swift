@@ -14674,6 +14674,18 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneCameraHardwareControllerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLaneCameraHardwareControlling =
+        LiveFastLaneCameraHardwareController(backend: CameraManager.shared)
+}
+
+private extension EnvironmentValues {
+    var fastLaneCameraHardwareController: any FastLaneCameraHardwareControlling {
+        get { self[FastLaneCameraHardwareControllerEnvironmentKey.self] }
+        set { self[FastLaneCameraHardwareControllerEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneHistoricalReferenceResolverEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneHistoricalReferenceResolving =
         LocalFastLaneHistoricalReferenceResolver()
@@ -14741,6 +14753,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneMediaRestoreServiceFactory) private var mediaRestoreServiceFactory
     @Environment(\.fastLanePreviousGalleryMerger) private var previousGalleryMerger
     @Environment(\.fastLaneHistoricalReferenceResolver) private var historicalReferenceResolver
+    @Environment(\.fastLaneCameraHardwareController) private var cameraHardwareController
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -15775,13 +15788,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 handleFastLaneSideControlTap(controlID)
             },
             onZoomTapped: { step in
-                camera.setZoomStep(step)
+                cameraHardwareController.setZoomStep(step)
             },
             onHDTapped: {
-                guard camera.hdSupported, !camera.isCapturing, !isSavingFastCapture else { return }
+                guard cameraHardwareController.toggleHDIfAvailable(isSaving: isSavingFastCapture) else { return }
                 shutterHaptic.impactOccurred(intensity: 0.55)
                 shutterHaptic.prepare()
-                camera.manualHDEnabled.toggle()
             },
             onShutterTapped: {
                 guard canUseFastShutter else { return }
@@ -16369,11 +16381,11 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                             }
                         },
                         onFlash: {
-                            camera.cycleFlash()
+                            cameraHardwareController.cycleFlash()
                         },
                         onCameraSwap: {
                             isFastLaneFrontCamera.toggle()
-                            camera.toggleCamera()
+                            cameraHardwareController.toggleCamera()
                         }
                     )
                     .frame(width: panelWidth, height: panelHeight)
