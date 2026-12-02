@@ -3,6 +3,10 @@ import XCTest
 
 private enum PropertyReaderTestError: Error { case unexpectedCall }
 
+private final class EmptyPropertyReaderTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
 @MainActor
 private final class FakePropertySupportReadRepository: PropertySupportReadRepository {
     let expectedPropertyID: UUID
@@ -40,6 +44,37 @@ private final class FakePropertySupportReadRepository: PropertySupportReadReposi
 
 @MainActor
 final class PropertySupportReadRepositoryTests: XCTestCase {
+    func testSyncDeltaRequiresSessionReaderBeforeFetchingProperties() async throws {
+        let propertyID = UUID(), organizationID = UUID()
+        let reader = FakePropertySupportReadRepository(
+            propertyID: propertyID,
+            organizationID: organizationID,
+            record: RemotePropertyFreshnessRecord(
+                id: propertyID, orgID: organizationID, updatedAt: Date(),
+                revision: 1, deletedAt: nil, isArchived: false, captureProfile: nil
+            )
+        )
+        let suite = "PropertySupportReadRepositoryTests-sync-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: defaults,
+            environment: [:], bundle: EmptyPropertyReaderTestBundle(),
+            propertySupportReadRepository: reader,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+
+        do {
+            try await app._debugFetchSyncDeltaForTests(orgID: organizationID)
+            XCTFail("Expected a missing session reader error")
+        } catch let error as AppState.SyncDeltaReadError {
+            XCTAssertEqual(error, .missingSessionReader)
+        }
+    }
+
     func testInjectedReaderSuppliesPropertyFreshnessWithoutSupabase() async throws {
         let propertyID = UUID(), organizationID = UUID()
         let updatedAt = Date(timeIntervalSince1970: 1_700_000_000)
@@ -58,7 +93,8 @@ final class PropertySupportReadRepositoryTests: XCTestCase {
         let app = AppState(
             localStore: LocalStore(testStorageRootURL: root),
             userDefaults: defaults,
-            environment: [:], propertySupportReadRepository: reader,
+            environment: [:], bundle: EmptyPropertyReaderTestBundle(),
+            propertySupportReadRepository: reader,
             disableCloudBackupForTests: true
         )
         defer { app.shutdown() }

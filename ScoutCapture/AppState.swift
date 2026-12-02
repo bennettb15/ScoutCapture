@@ -9597,18 +9597,30 @@ final class AppState: ObservableObject {
         return fallbackFormatter.date(from: trimmed)
     }
 
+    enum SyncDeltaReadError: LocalizedError, Equatable {
+        case missingSessionReader
+
+        var errorDescription: String? {
+            switch self {
+            case .missingSessionReader:
+                return "Session reader is unavailable for sync delta."
+            }
+        }
+    }
+
     private func fetchSyncDelta(
         orgID: UUID,
         propertyCursor: Date?,
         sessionCursor: Date?
     ) async throws -> ([RemotePropertyDeltaRecord], [RemoteSessionDeltaRecord]) {
         guard let propertySupportReadRepository else { return ([], []) }
+        guard let sessionReadRepository else { throw SyncDeltaReadError.missingSessionReader }
 
         async let propertyFetch: [RemotePropertyDeltaRecord] = propertySupportReadRepository.deltas(
             organizationID: orgID, updatedAfter: propertyCursor
         )
 
-        async let sessionFetch: [RemoteSessionDeltaRecord] = sessionReadRepository!.delta(
+        async let sessionFetch: [RemoteSessionDeltaRecord] = sessionReadRepository.delta(
             organizationID: orgID,
             updatedAfter: sessionCursor
         )
@@ -59680,6 +59692,11 @@ final class AppState: ObservableObject {
             },
             orgID: orgID
         )
+    }
+
+    @MainActor
+    func _debugFetchSyncDeltaForTests(orgID: UUID) async throws {
+        _ = try await fetchSyncDelta(orgID: orgID, propertyCursor: nil, sessionCursor: nil)
     }
 
     @MainActor
