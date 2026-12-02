@@ -5906,6 +5906,7 @@ final class AppState: ObservableObject {
     private let syncCursorStore: any SyncCursorStoring
     private let verifiedSnapshotShotSetStore: any VerifiedSnapshotShotSetStoring
     private let propertyActivationTracker: any PropertyActivationTracking
+    private let draftCheckpointFingerprintStore: any DraftCheckpointFingerprintStoring
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -6266,6 +6267,7 @@ final class AppState: ObservableObject {
         syncCursorStore: (any SyncCursorStoring)? = nil,
         verifiedSnapshotShotSetStore: (any VerifiedSnapshotShotSetStoring)? = nil,
         propertyActivationTracker: (any PropertyActivationTracking)? = nil,
+        draftCheckpointFingerprintStore: (any DraftCheckpointFingerprintStoring)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6352,6 +6354,8 @@ final class AppState: ObservableObject {
             ?? UserDefaultsVerifiedSnapshotShotSetStore(userDefaults: userDefaults)
         self.propertyActivationTracker = propertyActivationTracker
             ?? UserDefaultsPropertyActivationTracker(userDefaults: userDefaults)
+        self.draftCheckpointFingerprintStore = draftCheckpointFingerprintStore
+            ?? UserDefaultsDraftCheckpointFingerprintStore(userDefaults: userDefaults)
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -9012,8 +9016,7 @@ final class AppState: ObservableObject {
             let fingerprint = Self.sessionSnapshotSHA256Hex(for: Data(
                 "\(build.envelope.rawSessionJSONSHA256)|\(session.notes ?? "")".utf8
             ))
-            let key = "scout.draftCheckpoint.v1.\(sessionID.uuidString)"
-            guard userDefaults.string(forKey: key) != fingerprint else { return }
+            guard draftCheckpointFingerprintStore.load(sessionID: sessionID) != fingerprint else { return }
             try await ensureSupabaseSessionPrerequisites(
                 propertyID: propertyID, sessionID: sessionID,
                 metadata: metadata, orgID: orgID
@@ -9026,7 +9029,7 @@ final class AppState: ObservableObject {
             guard result.outcome == .succeeded else {
                 throw SessionSnapshotUploadError.notPreviewable(result.message ?? "draft_checkpoint_upload_failed")
             }
-            userDefaults.set(fingerprint, forKey: key)
+            draftCheckpointFingerprintStore.save(fingerprint, sessionID: sessionID)
             draftCheckpointRetryCountBySessionID.removeValue(forKey: sessionID)
             print("[DraftCheckpoint] result=uploaded sessionID=\(sessionID.uuidString) snapshotID=\(result.snapshotID?.uuidString ?? "nil")")
         } catch {
