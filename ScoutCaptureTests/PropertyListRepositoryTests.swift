@@ -1,6 +1,10 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class EmptyPropertyListTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
 final class PropertyListRepositoryTests: XCTestCase {
     @MainActor
     func testSupabaseRowDecodingStaysInsideAdapter() throws {
@@ -74,14 +78,24 @@ final class PropertyListRepositoryTests: XCTestCase {
         let suite = "PropertyListRepositoryTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "supabase_enabled")
+        defaults.set(true, forKey: "supabase_property_read_enabled")
         let appState = AppState(
             localStore: LocalStore(testStorageRootURL: root),
             userDefaults: defaults,
-            environment: [:],
+            environment: [:], bundle: EmptyPropertyListTestBundle(),
             propertyListRepository: InMemoryPropertyListRepository(records: [record]),
             disableCloudBackupForTests: true
         )
         defer { appState.shutdown() }
+        appState._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(
+                id: organizationID, name: "Test Org", role: "owner"
+            )],
+            activeOrganizationID: organizationID, ready: true
+        )
+        XCTAssertFalse(appState.supabaseConfiguration.isConfigured)
+        XCTAssertTrue(appState._debugIsRemotePropertyRefreshEnabledForTests())
 
         let fetched = try await appState._debugFetchRemotePropertyListForTests(organizationID: organizationID)
         XCTAssertEqual(fetched.map(\.id), [propertyID])

@@ -5861,6 +5861,9 @@ final class AppState: ObservableObject {
         propertySupportReadRepositoryOverride ?? activeRepositorySet?.propertySupportRead
     }
     private let propertyListRepositoryOverride: (any PropertyListRepository)?
+    private var propertyListRepository: (any PropertyListRepository)? {
+        propertyListRepositoryOverride ?? activeRepositorySet?.propertyList
+    }
     private let propertyDeltaPlanner: any PropertyDeltaPlanning
     private let propertyRefreshMerger: any PropertyRefreshMerging
     private let propertyRefreshAuthorityManager: any PropertyRefreshAuthorizing
@@ -38607,7 +38610,7 @@ final class AppState: ObservableObject {
 
 
     private func propertyListUseCase() throws -> PropertyListUseCase {
-        guard let repository = propertyListRepositoryOverride ?? activeRepositorySet?.propertyList else {
+        guard let repository = propertyListRepository else {
             throw RemotePropertyFetchError.missingClient
         }
         return PropertyListUseCase(repository: repository)
@@ -48535,6 +48538,7 @@ final class AppState: ObservableObject {
         propertyIDs: [UUID]
     ) {
         guard isRemotePropertyRefreshEnabled,
+              propertyStatusRepository != nil,
               let orgID,
               !propertyIDs.isEmpty else {
             return
@@ -49733,7 +49737,7 @@ final class AppState: ObservableObject {
     private var isRemotePropertyRefreshEnabled: Bool {
         backendFeatureFlags.supabaseEnabled &&
         backendFeatureFlags.supabasePropertyReadEnabled &&
-        supabaseClient != nil &&
+        propertyListRepository != nil &&
         activeOrganizationID != nil &&
         isOrganizationContextReady
     }
@@ -50687,6 +50691,7 @@ final class AppState: ObservableObject {
         }
 
         guard isRemotePropertyRefreshEnabled,
+              propertySupportReadRepository != nil,
               let activeOrganizationID else {
             propertyOpenFreshnessByPropertyID[propertyID] = PropertyOpenFreshnessSnapshot(
                 propertyID: propertyID,
@@ -50830,6 +50835,7 @@ final class AppState: ObservableObject {
         }
 
         guard isRemotePropertyRefreshEnabled,
+              propertySupportReadRepository != nil,
               let activeOrganizationID else {
             propertyOpenFreshnessByPropertyID[propertyID] = PropertyOpenFreshnessSnapshot(
                 propertyID: propertyID,
@@ -59704,6 +59710,11 @@ final class AppState: ObservableObject {
             },
             orgID: orgID
         )
+    }
+
+    @MainActor
+    func _debugIsRemotePropertyRefreshEnabledForTests() -> Bool {
+        isRemotePropertyRefreshEnabled
     }
 
     @MainActor
