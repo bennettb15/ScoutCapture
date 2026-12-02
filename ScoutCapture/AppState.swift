@@ -5777,12 +5777,12 @@ final class AppState: ObservableObject {
 
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
+    private let backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding
     private var supabaseClient: SupabaseClient? {
         didSet {
             repositorySet = supabaseClient.map {
-                SupabaseRepositoryComposition.make(
-                    client: $0,
-                    configuration: supabaseConfiguration,
+                backendRuntimeBuilder.makeRepositories(
+                    client: $0, configuration: supabaseConfiguration,
                     authenticationOverride: authenticationRepositoryOverride,
                     userProfileReadOverride: userProfileReadRepositoryOverride
                 )
@@ -6261,6 +6261,7 @@ final class AppState: ObservableObject {
         bundle: Bundle = .main,
         repositorySetOverride: AppRepositorySet? = nil,
         supabaseConfigurationLoader: any SupabaseConfigurationLoading = SupabaseConfigurationLoader(),
+        backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding = SupabaseBackendRuntimeBuilder(),
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
@@ -6319,6 +6320,7 @@ final class AppState: ObservableObject {
     ) {
         self.injectedLocalStore = localStore
         self.repositorySetOverride = repositorySetOverride
+        self.backendRuntimeBuilder = backendRuntimeBuilder
         self.userDefaults = userDefaults
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
             userDefaults: userDefaults,
@@ -6731,8 +6733,8 @@ final class AppState: ObservableObject {
             "propertyRead=\(backendFeatureFlags.supabasePropertyReadEnabled) " +
             "mediaUpload=\(backendFeatureFlags.mediaSupabaseUploadEnabled)"
         )
-        if let url = supabaseConfiguration.url, let anonKey = supabaseConfiguration.anonKey {
-            supabaseClient = SupabaseClient(supabaseURL: url, supabaseKey: anonKey)
+        if let client = backendRuntimeBuilder.makeClient(configuration: supabaseConfiguration) {
+            supabaseClient = client
             beginObservingAuthenticationState()
         }
     }

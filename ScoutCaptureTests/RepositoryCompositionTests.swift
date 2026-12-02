@@ -29,7 +29,55 @@ private final class ComposedActivityReader: ActivityEventRepository {
 }
 
 @MainActor
+private final class RecordingBackendRuntimeBuilder: SupabaseBackendRuntimeBuilding {
+    private(set) var clientBuildCount = 0
+    private(set) var repositoryBuildCount = 0
+    private let backend = SupabaseBackendRuntimeBuilder()
+
+    func makeClient(configuration: SupabaseRuntimeConfiguration) -> SupabaseClient? {
+        clientBuildCount += 1
+        return backend.makeClient(configuration: configuration)
+    }
+
+    func makeRepositories(
+        client: SupabaseClient,
+        configuration: SupabaseRuntimeConfiguration,
+        authenticationOverride: (any AuthenticationRepository)?,
+        userProfileReadOverride: (any UserProfileReadRepository)?
+    ) -> AppRepositorySet {
+        repositoryBuildCount += 1
+        return backend.makeRepositories(
+            client: client, configuration: configuration,
+            authenticationOverride: authenticationOverride,
+            userProfileReadOverride: userProfileReadOverride
+        )
+    }
+}
+
+@MainActor
 final class RepositoryCompositionTests: XCTestCase {
+    func testAppBootstrapUsesInjectedBackendRuntimeBuilder() throws {
+        let builder = RecordingBackendRuntimeBuilder()
+        let suite = "RepositoryBuilderTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(true, forKey: "supabase_enabled")
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suite)),
+            userDefaults: defaults,
+            environment: [
+                "SCOUTCAPTURE_SUPABASE_URL": "http://127.0.0.1:54321",
+                "SCOUTCAPTURE_SUPABASE_ANON_KEY": "test-anon-key"
+            ],
+            backendRuntimeBuilder: builder,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        XCTAssertEqual(builder.clientBuildCount, 1)
+        XCTAssertEqual(builder.repositoryBuildCount, 1)
+    }
+
     func testCompositionSharesSwappedDependenciesAndAppConsumesWholeSet() async throws {
         let client = SupabaseClient(
             supabaseURL: URL(string: "https://crcylkfymmbtlmnomjwd.supabase.co")!,
