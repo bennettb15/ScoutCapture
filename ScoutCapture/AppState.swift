@@ -36173,6 +36173,7 @@ final class AppState: ObservableObject {
         case missingSupabaseClient
         case missingStep2ARepositories
         case missingStep2BShotRepositories
+        case missingStep2BMediaRepositories
         case missingActiveOrganization
         case missingLedger
         case unsupportedLedgerSchema(Int)
@@ -36192,6 +36193,8 @@ final class AppState: ObservableObject {
                 return "Organization, property, and session repositories must be configured before running Step 2A."
             case .missingStep2BShotRepositories:
                 return "Organization access and shot read/write repositories must be configured before migrating shot rows."
+            case .missingStep2BMediaRepositories:
+                return "Organization access and media transfer repositories must be configured before migrating media."
             case .missingActiveOrganization:
                 return "An active organization must be selected before running Step 2A."
             case .missingLedger:
@@ -37274,8 +37277,9 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2BSlice2A() async throws -> LegacyMigrationStep2BSlice2AResult {
-        guard supabaseClient != nil else {
-            throw LegacyMigrationStep2AError.missingSupabaseClient
+        guard organizationAccessRepository != nil,
+              let mediaTransferRepository else {
+            throw LegacyMigrationStep2AError.missingStep2BMediaRepositories
         }
         guard let activeOrganizationID else {
             throw LegacyMigrationStep2AError.missingActiveOrganization
@@ -37433,7 +37437,7 @@ final class AppState: ObservableObject {
                     )
 
                     do {
-                        try await mediaTransferRepository!.uploadFile(
+                        try await mediaTransferRepository.uploadFile(
                             bucket: supabaseOperationalMediaBucket,
                             path: storagePath,
                             fileURL: localFileURL,
@@ -38535,6 +38539,8 @@ final class AppState: ObservableObject {
                 return "missing_step2a_repositories"
             case .missingStep2BShotRepositories:
                 return "missing_step2b_shot_repositories"
+            case .missingStep2BMediaRepositories:
+                return "missing_step2b_media_repositories"
             case .missingActiveOrganization:
                 return "missing_active_org"
             }

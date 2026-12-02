@@ -95,6 +95,12 @@ final class RepositoryCompositionTests: XCTestCase {
         } catch AppState.LegacyMigrationStep2AError.missingStep2BShotRepositories {
             // Shot-row migration must not begin a ledger mutation without its adapters.
         }
+        do {
+            _ = try await app.runLegacyMigrationStep2BSlice2A()
+            XCTFail("Expected missing media migration repositories")
+        } catch AppState.LegacyMigrationStep2AError.missingStep2BMediaRepositories {
+            // Media migration must not begin an upload without its adapters.
+        }
     }
 
     func testAppBootstrapUsesInjectedDecisionBeforeBuildingClient() throws {
