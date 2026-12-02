@@ -3,7 +3,69 @@ import XCTest
 @testable import ScoutCapture
 
 @MainActor
+private final class FakeOriginalUploadProgressStore: OriginalUploadProgressStoring {
+    var saved: [UUID: Data] = [:]
+
+    func data(for propertyID: UUID) -> Data? { saved[propertyID] }
+    func propertyIDs() -> [UUID] { Array(saved.keys) }
+    func save(_ data: Data, for propertyID: UUID) { saved[propertyID] = data }
+    func remove(for propertyID: UUID) { saved.removeValue(forKey: propertyID) }
+}
+
+@MainActor
 final class FastRuntimeUploadProgressTests: XCTestCase {
+    func testUserDefaultsAdapterPreservesExistingProgressKey() throws {
+        let suite = "OriginalUploadProgress-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let propertyID = UUID()
+        let key = "scoutcapture.fast-original-upload-progress.\(propertyID.uuidString.lowercased())"
+        let data = Data([1, 2, 3])
+        defaults.set(data, forKey: key)
+
+        let store = UserDefaultsOriginalUploadProgressStore(userDefaults: defaults)
+        XCTAssertEqual(store.data(for: propertyID), data)
+        XCTAssertEqual(store.propertyIDs(), [propertyID])
+        store.remove(for: propertyID)
+        XCTAssertNil(defaults.data(forKey: key))
+        store.save(data, for: propertyID)
+        XCTAssertEqual(defaults.data(forKey: key), data)
+    }
+
+    func testAppStateReadsProgressFromInjectedStoreWithoutClient() throws {
+        let orgID = UUID()
+        let userID = UUID()
+        let propertyID = UUID()
+        let store = FakeOriginalUploadProgressStore()
+        let progress = AppState.FastRuntimeOriginalUploadProgress(
+            organizationID: orgID, ownerUserID: userID,
+            propertyID: propertyID, sessionID: UUID(), totalCount: 2,
+            confirmedShotIDs: [UUID()], phase: .uploading
+        )
+        store.save(try JSONEncoder().encode(progress), for: propertyID)
+        let suite = "InjectedOriginalUploadProgress-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suite)),
+            userDefaults: defaults,
+            originalUploadProgressStore: store,
+            environment: [:],
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        app._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: orgID, clientConfigured: false,
+            authenticatedUserID: userID
+        )
+        XCTAssertTrue(app.propertyRowOriginalUploadProgressLabel(propertyID: propertyID)?.hasSuffix("1/2") == true)
+        XCTAssertFalse(app.hasReportProcessingOnThisDevice())
+        var processing = progress
+        processing.phase = .processingReports
+        store.save(try JSONEncoder().encode(processing), for: propertyID)
+        XCTAssertTrue(app.hasReportProcessingOnThisDevice())
+    }
     func testSavedProgressKeepsPhotoCountAcrossRelaunch() throws {
         let confirmed = Set((0..<15).map { _ in UUID() })
         let progress = AppState.FastRuntimeOriginalUploadProgress(

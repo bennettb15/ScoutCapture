@@ -5928,6 +5928,7 @@ final class AppState: ObservableObject {
         issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
     }
     private let userDefaults: UserDefaults
+    private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let cachedDeviceIdentifier: String
     private let cloudBackupManager: CloudBackupManager?
     private let propertyShadowWriteOverride: PropertyShadowWriteOverride?
@@ -6282,6 +6283,7 @@ final class AppState: ObservableObject {
     init(
         localStore: LocalStore? = nil,
         userDefaults: UserDefaults = .standard,
+        originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundle: Bundle = .main,
         repositorySetOverride: AppRepositorySet? = nil,
@@ -6353,6 +6355,8 @@ final class AppState: ObservableObject {
         self.backendBootstrapPlanner = backendBootstrapPlanner
         self.authenticationDiagnosticReader = authenticationDiagnosticReader
         self.userDefaults = userDefaults
+        self.originalUploadProgressStore = originalUploadProgressStore
+            ?? UserDefaultsOriginalUploadProgressStore(userDefaults: userDefaults)
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
             userDefaults: userDefaults,
             key: "scoutcapture.deviceIdentifier.v1"
@@ -43749,14 +43753,10 @@ final class AppState: ObservableObject {
         )
     }
 
-    private static func fastRuntimeOriginalUploadProgressKey(propertyID: UUID) -> String {
-        "scoutcapture.fast-original-upload-progress.\(propertyID.uuidString.lowercased())"
-    }
-
     @MainActor
     private func originalUploadProgress(propertyID: UUID) -> FastRuntimeOriginalUploadProgress? {
         let progress = fastRuntimeOriginalUploadProgressByPropertyID[propertyID] ?? {
-            guard let data = UserDefaults.standard.data(forKey: Self.fastRuntimeOriginalUploadProgressKey(propertyID: propertyID)) else {
+            guard let data = originalUploadProgressStore.data(for: propertyID) else {
                 return nil
             }
             return try? JSONDecoder().decode(FastRuntimeOriginalUploadProgress.self, from: data)
@@ -43785,11 +43785,8 @@ final class AppState: ObservableObject {
 
     @MainActor
     func hasReportProcessingOnThisDevice() -> Bool {
-        let prefix = "scoutcapture.fast-original-upload-progress."
-        return UserDefaults.standard.dictionaryRepresentation().keys.contains { key in
-            guard key.hasPrefix(prefix),
-                  let propertyID = UUID(uuidString: String(key.dropFirst(prefix.count))) else { return false }
-            return originalUploadProgress(propertyID: propertyID)?.phase == .processingReports
+        originalUploadProgressStore.propertyIDs().contains { propertyID in
+            originalUploadProgress(propertyID: propertyID)?.phase == .processingReports
         }
     }
 
@@ -43807,7 +43804,7 @@ final class AppState: ObservableObject {
     @MainActor
     private func saveOriginalUploadProgress(_ progress: FastRuntimeOriginalUploadProgress) {
         if let data = try? JSONEncoder().encode(progress) {
-            UserDefaults.standard.set(data, forKey: Self.fastRuntimeOriginalUploadProgressKey(propertyID: progress.propertyID))
+            originalUploadProgressStore.save(data, for: progress.propertyID)
         }
         fastRuntimeOriginalUploadProgressByPropertyID[progress.propertyID] = progress
     }
@@ -43815,7 +43812,7 @@ final class AppState: ObservableObject {
     @MainActor
     private func clearOriginalUploadProgress(propertyID: UUID, sessionID: UUID) {
         guard originalUploadProgress(propertyID: propertyID)?.sessionID == sessionID else { return }
-        UserDefaults.standard.removeObject(forKey: Self.fastRuntimeOriginalUploadProgressKey(propertyID: propertyID))
+        originalUploadProgressStore.remove(for: propertyID)
         fastRuntimeOriginalUploadProgressByPropertyID.removeValue(forKey: propertyID)
     }
 
@@ -44184,11 +44181,8 @@ final class AppState: ObservableObject {
         let failedPropertyIDs = fastRuntimeCompletionCloudStatusByPropertyID.values.compactMap { status in
             status.state == .failed ? status.propertyID : nil
         }
-        let progressKeyPrefix = "scoutcapture.fast-original-upload-progress."
-        let savedUploadPropertyIDs = UserDefaults.standard.dictionaryRepresentation().keys.compactMap { key -> UUID? in
-            guard key.hasPrefix(progressKeyPrefix),
-                  let propertyID = UUID(uuidString: String(key.dropFirst(progressKeyPrefix.count))),
-                  let progress = originalUploadProgress(propertyID: propertyID),
+        let savedUploadPropertyIDs = originalUploadProgressStore.propertyIDs().compactMap { propertyID -> UUID? in
+            guard let progress = originalUploadProgress(propertyID: propertyID),
                   progress.phase != .processingReports else { return nil }
             return propertyID
         }
