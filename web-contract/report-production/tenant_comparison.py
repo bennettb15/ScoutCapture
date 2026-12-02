@@ -25,7 +25,26 @@ def load_renderer(repo):
 
 
 def pair_entries(before, after):
-    """Match stable identities first; unique view fallback never merges distinct issues."""
+    """Match stable identities first; use unique visible views for unflagged photos."""
+    def view(item):
+        # The rendered caption is the view users compare; raw slot metadata can
+        # differ across an incremental visit while producing the same label.
+        caption = ' '.join(str(item.get('caption') or '').casefold().split())
+        if caption:
+            return ('caption', caption)
+        return ('slot', *(str(item.get(k) or '').strip().casefold()
+                          for k in ('building', 'elevation', 'detail_type', 'angle_index')))
+
+    def compatible(old, new):
+        same_unflagged_view = (old.get('kind') == new.get('kind') == 'photo' and
+                               old.get('visual_state') == new.get('visual_state') == 'none')
+        if same_unflagged_view:
+            return True
+        return not ((old.get('issue_id') and new.get('issue_id') and
+                     old['issue_id'].casefold() != new['issue_id'].casefold()) or
+                    (old.get('guided_row_id') and new.get('guided_row_id') and
+                     old['guided_row_id'].casefold() != new['guided_row_id'].casefold()))
+
     pairs = []
     remaining = list(after)
     for old in before:
@@ -40,10 +59,7 @@ def pair_entries(before, after):
                 match, basis = candidates[0], key
                 break
         if match is None:
-            view = lambda item: tuple(str(item.get(k) or '').strip().lower() for k in ('building','elevation','detail_type','angle_index'))
-            candidates = [item for item in remaining if view(item) == view(old) and
-                          not (old.get('issue_id') and item.get('issue_id') and old['issue_id'].lower() != item['issue_id'].lower()) and
-                          not (old.get('guided_row_id') and item.get('guided_row_id') and old['guided_row_id'].lower() != item['guided_row_id'].lower())]
+            candidates = [item for item in remaining if view(item) == view(old) and compatible(old, item)]
             if len(candidates) == 1 and sum(view(item) == view(old) for item in before) == 1:
                 match, basis = candidates[0], 'documented_view'
         if match is not None:

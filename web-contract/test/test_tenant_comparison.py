@@ -61,6 +61,23 @@ class TenantComparisonTests(unittest.TestCase):
         self.assertIsNone(pairs[0][1])
         self.assertIsNone(pairs[1][0])
 
+    def test_unique_unflagged_view_matches_even_when_incremental_ids_change(self):
+        label = 'BUILDING 1 | NORTH | OVERVIEW | ANGLE 1'
+        old = dict(photo('garage', 'old-issue', 'old-guided', angle=1),
+                   kind='photo', visual_state='none', caption=label)
+        new = dict(photo('follow-up', 'new-issue', 'new-guided', angle=9),
+                   kind='photo', visual_state='none', caption=label)
+        self.assertEqual(tenant.pair_entries([old], [new]), [(old, new, 'documented_view')])
+        flagged = dict(new, visual_state='flagged')
+        self.assertEqual(len(tenant.pair_entries([old], [flagged])), 2)
+
+    def test_visible_label_fallback_still_rejects_ambiguous_views(self):
+        label = 'BUILDING 1 | NORTH | OVERVIEW | ANGLE 1'
+        old = [dict(photo('a'), kind='photo', visual_state='none', caption=label),
+               dict(photo('b'), kind='photo', visual_state='none', caption=label)]
+        new = [dict(photo('c'), kind='photo', visual_state='none', caption=label)]
+        self.assertTrue(all(not (left and right) for left, right, _ in tenant.pair_entries(old, new)))
+
     def test_guided_identity_and_unchanged_photo(self):
         old, new = photo('a', guided='view-1'), photo('b', guided='view-1')
         self.assertEqual(tenant.pair_entries([old], [new])[0][2], 'guided_row_id')
