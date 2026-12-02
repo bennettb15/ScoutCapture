@@ -5866,17 +5866,17 @@ final class AppState: ObservableObject {
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
     }
+    private let guidedShotRepositoryOverride: (any GuidedShotRepository)?
+    private var guidedShotRepository: any GuidedShotRepository {
+        guidedShotRepositoryOverride ?? LocalStoreGuidedShotRepository(store: localStore)
+    }
     private let guidedSkipEditorOverride: (any GuidedSkipEditing)?
     private var guidedSkipEditor: any GuidedSkipEditing {
-        guidedSkipEditorOverride ?? GuidedSkipEditor(
-            repository: LocalStoreGuidedShotRepository(store: localStore)
-        )
+        guidedSkipEditorOverride ?? GuidedSkipEditor(repository: guidedShotRepository)
     }
     private let guidedLifecycleEditorOverride: (any GuidedLifecycleEditing)?
     private var guidedLifecycleEditor: any GuidedLifecycleEditing {
-        guidedLifecycleEditorOverride ?? GuidedLifecycleEditor(
-            repository: LocalStoreGuidedShotRepository(store: localStore)
-        )
+        guidedLifecycleEditorOverride ?? GuidedLifecycleEditor(repository: guidedShotRepository)
     }
     private let guidedReclassificationEditorOverride: (any GuidedReclassificationEditing)?
     private var guidedReclassificationEditor: any GuidedReclassificationEditing {
@@ -6335,6 +6335,7 @@ final class AppState: ObservableObject {
         draftMoveEligibility: any DraftMoveEligibilityChecking = SavedDraftMoveEligibility(),
         verifiedDraftCheckpointSelector: any VerifiedDraftCheckpointSelecting = VerifiedDraftCheckpointSelector(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
+        guidedShotRepository: (any GuidedShotRepository)? = nil,
         guidedSkipEditor: (any GuidedSkipEditing)? = nil,
         guidedLifecycleEditor: (any GuidedLifecycleEditing)? = nil,
         guidedReclassificationEditor: (any GuidedReclassificationEditing)? = nil,
@@ -6450,6 +6451,7 @@ final class AppState: ObservableObject {
         self.draftMoveEligibility = draftMoveEligibility
         self.verifiedDraftCheckpointSelector = verifiedDraftCheckpointSelector
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
+        self.guidedShotRepositoryOverride = guidedShotRepository
         self.guidedSkipEditorOverride = guidedSkipEditor
         self.guidedLifecycleEditorOverride = guidedLifecycleEditor
         self.guidedReclassificationEditorOverride = guidedReclassificationEditor
@@ -17193,7 +17195,7 @@ final class AppState: ObservableObject {
         )
         // Reading property rows also recovers ordinary guided shots from older
         // server snapshots whose guidedShots array was empty.
-        var existing = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+        var existing = (try? guidedShotRepository.fetch(propertyID: propertyID)) ?? []
         guard !snapshotGuided.isEmpty || !suppressionEvidence.isEmpty else { return }
         let filteredSnapshotGuided = Self.guidedRowsAfterActiveFlaggedSuppression(
             snapshotGuided,
@@ -17224,7 +17226,7 @@ final class AppState: ObservableObject {
             if left != right { return left < right }
             return lhs.id.uuidString < rhs.id.uuidString
         }
-        try localStore.saveGuidedShots(existing, propertyID: propertyID)
+        try guidedShotRepository.save(existing, propertyID: propertyID)
     }
 
     private static func guidedRowsAfterActiveFlaggedSuppression(
@@ -19199,7 +19201,7 @@ final class AppState: ObservableObject {
 
             let sessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
             let localSessionIDs = Set(sessions.map(\.id))
-            let guidedRows = (try? localStore.fetchGuidedShots(propertyID: property.id)) ?? []
+            let guidedRows = (try? guidedShotRepository.fetch(propertyID: property.id)) ?? []
             for guided in guidedRows {
                 let guidedEvaluation = Self.evaluateGuidedCompleteness(guided)
                 guidedStates.append(guidedEvaluation.state)
@@ -41535,7 +41537,7 @@ final class AppState: ObservableObject {
             )
             try localStore.upsertShotMetadata(shot)
             if metadata.isGuided == true {
-                let guided = try projectedGuidedRows ?? localStore.fetchGuidedShots(propertyID: context.propertyID)
+                let guided = try projectedGuidedRows ?? guidedShotRepository.fetch(propertyID: context.propertyID)
                 try localStore.syncGuidedShotsToSessionMetadata(
                     propertyID: context.propertyID,
                     sessionID: context.sessionID,
@@ -41569,7 +41571,7 @@ final class AppState: ObservableObject {
             let isOrdinaryGuidedCapture = metadata.isFlagged != true
             var guidedRows = isOrdinaryGuidedCapture
                 ? try localStore.fetchGuidedShotsForFastCapture(propertyID: propertyID)
-                : try localStore.fetchGuidedShots(propertyID: propertyID)
+                : try guidedShotRepository.fetch(propertyID: propertyID)
             let targetIndex: Array<GuidedShot>.Index? = {
                 if let guidedID,
                    let index = guidedRows.firstIndex(where: { $0.id == guidedID }) {
@@ -41623,7 +41625,7 @@ final class AppState: ObservableObject {
             if isOrdinaryGuidedCapture {
                 try localStore.saveGuidedShotsForFastCapture(guidedRows, propertyID: propertyID)
             } else {
-                try localStore.saveGuidedShots(guidedRows, propertyID: propertyID)
+                try guidedShotRepository.save(guidedRows, propertyID: propertyID)
             }
             return guidedRows
         } catch {
@@ -42091,7 +42093,7 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         openingSnapshot: FastRuntimeOpeningLocalSnapshot? = nil
     ) -> FastRuntimeReclassificationAngleSources {
-        let guided = openingSnapshot?.guidedShots ?? ((try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? [])
+        let guided = openingSnapshot?.guidedShots ?? ((try? guidedShotRepository.fetch(propertyID: propertyID)) ?? [])
         let observations = openingSnapshot?.observations ?? ((try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? [])
         let shots: [ShotMetadata]
         if let openingSnapshot {
@@ -46017,7 +46019,7 @@ final class AppState: ObservableObject {
         priorGuidedShotIDs: Set<UUID>
     ) -> Set<UUID> {
         guard !priorGuidedShotIDs.isEmpty,
-              let guidedShots = try? localStore.fetchGuidedShots(propertyID: propertyID) else {
+              let guidedShots = try? guidedShotRepository.fetch(propertyID: propertyID) else {
             return []
         }
         return Set(guidedShots.compactMap { guided -> UUID? in
@@ -53422,7 +53424,7 @@ final class AppState: ObservableObject {
             return true
         }
 
-        if let guidedShots = try? localStore.fetchGuidedShots(propertyID: propertyID),
+        if let guidedShots = try? guidedShotRepository.fetch(propertyID: propertyID),
            guidedShots.contains(where: { $0.shot != nil }) {
             return true
         }
@@ -54725,7 +54727,7 @@ final class AppState: ObservableObject {
             return PropertyDataCounts(sessions: 0, guided: 0, observations: 0)
         }
         let sessions = (try? sessionCatalogReader.fetchSessions(propertyID: propertyID).count) ?? 0
-        let guided = (try? localStore.fetchGuidedShots(propertyID: propertyID).count) ?? 0
+        let guided = (try? guidedShotRepository.fetch(propertyID: propertyID).count) ?? 0
         let observations = (try? observationCatalogReader.fetchObservations(propertyID: propertyID).count) ?? 0
         return PropertyDataCounts(sessions: sessions, guided: guided, observations: observations)
     }
@@ -54745,7 +54747,7 @@ final class AppState: ObservableObject {
         if sessionType == .punchlistVisit {
             guidedRemainingCount = 0
         } else {
-            let guidedRows = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+            let guidedRows = (try? guidedShotRepository.fetch(propertyID: propertyID)) ?? []
             guidedRemainingCount = guidedRows.filter {
                 !$0.isRetired &&
                     $0.status != .retired &&
@@ -54974,7 +54976,7 @@ final class AppState: ObservableObject {
         let otherDraftShotIDs = currentSessionID.map {
             fastRuntimeShotIDsExclusiveToOtherDrafts(propertyID: propertyID, currentSessionID: $0)
         } ?? []
-        let allGuidedRows = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+        let allGuidedRows = (try? guidedShotRepository.fetch(propertyID: propertyID)) ?? []
         openingSnapshot = FastRuntimeOpeningLocalSnapshot(
             sessionShots: referenceScan.sessionShots,
             capturedGuidedIDsBySession: referenceScan.capturedGuidedIDsBySession,
@@ -55555,7 +55557,7 @@ final class AppState: ObservableObject {
             ))
         }
 
-        if let guidedShots = openingSnapshot?.guidedShots ?? (try? localStore.fetchGuidedShots(propertyID: propertyID)) {
+        if let guidedShots = openingSnapshot?.guidedShots ?? (try? guidedShotRepository.fetch(propertyID: propertyID)) {
             for guidedShot in guidedShots {
                 if let shotID = guidedShot.shot?.id, otherDraftShotIDs.contains(shotID) { continue }
                 appendReservation(
