@@ -45951,7 +45951,7 @@ final class AppState: ObservableObject {
         // The camera scopes prior-session Guided rows to the current session
         // and clears their shot field. Read the persisted checkpoint instead
         // when recording the photo this retake supersedes.
-        localStore.guidedPredecessorShotID(propertyID: propertyID, guidedID: guidedID)
+        guidedShotRepository.predecessorShotID(propertyID: propertyID, guidedID: guidedID)
     }
 
     func fastRuntimePriorPhotoIdentities(
@@ -51475,7 +51475,7 @@ final class AppState: ObservableObject {
     }
 
     func fastRuntimePropertyHasRetiredGuidedRows(propertyID: UUID) -> Bool {
-        localStore.hasRetiredGuidedRows(propertyID: propertyID)
+        guidedShotRepository.hasRetiredRows(propertyID: propertyID)
     }
 
     @discardableResult

@@ -7,6 +7,10 @@ private final class RecordingGuidedShotRepository: GuidedShotRepository {
     private(set) var fastFetchCount = 0
     private(set) var saveCount = 0
     var fastShots: [GuidedShot]?
+    var predecessorShotIDResult: UUID?
+    var retiredRowsResult = false
+    private(set) var predecessorReads = 0
+    private(set) var retiredReads = 0
 
     init(shots: [GuidedShot]) { self.shots = shots }
 
@@ -23,6 +27,16 @@ private final class RecordingGuidedShotRepository: GuidedShotRepository {
     func fetchForFastCapture(propertyID: UUID) throws -> [GuidedShot] {
         fastFetchCount += 1
         return fastShots ?? shots
+    }
+
+    func predecessorShotID(propertyID: UUID, guidedID: UUID) -> UUID? {
+        predecessorReads += 1
+        return predecessorShotIDResult
+    }
+
+    func hasRetiredRows(propertyID: UUID) -> Bool {
+        retiredReads += 1
+        return retiredRowsResult
     }
 }
 
@@ -69,6 +83,16 @@ final class GuidedShotRepositoryIntegrationTests: XCTestCase {
         )
         XCTAssertEqual(fastPayload.guidedShots.map(\.id), [fastRow.id])
         XCTAssertEqual(repository.fastFetchCount, 1)
+        let predecessorShotID = UUID()
+        repository.predecessorShotIDResult = predecessorShotID
+        repository.retiredRowsResult = true
+        XCTAssertEqual(
+            app.fastRuntimeGuidedPredecessorShotID(propertyID: property.id, guidedID: row.id),
+            predecessorShotID
+        )
+        XCTAssertTrue(app.fastRuntimePropertyHasRetiredGuidedRows(propertyID: property.id))
+        XCTAssertEqual(repository.predecessorReads, 1)
+        XCTAssertEqual(repository.retiredReads, 1)
         XCTAssertTrue(app.fastRuntimeSetGuidedSkip(
             propertyID: property.id,
             sessionID: UUID(),

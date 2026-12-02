@@ -7,6 +7,8 @@ protocol GuidedShotRepository {
     func save(_ shots: [GuidedShot], propertyID: UUID) throws
     func fetchForFastCapture(propertyID: UUID) throws -> [GuidedShot]
     func saveForFastCapture(_ shots: [GuidedShot], propertyID: UUID) throws
+    func predecessorShotID(propertyID: UUID, guidedID: UUID) -> UUID?
+    func hasRetiredRows(propertyID: UUID) -> Bool
 }
 
 extension GuidedShotRepository {
@@ -16,6 +18,16 @@ extension GuidedShotRepository {
 
     func saveForFastCapture(_ shots: [GuidedShot], propertyID: UUID) throws {
         try save(shots, propertyID: propertyID)
+    }
+
+    func predecessorShotID(propertyID: UUID, guidedID: UUID) -> UUID? {
+        (try? fetchForFastCapture(propertyID: propertyID))?
+            .first(where: { $0.id == guidedID })?.shot?.id
+    }
+
+    func hasRetiredRows(propertyID: UUID) -> Bool {
+        guard let rows = try? fetchForFastCapture(propertyID: propertyID) else { return true }
+        return rows.contains { $0.isRetired || $0.status == .retired }
     }
 }
 
@@ -36,6 +48,14 @@ struct LocalStoreGuidedShotRepository: GuidedShotRepository {
 
     func saveForFastCapture(_ shots: [GuidedShot], propertyID: UUID) throws {
         try store.saveGuidedShotsForFastCapture(shots, propertyID: propertyID)
+    }
+
+    func predecessorShotID(propertyID: UUID, guidedID: UUID) -> UUID? {
+        store.guidedPredecessorShotID(propertyID: propertyID, guidedID: guidedID)
+    }
+
+    func hasRetiredRows(propertyID: UUID) -> Bool {
+        store.hasRetiredGuidedRows(propertyID: propertyID)
     }
 }
 
