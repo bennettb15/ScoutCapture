@@ -19385,7 +19385,6 @@ final class AppState: ObservableObject {
                         inspectedAt: inspectedAt,
                         duplicateShotIDGroupSize: duplicateShotSessionIDs[shot.shotID]?.count ?? 1,
                         duplicateShotIDAcrossSessions: (duplicateShotSessionIDs[shot.shotID]?.count ?? 1) > 1,
-                        localStore: localStore,
                         sessionFileLocator: sessionFileLocator,
                         sessionArchiveReader: sessionArchiveReader
                     )
@@ -19639,7 +19638,6 @@ final class AppState: ObservableObject {
         inspectedAt: Date,
         duplicateShotIDGroupSize: Int,
         duplicateShotIDAcrossSessions: Bool,
-        localStore: LocalStore,
         sessionFileLocator: any SessionFileLocating,
         sessionArchiveReader: any SessionArchiveReading
     ) -> ShotCompletenessEvaluation {
@@ -40123,7 +40121,6 @@ final class AppState: ObservableObject {
             .filter { canAccessProperty($0) }
         guard !propertyIDs.isEmpty else { return }
 
-        let localStore = localStore
         let sessionArchiveReader = sessionArchiveReader
         let sessionCatalogReader = sessionCatalogReader
         let sessionMetadataReader = sessionMetadataReader
@@ -40138,7 +40135,6 @@ final class AppState: ObservableObject {
 
         let batch = await makePropertyRowDetailsHydrationBatch(
             propertyIDs: propertyIDs,
-            localStore: localStore,
             sessionArchiveReader: sessionArchiveReader,
             sessionCatalogReader: sessionCatalogReader,
             sessionMetadataReader: sessionMetadataReader,
@@ -40158,7 +40154,6 @@ final class AppState: ObservableObject {
 
     private func makePropertyRowDetailsHydrationBatch(
         propertyIDs: [UUID],
-        localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
@@ -40176,7 +40171,6 @@ final class AppState: ObservableObject {
             propertyRowDetailHydrationQueue.async {
                 let batch = Self.makePropertyRowDetailsHydrationBatchSync(
                     propertyIDs: propertyIDs,
-                    localStore: localStore,
                     sessionArchiveReader: sessionArchiveReader,
                     sessionCatalogReader: sessionCatalogReader,
                     sessionMetadataReader: sessionMetadataReader,
@@ -40197,7 +40191,6 @@ final class AppState: ObservableObject {
 
     private static func makePropertyRowDetailsHydrationBatchSync(
         propertyIDs: [UUID],
-        localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
@@ -40231,7 +40224,6 @@ final class AppState: ObservableObject {
         let snapshots = propertyIDs.map { propertyID in
             makePropertyRowDetailsSnapshot(
                 propertyID: propertyID,
-                localStore: localStore,
                 sessionArchiveReader: sessionArchiveReader,
                 sessionCatalogReader: sessionCatalogReader,
                 sessionMetadataReader: sessionMetadataReader,
@@ -40257,7 +40249,6 @@ final class AppState: ObservableObject {
 
     private static func makePropertyRowDetailsSnapshot(
         propertyID: UUID,
-        localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
@@ -40278,7 +40269,6 @@ final class AppState: ObservableObject {
             .filter { $0.deletedAt == nil }
         let latestDraft = latestVisibleDraft(
             in: sessions,
-            localStore: localStore,
             sessionMetadataReader: sessionMetadataReader,
             sessionFileLocator: sessionFileLocator,
             cloudStatusBySessionID: cloudStatusBySessionID
@@ -40287,7 +40277,6 @@ final class AppState: ObservableObject {
             .filter {
                 isPendingDelivery(
                     $0,
-                    localStore: localStore,
                     sessionArchiveReader: sessionArchiveReader,
                     cloudStatusBySessionID: cloudStatusBySessionID,
                     propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40296,7 +40285,7 @@ final class AppState: ObservableObject {
                     archiveSummaries: archiveSummaries,
                     currentUserID: currentUserID,
                     currentDeviceID: currentDeviceID
-                ) && sessionHasCaptures($0, localStore: localStore, sessionMetadataReader: sessionMetadataReader, sessionFileLocator: sessionFileLocator)
+                ) && sessionHasCaptures($0, sessionMetadataReader: sessionMetadataReader, sessionFileLocator: sessionFileLocator)
             }
             .sorted { $0.startedAt > $1.startedAt }
             .first {
@@ -40309,7 +40298,6 @@ final class AppState: ObservableObject {
             }
         let reExportSession = reExportCandidateSession(
             in: activeSessions,
-            localStore: localStore,
             sessionArchiveReader: sessionArchiveReader,
             cloudStatusBySessionID: cloudStatusBySessionID,
             statusRecords: statusRecords,
@@ -59880,7 +59868,6 @@ final class AppState: ObservableObject {
 
     private static func latestVisibleDraft(
         in sessions: [Session],
-        localStore: LocalStore,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
@@ -59889,7 +59876,6 @@ final class AppState: ObservableObject {
             .filter {
                 reusableDraftSession(
                     $0,
-                    localStore: localStore,
                     sessionMetadataReader: sessionMetadataReader,
                     sessionFileLocator: sessionFileLocator,
                     cloudStatusBySessionID: cloudStatusBySessionID
@@ -59901,7 +59887,6 @@ final class AppState: ObservableObject {
 
     private static func reusableDraftSession(
         _ session: Session,
-        localStore: LocalStore,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
@@ -59912,12 +59897,11 @@ final class AppState: ObservableObject {
             !isFinalSession(session) &&
             !sessionHasFinalLocalStateEvidence(
                 session,
-                localStore: localStore,
                 sessionMetadataReader: sessionMetadataReader,
                 sessionFileLocator: sessionFileLocator,
                 cloudStatusBySessionID: cloudStatusBySessionID
             ) &&
-            sessionHasCaptures(session, localStore: localStore, sessionMetadataReader: sessionMetadataReader, sessionFileLocator: sessionFileLocator)
+            sessionHasCaptures(session, sessionMetadataReader: sessionMetadataReader, sessionFileLocator: sessionFileLocator)
     }
 
     private static func isFinalSession(_ session: Session?) -> Bool {
@@ -59942,7 +59926,6 @@ final class AppState: ObservableObject {
 
     private static func sessionHasFinalLocalStateEvidence(
         _ session: Session,
-        localStore: LocalStore,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
@@ -59969,19 +59952,17 @@ final class AppState: ObservableObject {
 
     private static func sessionHasCaptures(
         _ session: Session,
-        localStore: LocalStore,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating
     ) -> Bool {
         sessionMaterialContentCount(
-            session, localStore: localStore, sessionMetadataReader: sessionMetadataReader,
+            session, sessionMetadataReader: sessionMetadataReader,
             sessionFileLocator: sessionFileLocator
         ) > 0
     }
 
     private static func sessionMaterialContentCount(
         _ session: Session,
-        localStore: LocalStore,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating
     ) -> Int {
@@ -60011,7 +59992,6 @@ final class AppState: ObservableObject {
 
     private static func isPendingDelivery(
         _ session: Session,
-        localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -60026,7 +60006,6 @@ final class AppState: ObservableObject {
         }
         guard !noZIPCompletionSatisfiesManualDelivery(
             for: session,
-            localStore: localStore,
             cloudStatusBySessionID: cloudStatusBySessionID,
             statusRecords: statusRecords,
             retryItems: retryItems,
@@ -60074,7 +60053,6 @@ final class AppState: ObservableObject {
 
     private static func noZIPCompletionSatisfiesManualDelivery(
         for session: Session,
-        localStore: LocalStore,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
         retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
@@ -60115,7 +60093,6 @@ final class AppState: ObservableObject {
 
     private static func reExportCandidateSession(
         in sessions: [Session],
-        localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
@@ -60146,7 +60123,6 @@ final class AppState: ObservableObject {
         return candidates.first {
             isReExportLocallyAvailable(
                 $0,
-                localStore: localStore,
                 sessionArchiveReader: sessionArchiveReader,
                 cloudStatusBySessionID: cloudStatusBySessionID,
                 statusRecords: statusRecords,
@@ -60161,7 +60137,6 @@ final class AppState: ObservableObject {
 
     private static func isReExportLocallyAvailable(
         _ session: Session,
-        localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
@@ -60173,7 +60148,6 @@ final class AppState: ObservableObject {
     ) -> Bool {
         let noZIPFallbackArchiveAllowed = session.firstDeliveredAt == nil && noZIPCompletionSatisfiesManualDelivery(
             for: session,
-            localStore: localStore,
             cloudStatusBySessionID: cloudStatusBySessionID,
             statusRecords: statusRecords,
             retryItems: retryItems,
