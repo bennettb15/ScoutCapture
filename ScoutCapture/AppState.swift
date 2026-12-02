@@ -5891,6 +5891,7 @@ final class AppState: ObservableObject {
     private let draftCheckpointFingerprintStore: any DraftCheckpointFingerprintStoring
     private let snapshotModeReceiptStore: any SnapshotModeReceiptStoring
     private let fastRuntimeDraftIndexStore: any FastRuntimeDraftIndexStoring
+    private let fastRuntimeCaptureContextStore: any FastRuntimeCaptureContextStoring
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -6254,6 +6255,7 @@ final class AppState: ObservableObject {
         draftCheckpointFingerprintStore: (any DraftCheckpointFingerprintStoring)? = nil,
         snapshotModeReceiptStore: (any SnapshotModeReceiptStoring)? = nil,
         fastRuntimeDraftIndexStore: (any FastRuntimeDraftIndexStoring)? = nil,
+        fastRuntimeCaptureContextStore: (any FastRuntimeCaptureContextStoring)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6346,6 +6348,8 @@ final class AppState: ObservableObject {
             ?? UserDefaultsSnapshotModeReceiptStore(userDefaults: userDefaults)
         self.fastRuntimeDraftIndexStore = fastRuntimeDraftIndexStore
             ?? FileFastRuntimeDraftIndexStore()
+        self.fastRuntimeCaptureContextStore = fastRuntimeCaptureContextStore
+            ?? FileFastRuntimeCaptureContextStore()
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -41123,7 +41127,7 @@ final class AppState: ObservableObject {
         let storageRoot: URL
         do {
             if let storageRootOverride {
-                try prepareFastRuntimePrototypeStorage(at: storageRootOverride, context: context)
+                try fastRuntimeCaptureContextStore.prepare(at: storageRootOverride, context: context)
                 storageRoot = storageRootOverride
             } else {
                 storageRoot = try prepareFastRuntimePrototypeTempStorage(context: context)
@@ -43781,7 +43785,7 @@ final class AppState: ObservableObject {
         }
 
         let tempRoot = Self.fastRuntimePrototypeTempRootURL()
-        for context in Self.loadFastRuntimePrototypeTempContexts() where context.propertyID == propertyID {
+        for context in fastRuntimeCaptureContextStore.loadTempContexts(at: Self.fastRuntimePrototypeTempRootURL()) where context.propertyID == propertyID {
             appendCandidate(
                 context: context,
                 storageRoot: tempRoot
@@ -46657,7 +46661,7 @@ final class AppState: ObservableObject {
                 )
                 let root = try Self.stableFastRuntimeDraftRoot(context: context)
                 guard !Self.fastRuntimeClaimWasTransferred(root.path) else { continue }
-                try prepareFastRuntimePrototypeStorage(at: root, context: context)
+                try fastRuntimeCaptureContextStore.prepare(at: root, context: context)
                 let originals = root.appendingPathComponent("Originals", isDirectory: true)
                 let records = try zip(captured, sourceURLs).map { shot, source -> FastRuntimePrototypeShotRecord in
                     let destination = originals.appendingPathComponent(shot.originalFilename, isDirectory: false)
@@ -46775,7 +46779,7 @@ final class AppState: ObservableObject {
                 statusReason: "fast_runtime_cleanup_index"
             )
         }
-        let tempContexts = Self.loadFastRuntimePrototypeTempContexts()
+        let tempContexts = fastRuntimeCaptureContextStore.loadTempContexts(at: Self.fastRuntimePrototypeTempRootURL())
             .filter {
                 fastRuntimeContextIsOwnedByCurrentActor(
                     ownerUserID: $0.ownerUserID,
@@ -46819,7 +46823,10 @@ final class AppState: ObservableObject {
             )
         }
 
-        let deleteResult = Self.deleteFastRuntimePrototypeStorageRoots(indexStore: fastRuntimeDraftIndexStore)
+        let deleteResult = Self.deleteFastRuntimePrototypeStorageRoots(
+            indexStore: fastRuntimeDraftIndexStore,
+            contextStore: fastRuntimeCaptureContextStore
+        )
         fastRuntimeDraftsByPropertyID = [:]
 
         return FastRuntimePrototypeCleanupResult(
@@ -46931,53 +46938,13 @@ final class AppState: ObservableObject {
         // Capture into Application Support from the start. The camera may be killed or
         // updated without ever reaching the normal close-and-save-draft path.
         let root = try Self.stableFastRuntimeDraftRoot(context: context)
-        try prepareFastRuntimePrototypeStorage(at: root, context: context)
+        try fastRuntimeCaptureContextStore.prepare(at: root, context: context)
         return root
     }
 
-    private func prepareFastRuntimePrototypeStorage(at root: URL, context: ActiveCaptureContext) throws {
-        let fileManager = FileManager.default
-        let originals = root.appendingPathComponent("Originals", isDirectory: true)
-        let stamped = root.appendingPathComponent("Stamped", isDirectory: true)
-        let metadata = root.appendingPathComponent("Metadata", isDirectory: true)
-
-        try fileManager.createDirectory(at: originals, withIntermediateDirectories: true)
-        try fileManager.createDirectory(at: stamped, withIntermediateDirectories: true)
-        try fileManager.createDirectory(at: metadata, withIntermediateDirectories: true)
-
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(context)
-        try data.write(
-            to: metadata.appendingPathComponent("active-capture-context.json", isDirectory: false),
-            options: .atomic
-        )
-    }
-
-    private static func loadFastRuntimePrototypeTempContexts() -> [ActiveCaptureContext] {
-        let root = fastRuntimePrototypeTempRootURL()
-        guard let enumerator = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return []
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        var contexts: [ActiveCaptureContext] = []
-        for case let url as URL in enumerator where url.lastPathComponent == "active-capture-context.json" {
-            guard let data = try? Data(contentsOf: url),
-                  let context = try? decoder.decode(ActiveCaptureContext.self, from: data) else {
-                continue
-            }
-            contexts.append(context)
-        }
-        return contexts
-    }
-
     private static func deleteFastRuntimePrototypeStorageRoots(
-        indexStore: any FastRuntimeDraftIndexStoring
+        indexStore: any FastRuntimeDraftIndexStoring,
+        contextStore: any FastRuntimeCaptureContextStoring
     ) -> (
         indexDeleted: Bool,
         draftFolderDeleted: Bool,
@@ -46997,26 +46964,11 @@ final class AppState: ObservableObject {
 
         let tempRoot = fastRuntimePrototypeTempRootURL()
         if fileManager.fileExists(atPath: tempRoot.path) {
-            tempFoldersDeletedCount = countFastRuntimePrototypeTempFolders(at: tempRoot)
+            tempFoldersDeletedCount = contextStore.countContextFiles(at: tempRoot)
             try? fileManager.removeItem(at: tempRoot)
         }
 
         return (indexDeleted, draftFolderDeleted, tempFoldersDeletedCount)
-    }
-
-    private static func countFastRuntimePrototypeTempFolders(at root: URL) -> Int {
-        guard let enumerator = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return 0
-        }
-        var count = 0
-        for case let url as URL in enumerator where url.lastPathComponent == "active-capture-context.json" {
-            count += 1
-        }
-        return count
     }
 
     private static func persistFastRuntimeDraftStorage(
