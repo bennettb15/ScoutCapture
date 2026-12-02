@@ -14663,6 +14663,17 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLanePreviousGalleryMergerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLanePreviousGalleryMerging = FastLanePreviousGalleryMerger()
+}
+
+private extension EnvironmentValues {
+    var fastLanePreviousGalleryMerger: any FastLanePreviousGalleryMerging {
+        get { self[FastLanePreviousGalleryMergerEnvironmentKey.self] }
+        set { self[FastLanePreviousGalleryMergerEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14716,6 +14727,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneProjectedReferenceGalleryProjector) private var projectedReferenceGalleryProjector
     @Environment(\.fastLaneLocalImagePathResolver) private var localImagePathResolver
     @Environment(\.fastLaneMediaRestoreServiceFactory) private var mediaRestoreServiceFactory
+    @Environment(\.fastLanePreviousGalleryMerger) private var previousGalleryMerger
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -19429,9 +19441,17 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 guidedShots: activeGuidedRows,
                 observations: projectedObservations
             )
-            let mergedPreviousGallery = fastLaneMergedPreviousGallery(
-                primary: previousGallery,
-                fallback: projectedPreviousGallery
+            let mergedPreviousGallery = previousGalleryMerger.merge(
+                primary: FastLanePreviousGalleryGroup(
+                    assets: previousGallery.assets,
+                    metadata: previousGallery.metadata,
+                    requests: previousGallery.requests
+                ),
+                fallback: FastLanePreviousGalleryGroup(
+                    assets: projectedPreviousGallery.assets,
+                    metadata: projectedPreviousGallery.metadata,
+                    requests: projectedPreviousGallery.requests
+                )
             )
 
             DispatchQueue.main.async {
@@ -19610,39 +19630,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         return observation.guidedShots
             .compactMap(fastLaneGuidedReferenceDisplayImagePath(for:))
             .first
-    }
-
-    private func fastLaneMergedPreviousGallery(
-        primary: (
-            assets: [ReportAsset],
-            metadata: [String: FastLaneGalleryMetadata],
-            requests: [FastLaneMediaRestoreRequest]
-        ),
-        fallback: (
-            assets: [ReportAsset],
-            metadata: [String: FastLaneGalleryMetadata],
-            requests: [FastLaneMediaRestoreRequest]
-        )
-    ) -> (
-        assets: [ReportAsset],
-        metadata: [String: FastLaneGalleryMetadata],
-        requests: [FastLaneMediaRestoreRequest]
-    ) {
-        // Restored session metadata can contain multiple shots for one local photo.
-        // The primary list is oldest first, and its metadata dictionary keeps the last record.
-        var assetsByPath = ReportAsset.lastByLocalIdentifier(in: primary.assets)
-        var metadata = primary.metadata
-        for asset in fallback.assets where assetsByPath[asset.localIdentifier] == nil {
-            assetsByPath[asset.localIdentifier] = asset
-            metadata[asset.localIdentifier] = fallback.metadata[asset.localIdentifier]
-        }
-        let assets = assetsByPath.values.sorted {
-            let lhsDate = $0.creationDate ?? .distantPast
-            let rhsDate = $1.creationDate ?? .distantPast
-            if lhsDate != rhsDate { return lhsDate < rhsDate }
-            return $0.localIdentifier < $1.localIdentifier
-        }
-        return (assets, metadata, primary.requests + fallback.requests)
     }
 
     private func fastLaneGalleryRelativePathCandidates(for shot: ShotMetadata) -> [String] {
@@ -21675,7 +21662,7 @@ private struct FastLaneCoreChecklistSheet: View {
     }
 }
 
-private struct FastLaneGalleryMetadata: Equatable {
+struct FastLaneGalleryMetadata: Equatable {
     let propertyName: String
     let shotLabel: String
     let flaggedNote: String
