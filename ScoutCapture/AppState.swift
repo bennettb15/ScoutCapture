@@ -5904,6 +5904,7 @@ final class AppState: ObservableObject {
     private let selectionPreferenceStore: any SelectionPreferenceStoring
     private let localActivityFeedStore: any LocalActivityFeedStoring
     private let syncCursorStore: any SyncCursorStoring
+    private let verifiedSnapshotShotSetStore: any VerifiedSnapshotShotSetStoring
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -6006,10 +6007,6 @@ final class AppState: ObservableObject {
     private var propertyReferenceMetadataRefreshAtByPropertyID: [UUID: Date] = [:]
     // A verified final snapshot is the authority for shots created before it.
     // The ordinary shots table can still contain older historical rows.
-    private struct VerifiedSnapshotShotSet: Codable {
-        let generatedAt: Date
-        let shotIDs: Set<UUID>
-    }
     private var verifiedSnapshotShotIDsBySessionID: [UUID: VerifiedSnapshotShotSet] = [:]
     private var portalOverlayRevisionByPropertyID: [UUID: Int] = [:]
     private var portalGuidedReferenceRevisionByPropertyID: [UUID: Int] = [:]
@@ -6267,6 +6264,7 @@ final class AppState: ObservableObject {
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
+        verifiedSnapshotShotSetStore: (any VerifiedSnapshotShotSetStoring)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6349,6 +6347,8 @@ final class AppState: ObservableObject {
         self.localActivityFeedStore = localActivityFeedStore
             ?? UserDefaultsLocalActivityFeedStore(userDefaults: userDefaults)
         self.syncCursorStore = syncCursorStore ?? UserDefaultsSyncCursorStore(userDefaults: userDefaults)
+        self.verifiedSnapshotShotSetStore = verifiedSnapshotShotSetStore
+            ?? UserDefaultsVerifiedSnapshotShotSetStore(userDefaults: userDefaults)
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -17048,9 +17048,7 @@ final class AppState: ObservableObject {
                 shotIDs: Set(snapshotMetadata.shots.map(\.shotID))
             )
             verifiedSnapshotShotIDsBySessionID[sessionID] = verifiedShotSet
-            if let encoded = try? JSONEncoder().encode(verifiedShotSet) {
-                userDefaults.set(encoded, forKey: "verified_snapshot_shot_set_\(sessionID.uuidString)")
-            }
+            verifiedSnapshotShotSetStore.save(verifiedShotSet, sessionID: sessionID)
         }
 
         return SessionSnapshotHydrationResult(
@@ -57517,10 +57515,7 @@ final class AppState: ObservableObject {
 
     private func verifiedSnapshotShotSet(for sessionID: UUID) -> VerifiedSnapshotShotSet? {
         if let cached = verifiedSnapshotShotIDsBySessionID[sessionID] { return cached }
-        guard let data = userDefaults.data(forKey: "verified_snapshot_shot_set_\(sessionID.uuidString)"),
-              let verified = try? JSONDecoder().decode(VerifiedSnapshotShotSet.self, from: data) else {
-            return nil
-        }
+        guard let verified = verifiedSnapshotShotSetStore.load(sessionID: sessionID) else { return nil }
         verifiedSnapshotShotIDsBySessionID[sessionID] = verified
         return verified
     }
@@ -57530,11 +57525,10 @@ final class AppState: ObservableObject {
         scopedSessionID: UUID?
     ) -> Bool {
         guard let sessionID = row.sessionID ?? scopedSessionID,
-              let verified = verifiedSnapshotShotSet(for: sessionID),
-              !verified.shotIDs.contains(row.id) else {
+              let verified = verifiedSnapshotShotSet(for: sessionID) else {
             return true
         }
-        return (row.createdAt ?? .distantPast) > verified.generatedAt
+        return verified.allows(shotID: row.id, createdAt: row.createdAt)
     }
 
     private func applyRemoteShotMetadataRows(
