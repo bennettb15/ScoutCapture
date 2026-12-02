@@ -4305,7 +4305,7 @@ struct ContentView: View {
             }
         )
 
-        let allObservations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+        let allObservations = appState.localObservations(propertyID: propertyID)
         let newFlaggedReferenceIDs = Set(
             allObservations.compactMap { observation -> UUID? in
                 guard observation.createdAt < currentSession.startedAt else { return nil }
