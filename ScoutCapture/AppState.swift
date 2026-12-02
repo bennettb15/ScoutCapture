@@ -5077,7 +5077,7 @@ final class AppState: ObservableObject {
             refreshPropertyRowStatusChipCache()
         }
     }
-    @Published private(set) var fastRuntimeDraftsByPropertyID: [UUID: FastRuntimeDraftSummary] = AppState.loadFastRuntimeDraftIndexFromDisk() {
+    @Published private(set) var fastRuntimeDraftsByPropertyID: [UUID: FastRuntimeDraftSummary] = [:] {
         didSet {
             refreshPropertyRowDraftBadgeCache()
             refreshPropertyRowLockBadgeCache()
@@ -5890,6 +5890,7 @@ final class AppState: ObservableObject {
     private let propertyActivationTracker: any PropertyActivationTracking
     private let draftCheckpointFingerprintStore: any DraftCheckpointFingerprintStoring
     private let snapshotModeReceiptStore: any SnapshotModeReceiptStoring
+    private let fastRuntimeDraftIndexStore: any FastRuntimeDraftIndexStoring
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -6252,6 +6253,7 @@ final class AppState: ObservableObject {
         propertyActivationTracker: (any PropertyActivationTracking)? = nil,
         draftCheckpointFingerprintStore: (any DraftCheckpointFingerprintStoring)? = nil,
         snapshotModeReceiptStore: (any SnapshotModeReceiptStoring)? = nil,
+        fastRuntimeDraftIndexStore: (any FastRuntimeDraftIndexStoring)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6342,6 +6344,8 @@ final class AppState: ObservableObject {
             ?? UserDefaultsDraftCheckpointFingerprintStore(userDefaults: userDefaults)
         self.snapshotModeReceiptStore = snapshotModeReceiptStore
             ?? UserDefaultsSnapshotModeReceiptStore(userDefaults: userDefaults)
+        self.fastRuntimeDraftIndexStore = fastRuntimeDraftIndexStore
+            ?? FileFastRuntimeDraftIndexStore()
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -6437,6 +6441,7 @@ final class AppState: ObservableObject {
         )
 
         self.selectedPropertyID = self.selectionPreferenceStore.selectedPropertyID()
+        self.fastRuntimeDraftsByPropertyID = self.fastRuntimeDraftIndexStore.load()
 
         self.currentSession = nil
         let initialSessionSnapshotCloudStatusBySessionID = Self.makeSessionSnapshotCloudStatusBySessionID(
@@ -41268,7 +41273,7 @@ final class AppState: ObservableObject {
             )
             var nextDrafts = fastRuntimeDraftsByPropertyID
             nextDrafts[context.propertyID] = summary
-            try Self.writeFastRuntimeDraftIndexToDisk(Array(nextDrafts.values))
+            try fastRuntimeDraftIndexStore.save(Array(nextDrafts.values))
             fastRuntimeDraftsByPropertyID = nextDrafts
             if records.count == 1 && backendFeatureFlags.sessionCoordinationEnabled &&
                 backendFeatureFlags.supabaseEnabled && backendFeatureFlags.shadowWriteEnabled {
@@ -42352,7 +42357,7 @@ final class AppState: ObservableObject {
                 if nextDrafts[context.propertyID]?.sessionID == context.sessionID {
                     nextDrafts.removeValue(forKey: context.propertyID)
                 }
-                try Self.writeFastRuntimeDraftIndexToDisk(Array(nextDrafts.values))
+                try fastRuntimeDraftIndexStore.save(Array(nextDrafts.values))
                 fastRuntimeDraftsByPropertyID = nextDrafts
                 draftPath = summary.draftRootPath
             } else if let tempStorageRoot {
@@ -42511,7 +42516,7 @@ final class AppState: ObservableObject {
             )
             var nextDrafts = fastRuntimeDraftsByPropertyID
             nextDrafts[context.propertyID] = summary
-            try Self.writeFastRuntimeDraftIndexToDisk(Array(nextDrafts.values))
+            try fastRuntimeDraftIndexStore.save(Array(nextDrafts.values))
             fastRuntimeDraftsByPropertyID = nextDrafts
             let canPresentSavedDraft = propertyStatusByPropertyID[context.propertyID].map {
                 Self.savedDraftCanPresentOverPropertyStatus(
@@ -44064,7 +44069,7 @@ final class AppState: ObservableObject {
             var nextDrafts = fastRuntimeDraftsByPropertyID
             nextDrafts.removeValue(forKey: context.propertyID)
             do {
-                try Self.writeFastRuntimeDraftIndexToDisk(Array(nextDrafts.values))
+                try fastRuntimeDraftIndexStore.save(Array(nextDrafts.values))
                 fastRuntimeDraftsByPropertyID = nextDrafts
             } catch {
                 recordDiagnosticsError(error)
@@ -46443,7 +46448,7 @@ final class AppState: ObservableObject {
         if resolvedDraft.didRelocate {
             var nextDrafts = fastRuntimeDraftsByPropertyID
             nextDrafts[propertyID] = summary
-            if (try? Self.writeFastRuntimeDraftIndexToDisk(Array(nextDrafts.values))) != nil {
+            if (try? fastRuntimeDraftIndexStore.save(Array(nextDrafts.values))) != nil {
                 fastRuntimeDraftsByPropertyID = nextDrafts
             }
         }
@@ -46565,7 +46570,7 @@ final class AppState: ObservableObject {
             guard let summary = candidates.max(by: { $0.1 < $1.1 })?.0 else { return nil }
             var nextDrafts = fastRuntimeDraftsByPropertyID
             nextDrafts[propertyID] = summary
-            try Self.writeFastRuntimeDraftIndexToDisk(Array(nextDrafts.values))
+            try fastRuntimeDraftIndexStore.save(Array(nextDrafts.values))
             fastRuntimeDraftsByPropertyID = nextDrafts
             return summary
         } catch {
@@ -46729,7 +46734,7 @@ final class AppState: ObservableObject {
                 )
                 var nextDrafts = fastRuntimeDraftsByPropertyID
                 nextDrafts[propertyID] = summary
-                try Self.writeFastRuntimeDraftIndexToDisk(Array(nextDrafts.values))
+                try fastRuntimeDraftIndexStore.save(Array(nextDrafts.values))
                 fastRuntimeDraftsByPropertyID = nextDrafts
 #if DEBUG
                 print("[FastLaneRecovery] restored session=\(draft.id.uuidString.prefix(8)) shots=\(records.count)")
@@ -46814,7 +46819,7 @@ final class AppState: ObservableObject {
             )
         }
 
-        let deleteResult = Self.deleteFastRuntimePrototypeStorageRoots()
+        let deleteResult = Self.deleteFastRuntimePrototypeStorageRoots(indexStore: fastRuntimeDraftIndexStore)
         fastRuntimeDraftsByPropertyID = [:]
 
         return FastRuntimePrototypeCleanupResult(
@@ -46949,20 +46954,6 @@ final class AppState: ObservableObject {
         )
     }
 
-    private static func loadFastRuntimeDraftIndexFromDisk() -> [UUID: FastRuntimeDraftSummary] {
-        do {
-            let indexURL = try fastRuntimeDraftIndexURL()
-            guard FileManager.default.fileExists(atPath: indexURL.path) else { return [:] }
-            let data = try Data(contentsOf: indexURL)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let summaries = try decoder.decode([FastRuntimeDraftSummary].self, from: data)
-            return Dictionary(uniqueKeysWithValues: summaries.map { ($0.propertyID, $0) })
-        } catch {
-            return [:]
-        }
-    }
-
     private static func loadFastRuntimePrototypeTempContexts() -> [ActiveCaptureContext] {
         let root = fastRuntimePrototypeTempRootURL()
         guard let enumerator = FileManager.default.enumerator(
@@ -46985,7 +46976,9 @@ final class AppState: ObservableObject {
         return contexts
     }
 
-    private static func deleteFastRuntimePrototypeStorageRoots() -> (
+    private static func deleteFastRuntimePrototypeStorageRoots(
+        indexStore: any FastRuntimeDraftIndexStoring
+    ) -> (
         indexDeleted: Bool,
         draftFolderDeleted: Bool,
         tempFoldersDeletedCount: Int
@@ -46995,10 +46988,7 @@ final class AppState: ObservableObject {
         var draftFolderDeleted = false
         var tempFoldersDeletedCount = 0
 
-        if let indexURL = try? fastRuntimeDraftIndexURL(),
-           fileManager.fileExists(atPath: indexURL.path) {
-            indexDeleted = (try? fileManager.removeItem(at: indexURL)) != nil
-        }
+        indexDeleted = indexStore.delete()
 
         if let draftsRoot = try? fastRuntimeDraftsRootURL(),
            fileManager.fileExists(atPath: draftsRoot.path) {
@@ -47257,25 +47247,6 @@ final class AppState: ObservableObject {
         return removed
     }
 
-    private static func writeFastRuntimeDraftIndexToDisk(_ summaries: [FastRuntimeDraftSummary]) throws {
-        let indexURL = try fastRuntimeDraftIndexURL()
-        try FileManager.default.createDirectory(
-            at: indexURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let sortedSummaries = summaries.sorted {
-            if $0.updatedAt == $1.updatedAt {
-                return $0.propertyID.uuidString < $1.propertyID.uuidString
-            }
-            return $0.updatedAt > $1.updatedAt
-        }
-        let data = try encoder.encode(sortedSummaries)
-        try data.write(to: indexURL, options: .atomic)
-    }
-
     private static func stableFastRuntimeDraftRoot(context: ActiveCaptureContext) throws -> URL {
         try stableFastRuntimeDraftRoot(propertyID: context.propertyID, sessionID: context.sessionID)
     }
@@ -47298,11 +47269,6 @@ final class AppState: ObservableObject {
             atPath: URL(fileURLWithPath: rootPath)
                 .appendingPathComponent("Metadata/claim-transferred", isDirectory: false).path
         )
-    }
-
-    private static func fastRuntimeDraftIndexURL() throws -> URL {
-        try fastRuntimeDraftsRootURL()
-            .appendingPathComponent("fast-lane-draft-index.json", isDirectory: false)
     }
 
     private static func fastRuntimeDraftsRootURL() throws -> URL {
