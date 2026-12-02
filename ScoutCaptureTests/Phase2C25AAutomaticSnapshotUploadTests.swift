@@ -1470,6 +1470,38 @@ final class Phase2C25AAutomaticSnapshotUploadTests: XCTestCase {
         XCTAssertEqual(reloaded.sessionSnapshotCloudStatus(for: fixture.session)?.tint, .neutral)
     }
 
+    func testInjectedSnapshotWorkStoreRestoresCloudStateWithoutDefaultQueue() throws {
+        let fixture = try makeFixture(autoUploadEnabled: false)
+        let alternateRoot = try makeTempStorageRoot()
+        defer { try? FileManager.default.removeItem(at: alternateRoot) }
+        let alternateStore = LocalStore(testStorageRootURL: alternateRoot)
+        _ = try alternateStore.upsertSessionSnapshotUploadRetryWorkItem(
+            retryItem(
+                property: fixture.property, session: fixture.session, orgID: fixture.orgID,
+                generatedAt: Date(timeIntervalSinceReferenceDate: 3_000)
+            )
+        )
+        _ = try alternateStore.upsertSessionSnapshotUploadStatusRecord(
+            statusRecord(
+                property: fixture.property, session: fixture.session, orgID: fixture.orgID,
+                generatedAt: Date(timeIntervalSinceReferenceDate: 4_000), status: .uploaded
+            )
+        )
+
+        let reloaded = AppState(
+            localStore: fixture.store,
+            userDefaults: makeDefaults(autoUploadEnabled: true, propertyAllowlist: [fixture.property.id]),
+            snapshotUploadWorkStore: LocalSnapshotUploadWorkStore(store: alternateStore),
+            environment: localEnvironment(),
+            disableCloudBackupForTests: true
+        )
+
+        XCTAssertEqual(reloaded.sessionSnapshotCloudStatus(for: fixture.session)?.state, .uploaded)
+        XCTAssertEqual(try reloaded._debugSessionSnapshotUploadRetryWorkItemsForTests().count, 1)
+        XCTAssertTrue(try fixture.store.fetchSessionSnapshotUploadRetryWorkItems().isEmpty)
+        XCTAssertTrue(try fixture.store.fetchSessionSnapshotUploadStatusRecords().isEmpty)
+    }
+
     func testActiveUploadRestoresUploadingCloudState() throws {
         let fixture = try makeFixture(autoUploadEnabled: false)
         _ = try fixture.store.upsertSessionSnapshotUploadRetryWorkItem(

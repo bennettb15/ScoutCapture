@@ -5882,6 +5882,10 @@ final class AppState: ObservableObject {
     private var issueReclassificationEditor: any IssueReclassificationEditing {
         issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
     }
+    private let snapshotUploadWorkStoreOverride: (any SnapshotUploadWorkStoring)?
+    private var snapshotUploadWorkStore: any SnapshotUploadWorkStoring {
+        snapshotUploadWorkStoreOverride ?? LocalSnapshotUploadWorkStore(store: localStore)
+    }
     private let offlineMutationQueueStoreOverride: (any OfflineMutationQueueStoring)?
     private var offlineMutationQueueStore: any OfflineMutationQueueStoring {
         offlineMutationQueueStoreOverride ?? LocalOfflineMutationQueueStore(store: localStore)
@@ -6254,6 +6258,7 @@ final class AppState: ObservableObject {
         localStore: LocalStore? = nil,
         userDefaults: UserDefaults = .standard,
         offlineMutationQueueStore: (any OfflineMutationQueueStoring)? = nil,
+        snapshotUploadWorkStore: (any SnapshotUploadWorkStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6342,6 +6347,7 @@ final class AppState: ObservableObject {
         self.backendBootstrapPlanner = backendBootstrapPlanner
         self.authenticationDiagnosticReader = authenticationDiagnosticReader
         self.offlineMutationQueueStoreOverride = offlineMutationQueueStore
+        self.snapshotUploadWorkStoreOverride = snapshotUploadWorkStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -6463,8 +6469,8 @@ final class AppState: ObservableObject {
 
         self.currentSession = nil
         let initialSessionSnapshotCloudStatusBySessionID = Self.makeSessionSnapshotCloudStatusBySessionID(
-            records: (try? self.localStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? [],
-            retryItems: (try? self.localStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0.2)) ?? []
+            records: (try? self.snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? [],
+            retryItems: (try? self.snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0.2)) ?? []
         )
         self.sessionSnapshotCloudStatusBySessionID = initialSessionSnapshotCloudStatusBySessionID
         self.propertyRowSnapshotCloudStatusByPropertyID = Self.makePropertyRowSnapshotCloudStatusByPropertyID(
@@ -14549,7 +14555,7 @@ final class AppState: ObservableObject {
         )
         let queuedItem: LocalStore.SessionSnapshotUploadRetryWorkItem
         do {
-            queuedItem = try localStore.upsertSessionSnapshotUploadRetryWorkItem(item)
+            queuedItem = try snapshotUploadWorkStore.upsertSessionSnapshotUploadRetryWorkItem(item)
             persistSessionSnapshotCloudStatus(
                 for: queuedItem,
                 status: Self.statusRecordStatus(for: queuedItem.status),
@@ -14919,8 +14925,8 @@ final class AppState: ObservableObject {
     }
 
     private func refreshSessionSnapshotCloudStatusCache() {
-        let records = (try? localStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? []
-        let retryItems = (try? localStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0.2)) ?? []
+        let records = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? []
+        let retryItems = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0.2)) ?? []
         let next = Self.makeSessionSnapshotCloudStatusBySessionID(
             records: records,
             retryItems: retryItems
@@ -14935,8 +14941,8 @@ final class AppState: ObservableObject {
     }
 
     private func refreshLightweightPropertyRowCloudStatusCache(downloadTimeout: TimeInterval = 0.2) {
-        let records = (try? localStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: downloadTimeout)) ?? []
-        let retryItems = (try? localStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: downloadTimeout)) ?? []
+        let records = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: downloadTimeout)) ?? []
+        let retryItems = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: downloadTimeout)) ?? []
         let nextSession = Self.makeSessionSnapshotCloudStatusBySessionID(
             records: records,
             retryItems: retryItems
@@ -15124,7 +15130,7 @@ final class AppState: ObservableObject {
             updatedAt: updatedAt
         )
         do {
-            _ = try localStore.upsertSessionSnapshotUploadStatusRecord(record)
+            _ = try snapshotUploadWorkStore.upsertSessionSnapshotUploadStatusRecord(record)
             logSessionSnapshotCloudStatusPersistence(record)
             refreshSessionSnapshotCloudStatusCache()
         } catch {
@@ -15164,7 +15170,7 @@ final class AppState: ObservableObject {
             updatedAt: generatedAt
         )
         do {
-            _ = try localStore.upsertSessionSnapshotUploadStatusRecord(record)
+            _ = try snapshotUploadWorkStore.upsertSessionSnapshotUploadStatusRecord(record)
             logSessionSnapshotCloudStatusPersistence(record)
             refreshSessionSnapshotCloudStatusCache()
         } catch {
@@ -15293,10 +15299,10 @@ final class AppState: ObservableObject {
         }
         defer { endSessionSnapshotUploadRetryRun() }
 
-        let statusRecords = (try? localStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? []
+        let statusRecords = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? []
         let initialItems: [LocalStore.SessionSnapshotUploadRetryWorkItem]
         do {
-            initialItems = try localStore.fetchSessionSnapshotUploadRetryWorkItems()
+            initialItems = try snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)
         } catch {
             recordDiagnosticsError(error)
             return SessionSnapshotUploadRetryRunSummary(
@@ -15322,7 +15328,7 @@ final class AppState: ObservableObject {
         )
         let activeItems: [LocalStore.SessionSnapshotUploadRetryWorkItem]
         if recoveredMissingRetryCount > 0 {
-            activeItems = (try? localStore.fetchSessionSnapshotUploadRetryWorkItems()) ?? initialItems
+            activeItems = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)) ?? initialItems
         } else {
             activeItems = initialItems
         }
@@ -15334,7 +15340,7 @@ final class AppState: ObservableObject {
             Self.sessionSnapshotRetryItem($0, isSupersededByUploadedStatusRecords: statusRecords)
         }
         for item in supersededUploadedItems {
-            try? localStore.removeSessionSnapshotUploadRetryWorkItem(id: item.id)
+            try? snapshotUploadWorkStore.removeSessionSnapshotUploadRetryWorkItem(id: item.id)
         }
         let activeInitialItems = scopedActiveItems.filter { item in
             !supersededUploadedItems.contains(where: { $0.id == item.id })
@@ -15346,11 +15352,11 @@ final class AppState: ObservableObject {
             normalized.status = .pending
             normalized.updatedAt = now
             normalizedInFlightCount += 1
-            try? localStore.updateSessionSnapshotUploadRetryWorkItem(normalized)
+            try? snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(normalized)
             persistSessionSnapshotCloudStatus(for: normalized, status: .queued, updatedAt: now)
         }
 
-        let fetchedItems = (try? localStore.fetchSessionSnapshotUploadRetryWorkItems()) ?? []
+        let fetchedItems = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)) ?? []
         let items = propertyID.map { propertyID in
             fetchedItems.filter { $0.propertyID == propertyID }
         } ?? fetchedItems
@@ -15388,7 +15394,7 @@ final class AppState: ObservableObject {
                 terminal.status = .terminalFailed
                 terminal.lastError = "local_session_not_found"
                 terminal.updatedAt = now
-                try? localStore.updateSessionSnapshotUploadRetryWorkItem(terminal)
+                try? snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(terminal)
                 persistSessionSnapshotCloudStatus(for: terminal, status: .failed, updatedAt: now)
                 terminalFailedCount += 1
                 continue
@@ -15502,7 +15508,7 @@ final class AppState: ObservableObject {
             )
 
             do {
-                let recovered = try localStore.upsertSessionSnapshotUploadRetryWorkItem(item)
+                let recovered = try snapshotUploadWorkStore.upsertSessionSnapshotUploadRetryWorkItem(item)
                 persistSessionSnapshotCloudStatus(
                     for: recovered,
                     status: .queued,
@@ -15556,7 +15562,7 @@ final class AppState: ObservableObject {
         source: String,
         now: Date
     ) async -> SessionSnapshotUploadResult? {
-        let items = (try? localStore.fetchSessionSnapshotUploadRetryWorkItems()) ?? []
+        let items = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)) ?? []
         guard let item = items.first(where: { $0.id == itemID }) else {
             return nil
         }
@@ -15566,7 +15572,7 @@ final class AppState: ObservableObject {
             terminal.status = .terminalFailed
             terminal.lastError = "local_session_not_found"
             terminal.updatedAt = now
-            try? localStore.updateSessionSnapshotUploadRetryWorkItem(terminal)
+            try? snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(terminal)
             persistSessionSnapshotCloudStatus(for: terminal, status: .failed, updatedAt: now)
             return SessionSnapshotUploadResult(
                 outcome: .failed,
@@ -15759,7 +15765,7 @@ final class AppState: ObservableObject {
         inFlight.lastError = nil
         inFlight.updatedAt = now
         do {
-            inFlight = try localStore.updateSessionSnapshotUploadRetryWorkItem(inFlight)
+            inFlight = try snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(inFlight)
             persistSessionSnapshotCloudStatus(for: inFlight, status: .uploading, updatedAt: now)
         } catch {
             recordDiagnosticsError(error)
@@ -15789,7 +15795,7 @@ final class AppState: ObservableObject {
                 try await uploadSessionSnapshotStorageObject(artifacts.object)
                 inFlight.storageUploadCompleted = true
                 inFlight.updatedAt = Date()
-                inFlight = try localStore.updateSessionSnapshotUploadRetryWorkItem(inFlight)
+                inFlight = try snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(inFlight)
                 recordSessionSnapshotStorageUploadCompleted(
                     snapshotID: inFlight.snapshotID,
                     propertyID: inFlight.propertyID,
@@ -15809,7 +15815,7 @@ final class AppState: ObservableObject {
                 kind: .completed,
                 trigger: inFlight.trigger
             )
-            try? localStore.removeSessionSnapshotUploadRetryWorkItem(id: inFlight.id)
+            try? snapshotUploadWorkStore.removeSessionSnapshotUploadRetryWorkItem(id: inFlight.id)
             persistSessionSnapshotCloudStatus(for: inFlight, status: .uploaded)
             let result = SessionSnapshotUploadResult(
                 outcome: .succeeded,
@@ -15844,7 +15850,7 @@ final class AppState: ObservableObject {
             failed.lastAttemptAt = now
             failed.nextAttemptAt = terminal ? nil : now.addingTimeInterval(offlineReplayBackoffInterval(forAttemptCount: failed.attemptCount))
             failed.updatedAt = Date()
-            try? localStore.updateSessionSnapshotUploadRetryWorkItem(failed)
+            try? snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(failed)
             persistSessionSnapshotCloudStatus(
                 for: failed,
                 status: terminal ? .failed : .retryScheduled,
@@ -16837,7 +16843,7 @@ final class AppState: ObservableObject {
             return item.sessionID == sessionID ||
                 (item.propertyID == propertyID && item.entityType.lowercased() != "property")
         }
-        let hasSnapshotUploadWork = ((try? localStore.fetchSessionSnapshotUploadRetryWorkItems()) ?? [])
+        let hasSnapshotUploadWork = ((try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)) ?? [])
             .contains { $0.sessionID == sessionID }
         return hasQueuedWork || hasSnapshotUploadWork
     }
@@ -39996,6 +40002,7 @@ final class AppState: ObservableObject {
         guard !propertyIDs.isEmpty else { return }
 
         let localStore = localStore
+        let snapshotUploadWorkStore = snapshotUploadWorkStore
         let cloudStatusBySessionID = sessionSnapshotCloudStatusBySessionID
         let propertyStatusByPropertyID = propertyStatusByPropertyID
         let currentUserID = authenticatedSupabaseUser?.id
@@ -40006,6 +40013,7 @@ final class AppState: ObservableObject {
         let batch = await makePropertyRowDetailsHydrationBatch(
             propertyIDs: propertyIDs,
             localStore: localStore,
+            snapshotUploadWorkStore: snapshotUploadWorkStore,
             cloudStatusBySessionID: cloudStatusBySessionID,
             propertyStatusByPropertyID: propertyStatusByPropertyID,
             currentUserID: currentUserID,
@@ -40021,6 +40029,7 @@ final class AppState: ObservableObject {
     private func makePropertyRowDetailsHydrationBatch(
         propertyIDs: [UUID],
         localStore: LocalStore,
+        snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         currentUserID: UUID?,
@@ -40034,6 +40043,7 @@ final class AppState: ObservableObject {
                 let batch = Self.makePropertyRowDetailsHydrationBatchSync(
                     propertyIDs: propertyIDs,
                     localStore: localStore,
+                    snapshotUploadWorkStore: snapshotUploadWorkStore,
                     cloudStatusBySessionID: cloudStatusBySessionID,
                     propertyStatusByPropertyID: propertyStatusByPropertyID,
                     currentUserID: currentUserID,
@@ -40050,6 +40060,7 @@ final class AppState: ObservableObject {
     private static func makePropertyRowDetailsHydrationBatchSync(
         propertyIDs: [UUID],
         localStore: LocalStore,
+        snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID existingCloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         currentUserID: UUID?,
@@ -40059,20 +40070,20 @@ final class AppState: ObservableObject {
         refreshCloudStatus: Bool
     ) -> PropertyRowDetailsHydrationBatch {
         let statusRecords = refreshCloudStatus
-            ? ((try? localStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? [])
+            ? ((try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? [])
             : []
         let retryItems = refreshCloudStatus
-            ? ((try? localStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0.2)) ?? [])
+            ? ((try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0.2)) ?? [])
             : []
         let cloudStatusBySessionID = refreshCloudStatus
             ? makeSessionSnapshotCloudStatusBySessionID(records: statusRecords, retryItems: retryItems)
             : existingCloudStatusBySessionID
         let noZIPStatusRecords = refreshCloudStatus
             ? statusRecords
-            : ((try? localStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0)) ?? [])
+            : ((try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0)) ?? [])
         let noZIPRetryItems = refreshCloudStatus
             ? retryItems
-            : ((try? localStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)) ?? [])
+            : ((try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)) ?? [])
         let archiveSummaries = (try? localStore.fetchSessionArchiveSummaries()) ?? []
 
         let snapshots = propertyIDs.map { propertyID in
@@ -44253,7 +44264,7 @@ final class AppState: ObservableObject {
         )
         suppressedPersistentDataChangeNotificationCount += 1
         do {
-            _ = try localStore.upsertSessionSnapshotUploadStatusRecord(record)
+            _ = try snapshotUploadWorkStore.upsertSessionSnapshotUploadStatusRecord(record)
             logSessionSnapshotCloudStatusPersistence(record)
         } catch {
             suppressedPersistentDataChangeNotificationCount = max(0, suppressedPersistentDataChangeNotificationCount - 1)
@@ -58570,7 +58581,7 @@ final class AppState: ObservableObject {
     }
 
     func _debugSessionSnapshotUploadRetryWorkItemsForTests() throws -> [LocalStore.SessionSnapshotUploadRetryWorkItem] {
-        try localStore.fetchSessionSnapshotUploadRetryWorkItems()
+        try snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)
     }
 
     @MainActor
@@ -60571,7 +60582,7 @@ final class AppState: ObservableObject {
         )
 
         do {
-            let queuedItem = try localStore.upsertSessionSnapshotUploadRetryWorkItem(item)
+            let queuedItem = try snapshotUploadWorkStore.upsertSessionSnapshotUploadRetryWorkItem(item)
             persistSessionSnapshotCloudStatus(for: queuedItem, status: .queued, updatedAt: generatedAt)
             return queuedItem.id
         } catch {
@@ -60817,7 +60828,7 @@ final class AppState: ObservableObject {
             return true
         }
 
-        if let records = try? localStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0),
+        if let records = try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0),
            records.contains(where: {
                $0.propertyID == session.propertyID &&
                $0.sessionID == session.id &&
@@ -60826,7 +60837,7 @@ final class AppState: ObservableObject {
             return true
         }
 
-        if let retryItems = try? localStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0),
+        if let retryItems = try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0),
            retryItems.contains(where: {
                $0.propertyID == session.propertyID &&
                $0.sessionID == session.id &&
@@ -60875,7 +60886,7 @@ final class AppState: ObservableObject {
         if let status = sessionSnapshotCloudStatusBySessionID[session.id] {
             return status.generatedAt
         }
-        if let records = try? localStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0),
+        if let records = try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0),
            let record = records
             .filter({
                 $0.propertyID == session.propertyID &&
