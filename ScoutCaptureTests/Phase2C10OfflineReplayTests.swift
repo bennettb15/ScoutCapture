@@ -1,6 +1,24 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class EmptyOfflineReplayTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
+@MainActor
+private final class PartialOfflineReplayPropertyWriter: PropertyWriteRepository {
+    private(set) var upsertedIDs: [UUID] = []
+
+    func insert(_ record: PropertyWriteRecord) async throws { upsertedIDs.append(record.id) }
+    func upsert(_ record: PropertyWriteRecord) async throws { upsertedIDs.append(record.id) }
+    func updateCaptureProfile(
+        propertyID: UUID, organizationID: UUID, profile: String,
+        updatedBy: UUID?, verify: Bool
+    ) async throws -> [PropertyCaptureProfileWriteResult] { [] }
+    func softDelete(propertyID: UUID) async throws {}
+    func restore(propertyID: UUID) async throws {}
+}
+
 @MainActor
 final class Phase2C10OfflineReplayTests: XCTestCase {
     private struct QueuedPropertyMutationPayloadProbe: Decodable {
@@ -632,6 +650,38 @@ final class Phase2C10OfflineReplayTests: XCTestCase {
         XCTAssertTrue(replayed.didStart)
         XCTAssertEqual(replayed.succeededCount, 1)
         XCTAssertTrue(try fixture.localStore.fetchQueuedMutations().isEmpty)
+    }
+
+    func testReplayKeepsQueuedMutationsWhenWriteAdaptersAreMissing() async throws {
+        let fixture = try makeFixture()
+        defer { tearDownFixture(fixture) }
+        _ = try await createQueuedPropertyMutation(fixture: fixture)
+        _ = try await createQueuedSessionMutation(fixture: fixture)
+
+        let propertyWriter = PartialOfflineReplayPropertyWriter()
+        let replayAppState = AppState(
+            localStore: fixture.localStore,
+            userDefaults: fixture.defaults,
+            environment: [:], bundle: EmptyOfflineReplayTestBundle(),
+            propertyWriteRepository: propertyWriter,
+            disableCloudBackupForTests: true
+        )
+        defer { replayAppState.shutdown() }
+        await configureReplayEnvironment(
+            replayAppState, orgID: fixture.organizationID, clientConfigured: false
+        )
+
+        let summary = await replayAppState._debugPerformOfflineReplayForTests(source: "missing_adapters_test")
+        let queued = try fixture.localStore.fetchQueuedMutations()
+        XCTAssertTrue(summary.didStart)
+        XCTAssertEqual(summary.attemptedCount, 2)
+        XCTAssertEqual(summary.succeededCount, 1)
+        XCTAssertEqual(summary.failedCount, 1)
+        XCTAssertEqual(propertyWriter.upsertedIDs.count, 1)
+        XCTAssertEqual(queued.count, 1)
+        XCTAssertEqual(queued.first?.operation, "upsert_session")
+        XCTAssertEqual(queued.first?.status, .failed)
+        XCTAssertTrue(queued.first?.lastError?.contains("Session writer is unavailable") == true)
     }
 
     func testValidPropertyAndSessionReplayRemainSuccessful() async throws {

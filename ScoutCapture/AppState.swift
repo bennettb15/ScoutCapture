@@ -9953,8 +9953,12 @@ final class AppState: ObservableObject {
         guard let orgID = activeOrganizationID else {
             return offlineReplayNotReadySummary(source: source, reason: "missing_org")
         }
-        guard supabaseClient != nil else {
-            return offlineReplayNotReadySummary(source: source, reason: "missing_client")
+        guard propertyWriteRepository != nil ||
+                sessionWriteRepository != nil ||
+                issueWriteRepository != nil ||
+                propertyShadowWriteOverride != nil ||
+                sessionShadowWriteOverride != nil else {
+            return offlineReplayNotReadySummary(source: source, reason: "missing_write_adapter")
         }
         if requiresAuthentication && (!isAuthenticationReady || authenticatedSupabaseUser == nil) {
             return offlineReplayNotReadySummary(source: source, reason: "authentication")
@@ -31619,6 +31623,20 @@ final class AppState: ObservableObject {
         return lines.joined(separator: "\n")
     }
 
+    enum OfflineReplayDependencyError: LocalizedError, Equatable {
+        case missingPropertyWriter
+        case missingSessionWriter
+
+        var errorDescription: String? {
+            switch self {
+            case .missingPropertyWriter:
+                return "Property writer is unavailable for queued replay."
+            case .missingSessionWriter:
+                return "Session writer is unavailable for queued replay."
+            }
+        }
+    }
+
     private func performQueuedPropertyRemoteWrite(
         property: Property,
         payload: SupabasePropertyPayload
@@ -31627,6 +31645,9 @@ final class AppState: ObservableObject {
             if let propertyShadowWriteOverride {
                 try await propertyShadowWriteOverride(property)
             } else {
+                guard propertyWriteRepository != nil else {
+                    throw OfflineReplayDependencyError.missingPropertyWriter
+                }
                 try await upsertPropertyRowToSupabase(payload)
             }
             recordShadowWriteDiagnostics(entity: .property, succeeded: true)
@@ -31743,6 +31764,12 @@ final class AppState: ObservableObject {
             if let sessionShadowWriteOverride {
                 try await sessionShadowWriteOverride(property, session, metadata)
             } else {
+                guard propertyWriteRepository != nil else {
+                    throw OfflineReplayDependencyError.missingPropertyWriter
+                }
+                guard sessionWriteRepository != nil else {
+                    throw OfflineReplayDependencyError.missingSessionWriter
+                }
                 let canonicalPayload = canonicalQueuedSessionMutationPayload(
                     payload,
                     property: property,
