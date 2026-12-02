@@ -144,6 +144,7 @@ final class RepositoryCompositionTests: XCTestCase {
             activeOrganizationID: orgID, clientConfigured: false
         )
         XCTAssertTrue(injected._debugCaptureProfileSessionWritePathAvailableForTests(orgID: orgID))
+        XCTAssertTrue(injected._debugQueuedPropertyWritePathAvailableForTests(orgID: orgID))
 
         let missing = AppState(
             localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("missing")),
@@ -156,6 +157,7 @@ final class RepositoryCompositionTests: XCTestCase {
             activeOrganizationID: orgID, clientConfigured: false
         )
         XCTAssertFalse(missing._debugCaptureProfileSessionWritePathAvailableForTests(orgID: orgID))
+        XCTAssertFalse(missing._debugQueuedPropertyWritePathAvailableForTests(orgID: orgID))
     }
 
     func testCompositionSharesSwappedDependenciesAndAppConsumesWholeSet() async throws {

@@ -31950,6 +31950,12 @@ final class AppState: ObservableObject {
         )
     }
 
+    private func queuedPropertyWritePathAvailable(for orgID: UUID) -> Bool {
+        propertyShadowWriteOverride != nil ||
+        propertyWriteRepositoryOverride != nil ||
+        (remoteMutationContextAvailable(for: orgID) && propertyWriteRepository != nil)
+    }
+
     private func schedulePhaseBPropertyShadowWrite(for property: Property) {
         guard isPhaseBMetadataShadowWriteEnabled else { return }
         guard let orgID = property.orgId else {
@@ -31977,10 +31983,7 @@ final class AppState: ObservableObject {
                 return
             }
 
-            let canAttemptRemoteWrite =
-                self.propertyShadowWriteOverride != nil ||
-                self.propertyWriteRepositoryOverride != nil ||
-                self.remoteMutationPathAvailable(for: orgID)
+            let canAttemptRemoteWrite = self.queuedPropertyWritePathAvailable(for: orgID)
             guard canAttemptRemoteWrite else {
                 self.enqueueOfflineMutation(queuedMutation, reason: "remote_unavailable")
                 return
@@ -54884,10 +54887,7 @@ final class AppState: ObservableObject {
                     QueuedPropertyMutationPayload.self,
                     from: mutation.payloadData
                 )
-                let canAttemptRemoteWrite =
-                    self.propertyShadowWriteOverride != nil ||
-                    self.propertyWriteRepositoryOverride != nil ||
-                    self.remoteMutationPathAvailable(for: orgID)
+                let canAttemptRemoteWrite = self.queuedPropertyWritePathAvailable(for: orgID)
                 guard canAttemptRemoteWrite else {
                     print(
                         "[PropertyArchive] remote_write_deferred " +
@@ -58798,6 +58798,10 @@ final class AppState: ObservableObject {
             session: session
         )
         return try Self.debugJSONObject(payload)
+    }
+
+    func _debugQueuedPropertyWritePathAvailableForTests(orgID: UUID) -> Bool {
+        queuedPropertyWritePathAvailable(for: orgID)
     }
 
     func _debugCaptureProfileSessionWritePathAvailableForTests(orgID: UUID) -> Bool {
