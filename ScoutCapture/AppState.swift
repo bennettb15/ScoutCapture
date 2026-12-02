@@ -5779,6 +5779,7 @@ final class AppState: ObservableObject {
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
     private let backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding
     private let backendBootstrapPlanner: any BackendBootstrapPlanning
+    private let authenticationDiagnosticReader: any AuthenticationDiagnosticReading
     private var supabaseClient: SupabaseClient? {
         didSet {
             repositorySet = supabaseClient.map {
@@ -6265,6 +6266,7 @@ final class AppState: ObservableObject {
         backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding = SupabaseBackendRuntimeBuilder(),
         backendFeatureFlagLoader: any BackendFeatureFlagLoading = BackendFeatureFlagLoader(),
         backendBootstrapPlanner: any BackendBootstrapPlanning = BackendBootstrapPlanner(),
+        authenticationDiagnosticReader: any AuthenticationDiagnosticReading = RepositoryAuthenticationDiagnosticReader(),
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
@@ -6325,6 +6327,7 @@ final class AppState: ObservableObject {
         self.repositorySetOverride = repositorySetOverride
         self.backendRuntimeBuilder = backendRuntimeBuilder
         self.backendBootstrapPlanner = backendBootstrapPlanner
+        self.authenticationDiagnosticReader = authenticationDiagnosticReader
         self.userDefaults = userDefaults
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
             userDefaults: userDefaults,
@@ -13802,7 +13805,7 @@ final class AppState: ObservableObject {
         if let sessionSnapshotClientAuthPreflightOverride {
             return await sessionSnapshotClientAuthPreflightOverride()
         }
-        return await supabaseClientAuthDiagnostic(supabaseClient)
+        return await authenticationDiagnosticReader.identity(repository: authenticationRepository)
     }
 
 
@@ -32568,14 +32571,14 @@ final class AppState: ObservableObject {
         property: Property?,
         metadata: SessionMetadata
     ) async throws {
-        guard let client = supabaseClient else { return }
+        guard sessionReadRepository != nil else { return }
         guard let actorID = authenticatedSupabaseUser?.id else {
             throw NSError(domain: "ScoutCapture.SupabaseMedia", code: 5, userInfo: [
                 NSLocalizedDescriptionKey: "Cannot ensure Supabase session row without an authenticated actor."
             ])
         }
 
-        let authDiagnostic = await supabaseClientAuthDiagnostic(client)
+        let authDiagnostic = await authenticationDiagnosticReader.identity(repository: authenticationRepository)
         print(
             "[SupabaseSessionEnsure] event=attempt " +
             "strategy=select_then_insert " +
@@ -33077,27 +33080,6 @@ final class AppState: ObservableObject {
         return ensured
     }
 
-    private func supabaseClientAuthDiagnostic(_ client: SupabaseClient?) async -> (
-        userID: String,
-        email: String,
-        error: String
-    ) {
-        guard client != nil, let repository = authenticationRepository else {
-            return ("nil", "nil", "missing_client")
-        }
-
-        do {
-            let user = try await repository.currentUser()
-            return (
-                user.id.uuidString,
-                user.email ?? "nil",
-                "none"
-            )
-        } catch {
-            return ("nil", "nil", error.localizedDescription)
-        }
-    }
-
     private func isDuplicateKeyError(_ error: Error) -> Bool {
         guard let postgrestError = error as? PostgrestError else { return false }
         return postgrestError.code == "23505"
@@ -33257,7 +33239,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        let clientAuth = await supabaseClientAuthDiagnostic(supabaseClient)
+        let clientAuth = await authenticationDiagnosticReader.identity(repository: authenticationRepository)
         let attemptDiagnosticParts = [
             "[PropertyUpsertDiag] event=upsert_attempt ",
             "propertyID=\(payload.id.uuidString) ",
@@ -33335,7 +33317,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        let clientAuth = await supabaseClientAuthDiagnostic(supabaseClient)
+        let clientAuth = await authenticationDiagnosticReader.identity(repository: authenticationRepository)
         print(
             "[PropertyInsertDiag] event=insert_attempt " +
             "propertyID=\(payload.id.uuidString) " +

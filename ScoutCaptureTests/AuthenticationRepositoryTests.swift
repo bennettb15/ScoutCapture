@@ -87,6 +87,22 @@ final class AuthenticationRepositoryTests: XCTestCase {
         )
     }
 
+    func testDiagnosticIdentityUsesRepositoryWithoutBackendClient() async {
+        let user = AuthenticatedUser(id: UUID(), email: "diagnostic@example.com")
+        let repository = FakeAuthenticationRepository(user: user)
+        let reader = RepositoryAuthenticationDiagnosticReader()
+
+        let identity = await reader.identity(repository: repository)
+        XCTAssertEqual(identity.userID, user.id.uuidString)
+        XCTAssertEqual(identity.email, "diagnostic@example.com")
+        XCTAssertEqual(identity.error, "none")
+        let reads = await repository.calls.currentUserReadCount
+        XCTAssertEqual(reads, 1)
+
+        let missing = await reader.identity(repository: nil)
+        XCTAssertEqual(missing.error, "missing_authentication_repository")
+    }
+
     func testInjectedAuthenticationRunsWithoutSupabaseClient() async throws {
         let fake = FakeAuthenticationRepository()
         let appState = makeAppState(repository: fake)
