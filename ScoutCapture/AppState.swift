@@ -6259,6 +6259,10 @@ final class AppState: ObservableObject {
         sessionFileLocator.sessionsFolderURL(propertyID: propertyID)
     }
 
+    func cameraSessionFolderURL(propertyID: UUID, sessionID: UUID) -> URL {
+        sessionFileLocator.sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
+    }
+
     func cameraPersistedBaselineSessionID(propertyID: UUID) -> UUID? {
         let baselineID = (try? propertyCacheStore.fetchProperties())?
             .first(where: { $0.id == propertyID })?.baselineSessionID

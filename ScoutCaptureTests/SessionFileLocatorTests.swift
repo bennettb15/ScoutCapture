@@ -77,6 +77,8 @@ final class SessionFileLocatorTests: XCTestCase {
         )
         XCTAssertEqual(locator.requestedSessionIDs, [sessionID])
         XCTAssertEqual(app.cameraSessionsFolderURL(propertyID: propertyID), customFolder.deletingLastPathComponent())
+        XCTAssertEqual(app.cameraSessionFolderURL(propertyID: propertyID, sessionID: sessionID), customFolder)
+        XCTAssertEqual(locator.requestedSessionIDs, [sessionID, sessionID])
         XCTAssertEqual(app.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID),
                        store.sessionJSONURL(propertyID: propertyID, sessionID: sessionID))
         XCTAssertEqual(app.cameraOriginalsFolderURL(propertyID: propertyID, sessionID: sessionID),

@@ -4446,7 +4446,7 @@ struct ContentView: View {
         }
 
         for fallbackRelativePath in fallbackRelativePaths {
-            if let originalURL = localStore.resolveSessionRelativeFileURL(
+            if let originalURL = appState.cameraSessionRelativeFileURL(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 relativePath: fallbackRelativePath
@@ -4455,8 +4455,8 @@ struct ContentView: View {
             }
         }
 
-        let derivedPath = localStore
-            .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
+        let derivedPath = appState
+            .cameraSessionFolderURL(propertyID: propertyID, sessionID: sessionID)
             .appendingPathComponent(primaryFallbackRelativePath, isDirectory: false)
             .path
         return (derivedPath, "original_derived", primaryFallbackRelativePath, false)
