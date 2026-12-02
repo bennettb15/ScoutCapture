@@ -5886,6 +5886,10 @@ final class AppState: ObservableObject {
     private var issueReclassificationEditor: any IssueReclassificationEditing {
         issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
     }
+    private let sessionCatalogReaderOverride: (any SessionCatalogReading)?
+    private var sessionCatalogReader: any SessionCatalogReading {
+        sessionCatalogReaderOverride ?? LocalSessionCatalogReader(store: localStore)
+    }
     private let sessionArchiveReaderOverride: (any SessionArchiveReading)?
     private var sessionArchiveReader: any SessionArchiveReading {
         sessionArchiveReaderOverride ?? LocalSessionArchiveReader(store: localStore)
@@ -6273,6 +6277,7 @@ final class AppState: ObservableObject {
         snapshotUploadWorkStore: (any SnapshotUploadWorkStoring)? = nil,
         sessionArchiveSnapshotStore: (any SessionArchiveSnapshotStoring)? = nil,
         sessionArchiveReader: (any SessionArchiveReading)? = nil,
+        sessionCatalogReader: (any SessionCatalogReading)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
@@ -6365,6 +6370,7 @@ final class AppState: ObservableObject {
         self.snapshotUploadWorkStoreOverride = snapshotUploadWorkStore
         self.sessionArchiveSnapshotStoreOverride = sessionArchiveSnapshotStore
         self.sessionArchiveReaderOverride = sessionArchiveReader
+        self.sessionCatalogReaderOverride = sessionCatalogReader
         self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
@@ -8990,7 +8996,7 @@ final class AppState: ObservableObject {
         // organization. Local property files can still carry a pre-cutover org ID.
         for property in properties {
             guard canAccessOrganization(property.orgId) else { continue }
-            for session in (try? localStore.fetchSessions(propertyID: property.id)) ?? []
+            for session in (try? sessionCatalogReader.fetchSessions(propertyID: property.id)) ?? []
                 where session.status == .draft && session.deletedAt == nil {
                 scheduleDraftCheckpoint(propertyID: property.id, sessionID: session.id, delay: 3)
             }
@@ -9002,7 +9008,7 @@ final class AppState: ObservableObject {
         guard isNetworkAvailable,
               !requiresAuthentication || (isAuthenticationReady && isOrganizationContextReady),
               canAccessProperty(propertyID),
-              let session = (try? localStore.fetchSessions(propertyID: propertyID))?
+              let session = (try? sessionCatalogReader.fetchSessions(propertyID: propertyID))?
                 .first(where: { $0.id == sessionID && $0.status == .draft && $0.deletedAt == nil }),
               var metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
               let property = properties.first(where: { $0.id == propertyID }),
@@ -9219,7 +9225,7 @@ final class AppState: ObservableObject {
                 )
             }
 
-            let sessions = ((try? localStore.fetchSessions(propertyID: property.id)) ?? [])
+            let sessions = ((try? sessionCatalogReader.fetchSessions(propertyID: property.id)) ?? [])
                 .sorted {
                     if $0.startedAt != $1.startedAt { return $0.startedAt < $1.startedAt }
                     return $0.id.uuidString < $1.id.uuidString
@@ -9747,7 +9753,7 @@ final class AppState: ObservableObject {
 
             let endedAt = record.completedAt.flatMap(parseSupabaseDateString)
             let normalizedStatus = record.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let existingSession = ((try? localStore.fetchSessionsForCacheBuild(propertyID: record.propertyID)) ?? [])
+            let existingSession = ((try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: record.propertyID)) ?? [])
                 .first(where: { $0.id == record.id })
             let remoteIsFinal = isFinalRemoteSessionState(
                 status: normalizedStatus,
@@ -10888,7 +10894,7 @@ final class AppState: ObservableObject {
         var items: [MediaDiagnosticItem] = []
 
         for property in properties {
-            let sessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
+            let sessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
             for session in sessions {
                 guard let metadata = try? localStore.loadSessionMetadata(
                     propertyID: property.id,
@@ -10968,7 +10974,7 @@ final class AppState: ObservableObject {
         var shots: [LocalDivergenceShot] = []
 
         for property in properties {
-            let propertySessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
+            let propertySessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
             sessions.append(contentsOf: propertySessions)
             for session in propertySessions {
                 guard let metadata = try? localStore.loadSessionMetadata(
@@ -13226,7 +13232,7 @@ final class AppState: ObservableObject {
         var missingOrUnreadableCount = 0
 
         for property in properties {
-            let sessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
+            let sessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
             for session in sessions {
                 do {
                     let envelope = try makeSessionSnapshotEnvelope(
@@ -13900,7 +13906,7 @@ final class AppState: ObservableObject {
         }
 
         for property in activeLocalProperties {
-            let localSessions = ((try? localStore.fetchSessionsForCacheBuild(propertyID: property.id)) ?? [])
+            let localSessions = ((try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: property.id)) ?? [])
                 .filter { $0.deletedAt == nil }
 
             guard !localSessions.isEmpty else {
@@ -15068,7 +15074,7 @@ final class AppState: ObservableObject {
         var reconciled = 0
         for record in exportedRecords {
             guard let sessionID = record.lastExportedSessionID else { continue }
-            let sessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: record.propertyID)) ?? []
+            let sessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: record.propertyID)) ?? []
             guard var session = sessions.first(where: { $0.id == sessionID }) else { continue }
 
             let noZIPCompletedStatus =
@@ -15925,7 +15931,7 @@ final class AppState: ObservableObject {
         if let currentSession, currentSession.propertyID == propertyID, currentSession.id == sessionID {
             return currentSession
         }
-        if let session = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))
+        if let session = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID))
             .flatMap({ sessions in sessions.first { $0.id == sessionID } }) {
             return session
         }
@@ -16677,7 +16683,7 @@ final class AppState: ObservableObject {
                     candidate = verified
                 }
                 let metadata = candidate.metadata
-                if var session = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+                if var session = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID))?
                     .first(where: { $0.id == row.sessionID }) {
                     if session.sessionType != metadata.sessionType ||
                         session.fullDocumentationMode != metadata.fullDocumentationMode {
@@ -17038,7 +17044,7 @@ final class AppState: ObservableObject {
                 sessionID: sessionID
             )
         }
-        let existingSessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
+        let existingSessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
         let existingSession = existingSessions.first { $0.id == sessionID }
         let snapshotSession = Session(
             id: sessionID,
@@ -17155,7 +17161,7 @@ final class AppState: ObservableObject {
         snapshotShots: [ShotMetadata],
         propertyID: UUID
     ) throws {
-        let propertyIssueLinkedGuidedShots = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let propertyIssueLinkedGuidedShots = ((try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? [])
             .flatMap { session -> [ShotMetadata] in
                 guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
                     return []
@@ -17984,7 +17990,7 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         sessionID: UUID
     ) -> SessionSnapshotRestoreLocalComparison {
-        let session = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))
+        let session = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID))
             .flatMap { sessions in sessions.first { $0.id == sessionID } }
         guard let session else {
             return SessionSnapshotRestoreLocalComparison(
@@ -19173,7 +19179,7 @@ final class AppState: ObservableObject {
                 ))
             }
 
-            let sessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
+            let sessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
             let localSessionIDs = Set(sessions.map(\.id))
             let guidedRows = (try? localStore.fetchGuidedShots(propertyID: property.id)) ?? []
             for guided in guidedRows {
@@ -19441,7 +19447,7 @@ final class AppState: ObservableObject {
     private func completenessDuplicateShotSessionIDs(properties: [Property]) -> [UUID: Set<UUID>] {
         var sessionIDsByShotID: [UUID: Set<UUID>] = [:]
         for property in properties where property.deletedAt == nil {
-            let sessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
+            let sessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
             for session in sessions where session.deletedAt == nil {
                 guard let metadata = try? localStore.loadSessionMetadata(propertyID: property.id, sessionID: session.id) else {
                     continue
@@ -21889,7 +21895,7 @@ final class AppState: ObservableObject {
             ((try? propertyCacheStore.fetchProperties()) ?? allProperties).first { $0.id == targetID }
         }
         let session = propertyID.flatMap { targetPropertyID in
-            ((try? localStore.fetchSessionsForCacheBuild(propertyID: targetPropertyID)) ?? sessionIndexByProperty[targetPropertyID] ?? [])
+            ((try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: targetPropertyID)) ?? sessionIndexByProperty[targetPropertyID] ?? [])
                 .first { session in
                     guard let sessionID else { return true }
                     return session.id == sessionID
@@ -32979,7 +32985,7 @@ final class AppState: ObservableObject {
             )
             return
         }
-        let owningSessionID = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let owningSessionID = ((try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? [])
             .first { session in
                 (try? localStore.loadSessionMetadata(
                     propertyID: propertyID, sessionID: session.id
@@ -33618,7 +33624,7 @@ final class AppState: ObservableObject {
                 message: "organization_context_not_verified"
             )
         }
-        let localSession = ((try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? sessionIndexByProperty[propertyID] ?? [])
+        let localSession = ((try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? sessionIndexByProperty[propertyID] ?? [])
             .first { $0.id == sessionID }
         guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
             return NormalizedBackfillEntityResult(
@@ -34403,7 +34409,7 @@ final class AppState: ObservableObject {
                 isSealed: record.isSealed,
                 firstDeliveredAt: record.firstDeliveredAt
             ) else { continue }
-            guard let existing = ((try? localStore.fetchSessionsForCacheBuild(propertyID: record.propertyID)) ?? [])
+            guard let existing = ((try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: record.propertyID)) ?? [])
                 .first(where: { $0.id == record.id }) else {
                 clearSessionLockDisplayState(
                     propertyID: record.propertyID,
@@ -34791,7 +34797,7 @@ final class AppState: ObservableObject {
         for propertyID in propertyIDs {
             propertySessionOccupancyByPropertyID.removeValue(forKey: propertyID)
             let cachedSessions = allSessionIndexByProperty[propertyID] ?? []
-            let fetchedSessions = (try? localStore.fetchSessions(propertyID: propertyID)) ?? []
+            let fetchedSessions = (try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? []
             let sessionIDs = Set(cachedSessions.map(\.id)).union(fetchedSessions.map(\.id))
             for sessionID in sessionIDs {
                 sessionCoordinationStateBySessionID.removeValue(forKey: sessionID)
@@ -36249,7 +36255,7 @@ final class AppState: ObservableObject {
                 continue
             }
 
-            let localSessions = try localStore.fetchSessions(propertyID: property.id)
+            let localSessions = try sessionCatalogReader.fetchSessions(propertyID: property.id)
                 .sorted { $0.startedAt < $1.startedAt }
             for session in localSessions {
                 let metadata = try localStore.loadSessionMetadata(propertyID: property.id, sessionID: session.id)
@@ -36845,7 +36851,7 @@ final class AppState: ObservableObject {
                     throw LegacyMigrationStep2AError.localPropertyMissing(propertyID)
                 }
 
-                let localSessions = try localStore.fetchSessions(propertyID: propertyID)
+                let localSessions = try sessionCatalogReader.fetchSessions(propertyID: propertyID)
                 guard let localSession = localSessions.first(where: { $0.id == sessionID }) else {
                     let message = LegacyMigrationStep2AError.localSessionMissing(sessionID).localizedDescription
                     try markEntityFailure(
@@ -40023,6 +40029,7 @@ final class AppState: ObservableObject {
 
         let localStore = localStore
         let sessionArchiveReader = sessionArchiveReader
+        let sessionCatalogReader = sessionCatalogReader
         let snapshotUploadWorkStore = snapshotUploadWorkStore
         let cloudStatusBySessionID = sessionSnapshotCloudStatusBySessionID
         let propertyStatusByPropertyID = propertyStatusByPropertyID
@@ -40035,6 +40042,7 @@ final class AppState: ObservableObject {
             propertyIDs: propertyIDs,
             localStore: localStore,
             sessionArchiveReader: sessionArchiveReader,
+            sessionCatalogReader: sessionCatalogReader,
             snapshotUploadWorkStore: snapshotUploadWorkStore,
             cloudStatusBySessionID: cloudStatusBySessionID,
             propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40052,6 +40060,7 @@ final class AppState: ObservableObject {
         propertyIDs: [UUID],
         localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
+        sessionCatalogReader: any SessionCatalogReading,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40067,6 +40076,7 @@ final class AppState: ObservableObject {
                     propertyIDs: propertyIDs,
                     localStore: localStore,
                     sessionArchiveReader: sessionArchiveReader,
+                    sessionCatalogReader: sessionCatalogReader,
                     snapshotUploadWorkStore: snapshotUploadWorkStore,
                     cloudStatusBySessionID: cloudStatusBySessionID,
                     propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40085,6 +40095,7 @@ final class AppState: ObservableObject {
         propertyIDs: [UUID],
         localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
+        sessionCatalogReader: any SessionCatalogReading,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID existingCloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40116,6 +40127,7 @@ final class AppState: ObservableObject {
                 propertyID: propertyID,
                 localStore: localStore,
                 sessionArchiveReader: sessionArchiveReader,
+                sessionCatalogReader: sessionCatalogReader,
                 cloudStatusBySessionID: cloudStatusBySessionID,
                 propertyStatusByPropertyID: propertyStatusByPropertyID,
                 statusRecords: noZIPStatusRecords,
@@ -40139,6 +40151,7 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         localStore: LocalStore,
         sessionArchiveReader: any SessionArchiveReading,
+        sessionCatalogReader: any SessionCatalogReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
@@ -40150,7 +40163,7 @@ final class AppState: ObservableObject {
         reExportWindowDays: Int,
         includeCloudRowStatus: Bool
     ) -> PropertyRowDetailsSnapshot {
-        let sessions = loadAndNormalizeSessions(propertyID: propertyID, localStore: localStore)
+        let sessions = loadAndNormalizeSessions(propertyID: propertyID, sessionCatalogReader: sessionCatalogReader)
         let activeSessions = uniqueSessionsByID(sessions)
             .filter { $0.deletedAt == nil }
         let latestDraft = latestVisibleDraft(
@@ -42066,7 +42079,7 @@ final class AppState: ObservableObject {
         if let openingSnapshot {
             shots = openingSnapshot.sessionShots
         } else {
-            let sessionIDs = Set([sessionID] + (((try? localStore.fetchSessions(propertyID: propertyID)) ?? []).map(\.id)))
+            let sessionIDs = Set([sessionID] + (((try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? []).map(\.id)))
             shots = sessionIDs.flatMap { id in
                 (try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: id))?.shots ?? []
             }
@@ -46447,7 +46460,7 @@ final class AppState: ObservableObject {
                   authoritative.draftSessionID == sessionID,
                   (authoritative.ownerUserID ?? authoritative.updatedBy) == actorID,
                   normalizedSupabaseText(authoritative.ownerDeviceID) == currentDeviceIdentifier(),
-                  let session = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+                  let session = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID))?
                     .first(where: { $0.id == sessionID && reusableDraftSession($0) }),
                   let metadata = try? localStore.loadSessionMetadata(
                     propertyID: propertyID, sessionID: sessionID
@@ -46546,7 +46559,7 @@ final class AppState: ObservableObject {
             )
         }
 
-        let localSessionStart = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+        let localSessionStart = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID))?
             .first(where: { $0.id == summary.sessionID && $0.status == .draft })?.startedAt
         let savedCaptureRecords = fastRuntimeDraftResumeReader.loadShots(at: metadataURL)
         let firstSavedCapture = savedCaptureRecords
@@ -46659,7 +46672,7 @@ final class AppState: ObservableObject {
             return nil
         }
         do {
-            let allSessions = try localStore.fetchSessions(propertyID: propertyID)
+            let allSessions = try sessionCatalogReader.fetchSessions(propertyID: propertyID)
 #if DEBUG
             print("[FastLaneRecovery] indexed_sessions property=\(propertyID.uuidString.prefix(8)) count=\(allSessions.count) states=\(allSessions.map { "\($0.status.rawValue):\($0.isSealed ? 1 : 0)" }.joined(separator: ","))")
 #endif
@@ -47288,7 +47301,7 @@ final class AppState: ObservableObject {
         guard canAccessProperty(propertyID),
               let organizationID = activeOrganizationID,
               let reader = sessionReadRepository,
-              var session = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+              var session = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID))?
                 .first(where: { $0.id == sessionID && $0.status == .draft && !$0.isSealed }),
               let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
               metadata.status == .draft, !metadata.isSealed else { return }
@@ -47337,7 +47350,7 @@ final class AppState: ObservableObject {
         guard canAccessProperty(propertyID) else { return nil }
         let inheritedCaptureProfile = properties.first(where: { $0.id == propertyID })?.captureProfile ??
             allProperties.first(where: { $0.id == propertyID })?.captureProfile
-        let storedSession = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID))?
+        let storedSession = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID))?
             .first(where: { $0.id == sessionID && $0.status == .draft && !$0.isSealed && $0.deletedAt == nil })
         let restoredMetadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
         let verifiedDraftMetadata = restoredMetadata.flatMap { metadata -> SessionMetadata? in
@@ -53426,7 +53439,7 @@ final class AppState: ObservableObject {
                 metadata: metadata
             )
 
-            let localSessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
+            let localSessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
             let baseSession = localSessions.first(where: { $0.id == sessionID }) ??
                 (currentSession?.id == sessionID ? currentSession : nil)
             if var session = baseSession {
@@ -53624,7 +53637,7 @@ final class AppState: ObservableObject {
                             propertyID: propertyID,
                             sessionID: sessionID
                         )
-                        let localSessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
+                        let localSessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
                         let baseSession = localSessions.first(where: { $0.id == sessionID }) ??
                             (currentSession?.id == sessionID ? currentSession : nil)
                         guard let baseSession else {
@@ -53935,7 +53948,7 @@ final class AppState: ObservableObject {
                 result.skipped += 1
             }
 
-            let localSessions = (try? localStore.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
+            let localSessions = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: property.id)) ?? []
             for session in localSessions where session.deletedAt == nil {
                 result.sessionsScanned += 1
                 let sessionProfileState = localSessionCaptureProfileScanState(
@@ -54693,7 +54706,7 @@ final class AppState: ObservableObject {
         guard canAccessProperty(propertyID) else {
             return PropertyDataCounts(sessions: 0, guided: 0, observations: 0)
         }
-        let sessions = (try? localStore.fetchSessions(propertyID: propertyID).count) ?? 0
+        let sessions = (try? sessionCatalogReader.fetchSessions(propertyID: propertyID).count) ?? 0
         let guided = (try? localStore.fetchGuidedShots(propertyID: propertyID).count) ?? 0
         let observations = (try? localStore.fetchObservations(propertyID: propertyID).count) ?? 0
         return PropertyDataCounts(sessions: sessions, guided: guided, observations: observations)
@@ -55157,7 +55170,7 @@ final class AppState: ObservableObject {
         guidedShots: [GuidedShot]
     ) -> [OperationalMediaHydrationRequest] {
         guard canAccessProperty(propertyID), !guidedShots.isEmpty else { return [] }
-        let sessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let sessions = ((try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? [])
             .sorted { $0.startedAt > $1.startedAt }
 
         var requests = Set<OperationalMediaHydrationRequest>()
@@ -55226,7 +55239,7 @@ final class AppState: ObservableObject {
         observations: [Observation]
     ) -> [OperationalMediaHydrationRequest] {
         guard canAccessProperty(propertyID), !observations.isEmpty else { return [] }
-        let sessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let sessions = ((try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? [])
             .sorted { $0.startedAt > $1.startedAt }
         let resolvedReferences = fastRuntimeResolvedIssueReferencesByObservationID(
             propertyID: propertyID,
@@ -55400,7 +55413,7 @@ final class AppState: ObservableObject {
             }
         }
         if sessionIDs.isEmpty,
-           let session = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+           let session = ((try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? [])
             .sorted(by: { $0.startedAt > $1.startedAt })
             .first {
             sessionIDs.append(session.id)
@@ -55824,7 +55837,7 @@ final class AppState: ObservableObject {
             throw SessionSoftDeleteError.activeSession
         }
         guard canAccessProperty(propertyID),
-              let existing = ((try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? [])
+              let existing = ((try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? [])
                 .first(where: { $0.id == sessionID }) else {
             throw SessionSoftDeleteError.sessionNotFound
         }
@@ -55993,7 +56006,7 @@ final class AppState: ObservableObject {
               sessionDeletePreflightLockIsStale(sessionRecord),
               currentSession?.id != sessionID,
               let property = properties.first(where: { $0.id == propertyID }) ?? allProperties.first(where: { $0.id == propertyID }),
-              let session = ((try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []).first(where: { $0.id == sessionID }),
+              let session = ((try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []).first(where: { $0.id == sessionID }),
               let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
             return false
         }
@@ -57202,7 +57215,7 @@ final class AppState: ObservableObject {
         if let cached = sessionIndexByProperty[propertyID] {
             return Self.uniqueSessionsByID(cached).filter { $0.deletedAt == nil }
         }
-        let fetched = (try? localStore.fetchSessions(propertyID: propertyID)) ?? []
+        let fetched = (try? sessionCatalogReader.fetchSessions(propertyID: propertyID)) ?? []
         return Self.uniqueSessionsByID(fetched)
             .filter { $0.deletedAt == nil }
             .sorted { $0.startedAt < $1.startedAt }
@@ -59741,12 +59754,15 @@ final class AppState: ObservableObject {
     }
 
     private func loadAndNormalizeSessions(propertyID: UUID) -> [Session] {
-        let fetched = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
+        let fetched = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
         return Self.uniqueSessionsByID(fetched).sorted { $0.startedAt < $1.startedAt }
     }
 
-    private static func loadAndNormalizeSessions(propertyID: UUID, localStore: LocalStore) -> [Session] {
-        let fetched = (try? localStore.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
+    private static func loadAndNormalizeSessions(
+        propertyID: UUID,
+        sessionCatalogReader: any SessionCatalogReading
+    ) -> [Session] {
+        let fetched = (try? sessionCatalogReader.fetchSessionsForCacheBuild(propertyID: propertyID)) ?? []
         return uniqueSessionsByID(fetched).sorted { $0.startedAt < $1.startedAt }
     }
 
@@ -60674,7 +60690,7 @@ final class AppState: ObservableObject {
             if recentlyActivated {
                 skippedRecentActivation += 1
             }
-            let propertySessions = (try? localStore.fetchSessions(propertyID: property.id)) ?? []
+            let propertySessions = (try? sessionCatalogReader.fetchSessions(propertyID: property.id)) ?? []
             for session in propertySessions {
                 scanned += 1
                 if session.id == excludingSessionID { continue }
@@ -60900,7 +60916,7 @@ final class AppState: ObservableObject {
         if let session = sessions(for: propertyID).first(where: { $0.id == sessionID }) {
             return session
         }
-        return (try? localStore.fetchSessions(propertyID: propertyID))?
+        return (try? sessionCatalogReader.fetchSessions(propertyID: propertyID))?
             .first(where: { $0.id == sessionID && $0.deletedAt == nil })
     }
 
