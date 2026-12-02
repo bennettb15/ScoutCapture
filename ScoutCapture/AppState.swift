@@ -4765,24 +4765,13 @@ final class AppState: ObservableObject {
         let angleIndex: Int
     }
 
-    struct FastRuntimePrototypeCaptureTimings: Equatable {
-        let storageMilliseconds: Double
-        let fileWriteMilliseconds: Double
-        let metadataMilliseconds: Double
-        let totalMilliseconds: Double
-    }
+    typealias FastRuntimePrototypeCaptureTimings = FastRuntimeCaptureTimings
 
     typealias FastRuntimeCaptureMetadataContext = FastRuntimeCaptureMetadata
 
     typealias FastRuntimePrototypeShotRecord = FastRuntimeShotRecord
 
-    struct FastRuntimePrototypeCaptureSaveResult: Equatable {
-        let success: Bool
-        let shot: FastRuntimePrototypeShotRecord?
-        let storageRoot: URL?
-        let errorMessage: String?
-        let timings: FastRuntimePrototypeCaptureTimings
-    }
+    typealias FastRuntimePrototypeCaptureSaveResult = FastRuntimeCaptureSaveResult
 
     struct FastRuntimeDraftSummary: Codable, Equatable, Identifiable {
         var id: UUID { sessionID }
@@ -42080,11 +42069,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    struct FastRuntimeCaptureProjectionTimings {
-        let guidedMilliseconds: Double
-        let flaggedMilliseconds: Double
-        let sessionMetadataMilliseconds: Double
-    }
+    typealias FastRuntimeCaptureProjectionTimings = FastRuntimeProjectionTimings
 
     @discardableResult
     func projectFastRuntimeCaptureToLocalCameraState(

@@ -23978,8 +23978,8 @@ private struct FastRuntimePreviewCaptureTiming {
     let projectionFinishedAt: Date?
     let pruningFinishedAt: Date?
     let savedAt: Date?
-    let saveResult: AppState.FastRuntimePrototypeCaptureSaveResult?
-    let projectionTimings: AppState.FastRuntimeCaptureProjectionTimings?
+    let saveResult: FastRuntimeCaptureSaveResult?
+    let projectionTimings: FastRuntimeProjectionTimings?
     let uiPhases: FastRuntimePreviewUIPhases?
 
     var hapticMilliseconds: Double {
