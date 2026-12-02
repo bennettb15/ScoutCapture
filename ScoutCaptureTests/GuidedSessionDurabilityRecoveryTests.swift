@@ -15,6 +15,17 @@ private final class RecordingCapturedShotMetadataWriter: CapturedShotMetadataWri
         try store.upsertShotMetadata(shot)
     }
 
+    func persistCapturedShot(
+        _ shot: ShotMetadata, propertyID: UUID, sessionID: UUID,
+        captureProfile: CaptureProfile, replaceGuidedKey: Bool
+    ) throws -> Int {
+        upsertedShotIDs.append(shot.shotID)
+        return try LocalCapturedShotMetadataWriter(store: store).persistCapturedShot(
+            shot, propertyID: propertyID, sessionID: sessionID,
+            captureProfile: captureProfile, replaceGuidedKey: replaceGuidedKey
+        )
+    }
+
     func appendRestoredShot(_ shot: ShotMetadata, propertyID: UUID, sessionID: UUID) throws {
         try store.upsertShot(propertyID: propertyID, sessionID: sessionID, shot: shot, matchMode: .append)
     }
@@ -29,6 +40,57 @@ private final class RecordingCapturedShotMetadataWriter: CapturedShotMetadataWri
 
 @MainActor
 final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
+    func testCapturedShotPortPreservesAppendRetakeAndProfile() throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("CapturedShotPort-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "CapturedShotPort-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LocalStore(testStorageRootURL: root)
+        let property = try store.createProperty(Property(name: "Captured shot port"))
+        let session = Session(propertyID: property.id)
+        _ = try store.upsertSession(session)
+        try store.ensureSessionMetadata(for: session)
+        let writer = RecordingCapturedShotMetadataWriter(store: store)
+        let app = AppState(
+            localStore: store, userDefaults: defaults,
+            capturedShotMetadataWriter: writer, disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+
+        func shot(id: UUID, filename: String) -> ShotMetadata {
+            ShotMetadata(
+                shotID: id, propertyID: property.id, sessionID: session.id,
+                createdAt: Date(), updatedAt: Date(), building: "B1", elevation: "North",
+                detailType: "Overview", angleIndex: 1,
+                shotKey: ShotMetadata.makeShotKey(building: "B1", elevation: "North", detailType: "Overview", angleIndex: 1),
+                isGuided: true, isFlagged: false, issueID: nil, issueStatus: nil,
+                noteText: nil, noteCategory: nil, originalFilename: filename,
+                originalRelativePath: "Originals/\(filename)", originalByteSize: 1,
+                stampedFilename: nil, stampedRelativePath: nil, captureMode: nil,
+                lens: nil, exifOrientation: nil, latitude: nil, longitude: nil,
+                accuracyMeters: nil, imageWidth: nil, imageHeight: nil
+            )
+        }
+
+        let first = shot(id: UUID(), filename: "first.jpg")
+        XCTAssertEqual(try app.cameraPersistCapturedShot(
+            first, propertyID: property.id, sessionID: session.id,
+            captureProfile: .residential, replaceGuidedKey: false
+        ), 1)
+        let replacement = shot(id: UUID(), filename: "replacement.jpg")
+        XCTAssertEqual(try app.cameraPersistCapturedShot(
+            replacement, propertyID: property.id, sessionID: session.id,
+            captureProfile: .commercial, replaceGuidedKey: true
+        ), 1)
+        let persisted = try store.loadSessionMetadata(propertyID: property.id, sessionID: session.id)
+        XCTAssertEqual(persisted.shots.count, 1)
+        XCTAssertEqual(persisted.shots.first?.originalFilename, "replacement.jpg")
+        XCTAssertEqual(persisted.captureProfile, CaptureProfile.commercial.rawValue)
+        XCTAssertEqual(writer.upsertedShotIDs, [first.shotID, replacement.shotID])
+    }
+
     func testUploadedFastCameraCompletionDoesNotRemainAnOpenDraft() {
         XCTAssertTrue(AppState.uploadedCompletionTriggerFinalizesDraft("fast_lane_complete"))
         XCTAssertTrue(AppState.uploadedCompletionTriggerFinalizesDraft("completeCurrentSessionWithoutZIP"))

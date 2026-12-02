@@ -20,6 +20,11 @@ private final class RecordingRestoredShotWriter: CapturedShotMetadataWriting {
 
     func upsertShotMetadata(_ shot: ShotMetadata) throws {}
 
+    func persistCapturedShot(
+        _ shot: ShotMetadata, propertyID: UUID, sessionID: UUID,
+        captureProfile: CaptureProfile, replaceGuidedKey: Bool
+    ) throws -> Int { 0 }
+
     func appendRestoredShot(_ shot: ShotMetadata, propertyID: UUID, sessionID: UUID) throws {
         XCTAssertEqual(shot.propertyID, propertyID)
         XCTAssertEqual(shot.sessionID, sessionID)

@@ -11054,18 +11054,11 @@ extension ContentView {
         metadata.stampedRelativePath = "Stamped/\(readableStampedName)"
 
         do {
-            let matchMode: LocalStore.ShotUpsertMatchMode = (isGuidedRetakeCapture && isGuided)
-                ? .replaceGuidedKey
-                : .append
-            try localStore.upsertShot(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                shot: metadata,
-                matchMode: matchMode
+            let shotsCount = try appState.cameraPersistCapturedShot(
+                metadata, propertyID: propertyID, sessionID: sessionID,
+                captureProfile: captureProfile,
+                replaceGuidedKey: isGuidedRetakeCapture && isGuided
             )
-            var updated = try localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
-            updated.captureProfile = captureProfile.rawValue
-            try localStore.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: updated)
             sessionCaptureProfileLocked = true
             let originalsURL = appState.cameraOriginalsFolderURL(propertyID: propertyID, sessionID: sessionID)
             let originalsItems = (try? FileManager.default.contentsOfDirectory(
@@ -11078,7 +11071,7 @@ extension ContentView {
                 return lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || lower.hasSuffix(".heic") || lower.hasSuffix(".heif")
             }.count
 #if DEBUG
-            print("[Session] shotsCount=\(updated.shots.count) originalsCount=\(originalsCount)")
+            print("[Session] shotsCount=\(shotsCount) originalsCount=\(originalsCount)")
 #endif
             appState.scheduleShotMetadataSupabaseWriteIfNeeded(
                 propertyID: propertyID,

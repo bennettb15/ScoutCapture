@@ -6273,6 +6273,16 @@ final class AppState: ObservableObject {
         )
     }
 
+    func cameraPersistCapturedShot(
+        _ shot: ShotMetadata, propertyID: UUID, sessionID: UUID,
+        captureProfile: CaptureProfile, replaceGuidedKey: Bool
+    ) throws -> Int {
+        try capturedShotMetadataWriter.persistCapturedShot(
+            shot, propertyID: propertyID, sessionID: sessionID,
+            captureProfile: captureProfile, replaceGuidedKey: replaceGuidedKey
+        )
+    }
+
     func cameraPersistedBaselineSessionID(propertyID: UUID) -> UUID? {
         let baselineID = (try? propertyCacheStore.fetchProperties())?
             .first(where: { $0.id == propertyID })?.baselineSessionID
