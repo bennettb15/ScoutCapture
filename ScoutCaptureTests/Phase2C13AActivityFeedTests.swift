@@ -152,7 +152,6 @@ final class Phase2C13AActivityFeedTests: XCTestCase {
                     orgID: overrideOrgID,
                     sessionID: sessionID,
                     eventType: "session.started",
-                    payload: [:],
                     createdAt: Date(timeIntervalSinceReferenceDate: 400),
                     displayTitle: "Session started",
                     displaySubtitle: "For ALDI"

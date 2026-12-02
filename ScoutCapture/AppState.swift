@@ -4416,16 +4416,7 @@ final class AppState: ObservableObject {
         var occupiedAt: Date?
     }
 
-    struct ActivityFeedItem: Equatable, Identifiable {
-        let id: UUID
-        let orgID: UUID
-        let sessionID: UUID?
-        let eventType: String
-        let payload: [String: AnyJSON]
-        let createdAt: Date
-        let displayTitle: String
-        let displaySubtitle: String
-    }
+    typealias ActivityFeedItem = ActivityFeedEntry
 
     private struct LocalActivityFeedRecord: Codable {
         let id: UUID
@@ -7949,7 +7940,6 @@ final class AppState: ObservableObject {
             orgID: orgID,
             sessionID: sessionID,
             eventType: eventType,
-            payload: payload,
             createdAt: createdAt,
             displayTitle: title,
             displaySubtitle: subtitle

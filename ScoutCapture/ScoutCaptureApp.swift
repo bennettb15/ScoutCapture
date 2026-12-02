@@ -2976,7 +2976,7 @@ struct SessionHubView: View {
         @Environment(\.colorScheme) private var colorScheme
         let orgID: UUID
 
-        @State private var items: [AppState.ActivityFeedItem] = []
+        @State private var items: [ActivityFeedEntry] = []
         @State private var isLoading: Bool = true
         @State private var errorMessage: String?
 
