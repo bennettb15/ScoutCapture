@@ -1,9 +1,14 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class EmptyPropertyWriterTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
 @MainActor
 private final class RecordingPropertyWriter: PropertyWriteRepository {
     private(set) var upserts: [PropertyWriteRecord] = []
+    private(set) var captureProfileUpdates: [(UUID, String)] = []
 
     func insert(_ record: PropertyWriteRecord) async throws {
         upserts.append(record)
@@ -20,7 +25,8 @@ private final class RecordingPropertyWriter: PropertyWriteRepository {
         updatedBy: UUID?,
         verify: Bool
     ) async throws -> [PropertyCaptureProfileWriteResult] {
-        []
+        captureProfileUpdates.append((propertyID, profile))
+        return []
     }
 
     func softDelete(propertyID: UUID) async throws {}
@@ -28,6 +34,44 @@ private final class RecordingPropertyWriter: PropertyWriteRepository {
 }
 
 final class PropertyWriteRepositoryTests: XCTestCase {
+    @MainActor
+    func testCaptureProfileUpdateRequiresAndUsesPropertyWriter() async throws {
+        let suite = "PropertyCaptureProfileWriter-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "supabase_enabled")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let propertyID = UUID(), orgID = UUID()
+        let missing = AppState(
+            localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("missing")),
+            userDefaults: defaults, environment: [:], bundle: EmptyPropertyWriterTestBundle(),
+            disableCloudBackupForTests: true
+        )
+        defer { missing.shutdown() }
+        do {
+            try await missing._debugUpdatePropertyCaptureProfileForTests(
+                propertyID: propertyID, orgID: orgID, profile: .residential
+            )
+            XCTFail("Expected missing property writer")
+        } catch let error as AppState.RemoteWriteAdapterError {
+            XCTAssertEqual(error, .missingPropertyWriter)
+        }
+
+        let writer = RecordingPropertyWriter()
+        let injected = AppState(
+            localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("injected")),
+            userDefaults: defaults, environment: [:], bundle: EmptyPropertyWriterTestBundle(),
+            propertyWriteRepository: writer, disableCloudBackupForTests: true
+        )
+        defer { injected.shutdown() }
+        try await injected._debugUpdatePropertyCaptureProfileForTests(
+            propertyID: propertyID, orgID: orgID, profile: .commercial
+        )
+        XCTAssertEqual(writer.captureProfileUpdates.count, 1)
+        XCTAssertEqual(writer.captureProfileUpdates.first?.0, propertyID)
+        XCTAssertEqual(writer.captureProfileUpdates.first?.1, CaptureProfile.commercial.rawValue)
+    }
+
     @MainActor
     func testLocalCreateEditAndArchiveUseInjectedPropertyWriter() async throws {
         let root = FileManager.default.temporaryDirectory

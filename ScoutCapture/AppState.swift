@@ -33193,7 +33193,9 @@ final class AppState: ObservableObject {
         orgID: UUID,
         profile: CaptureProfile
     ) async throws {
-        guard let repository = propertyWriteRepository else { return }
+        guard let repository = propertyWriteRepository else {
+            throw RemoteWriteAdapterError.missingPropertyWriter
+        }
         _ = try await repository.updateCaptureProfile(
             propertyID: propertyID,
             organizationID: orgID,
@@ -58785,6 +58787,16 @@ final class AppState: ObservableObject {
             session: session
         )
         return try Self.debugJSONObject(payload)
+    }
+
+    func _debugUpdatePropertyCaptureProfileForTests(
+        propertyID: UUID,
+        orgID: UUID,
+        profile: CaptureProfile
+    ) async throws {
+        try await updatePropertyCaptureProfileInSupabase(
+            propertyID: propertyID, orgID: orgID, profile: profile
+        )
     }
 
     func _debugEncodeCaptureProfileUpdatePayloadForTests(
