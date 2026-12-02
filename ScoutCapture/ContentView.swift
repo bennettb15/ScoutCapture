@@ -10906,7 +10906,7 @@ extension ContentView {
             isGuided = true
         }
 
-        if let propertyObservations = try? localStore.fetchObservations(propertyID: propertyID),
+        if let propertyObservations = try? appState.cameraObservations(propertyID: propertyID),
            let observation = propertyObservations.first(where: { obs in
                obs.id == flaggedObservationIDAtCapture ||
                obs.linkedShotID == shot.id ||
@@ -12142,7 +12142,7 @@ extension ContentView {
         guard !normalizedBuilding.isEmpty, !normalizedElevation.isEmpty, !normalizedDetailType.isEmpty else { return }
 
         do {
-            let observations = try localStore.fetchObservations(propertyID: propertyID)
+            let observations = try appState.cameraObservations(propertyID: propertyID)
             guard var updated = observations.first(where: { $0.id == observation.id }) else { return }
 
             let shotID = updated.linkedShotID ?? updated.shots.last?.id
@@ -12614,7 +12614,7 @@ extension ContentView {
     }
 
     private func activeFlaggedObservationsForGuidedSuppression(propertyID: UUID) -> [Observation] {
-        ((try? localStore.fetchObservations(propertyID: propertyID)) ?? activeObservations)
+        ((try? appState.cameraObservations(propertyID: propertyID)) ?? activeObservations)
             .filter { $0.status == .active }
     }
 
@@ -12675,7 +12675,7 @@ extension ContentView {
     ) -> [GuidedShot] {
         let retiredRows = retiredGuidedShots(from: guidedShots)
         guard !retiredRows.isEmpty else { return [] }
-        let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+        let observations = (try? appState.cameraObservations(propertyID: propertyID)) ?? []
         let issueLinkedGuidedShots = appState.cameraLocalSessions(propertyID: propertyID)
             .flatMap { session -> [ShotMetadata] in
                 guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
@@ -12757,7 +12757,7 @@ extension ContentView {
 
     private func refreshLinkedIssuePhotos(for shot: Shot, propertyID: UUID) {
         do {
-            let observations = try localStore.fetchObservations(propertyID: propertyID)
+            let observations = try appState.cameraObservations(propertyID: propertyID)
             var didUpdate = false
             for existing in observations {
                 let hasLinkedShot = existing.linkedShotID == shot.id
@@ -13440,7 +13440,7 @@ extension ContentView {
     private func prepareSessionExportReferences() {
         _ = reportLibrary.assets.count
         guard let propertyID = appState.selectedPropertyID else { return }
-        _ = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+        _ = (try? appState.cameraObservations(propertyID: propertyID)) ?? []
         _ = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
     }
 
@@ -14489,7 +14489,7 @@ extension ContentView {
         }
 
         let currentTarget = flaggedActionTargetObservation.flatMap { $0.id == armedID ? $0 : nil }
-        let existing = currentTarget ?? (try? localStore.fetchObservations(propertyID: propertyID))
+        let existing = currentTarget ?? (try? appState.cameraObservations(propertyID: propertyID))
             .flatMap { observations in observations.first(where: { $0.id == armedID }) }
 
         guard let existing else {
@@ -14514,7 +14514,7 @@ extension ContentView {
         guard !showDetailOverlay,
               let armedID = armedUpdateObservationID,
               let propertyID = appState.selectedPropertyID,
-              let updated = (try? localStore.fetchObservations(propertyID: propertyID))?
+              let updated = (try? appState.cameraObservations(propertyID: propertyID))?
                 .first(where: { $0.id == armedID }) else {
             return
         }
@@ -14695,7 +14695,7 @@ extension ContentView {
         guard let shot = pendingFlaggedDecisionShot else { return }
 
         do {
-            let observations = try localStore.fetchObservations(propertyID: propertyID)
+            let observations = try appState.cameraObservations(propertyID: propertyID)
             guard let existing = observations.first(where: { $0.id == targetID }) else {
                 finalizeArmedIssueCaptureAfterDecision()
                 return
@@ -14764,7 +14764,7 @@ extension ContentView {
         guard let shot = pendingFlaggedDecisionShot else { return }
 
         do {
-            let observations = try localStore.fetchObservations(propertyID: propertyID)
+            let observations = try appState.cameraObservations(propertyID: propertyID)
             guard let existing = observations.first(where: { $0.id == targetID }) else {
                 finalizeArmedIssueCaptureAfterDecision()
                 return
@@ -14879,7 +14879,7 @@ extension ContentView {
         let sessionID = captureTarget.sessionID
 
         do {
-            let observations = try localStore.fetchObservations(propertyID: propertyID)
+            let observations = try appState.cameraObservations(propertyID: propertyID)
             guard let existing = observations.first(where: { $0.id == observation.id }),
                   existing.status != .resolutionRequired else { return }
 
@@ -14928,7 +14928,7 @@ extension ContentView {
         guard source.id != targetID else { return }
 
         do {
-            var observations = try localStore.fetchObservations(propertyID: propertyID)
+            var observations = try appState.cameraObservations(propertyID: propertyID)
             guard let sourceIndex = observations.firstIndex(where: { $0.id == source.id }),
                   let targetIndex = observations.firstIndex(where: { $0.id == targetID }) else { return }
             guard let linkedShotID = observations[sourceIndex].linkedShotID,
@@ -14961,7 +14961,7 @@ extension ContentView {
         guard !trimmed.isEmpty else { return }
 
         do {
-            let observations = try localStore.fetchObservations(propertyID: propertyID)
+            let observations = try appState.cameraObservations(propertyID: propertyID)
             guard let existing = observations.first(where: { $0.id == observation.id }) else { return }
 
             var updated = existing
@@ -15016,7 +15016,7 @@ extension ContentView {
         if !allowReferenceThumbnailResolution {
             activeSessionShotIDs = sessionShotIDsForActiveSession(propertyID: propertyID, sessionID: activeSessionID)
             do {
-                let observations = try localStore.fetchObservations(propertyID: propertyID)
+                let observations = try appState.cameraObservations(propertyID: propertyID)
                 activeObservations = observations
                     .filter { observation in
                         shouldShowObservationInActiveIssues(
@@ -15073,7 +15073,7 @@ extension ContentView {
         let sessionShotIDs = sessionShotIDsForActiveSession(propertyID: propertyID, sessionID: activeSessionID)
         activeSessionShotIDs = sessionShotIDs
         do {
-            let observations = try localStore.fetchObservations(propertyID: propertyID)
+            let observations = try appState.cameraObservations(propertyID: propertyID)
             let currentSessionID = activeSessionID
             let currentSessionStart = activeSessionStart
 
@@ -15375,7 +15375,7 @@ extension ContentView {
         let sessionID = captureTarget.sessionID
 
         do {
-            let observations = try localStore.fetchObservations(propertyID: propertyID)
+            let observations = try appState.cameraObservations(propertyID: propertyID)
             guard let existing = observations.first(where: { $0.id == target.id }) else { return }
 
             var updated = existing
@@ -16928,7 +16928,7 @@ extension ContentView {
                 }
             }
 
-            if var observations = try? localStore.fetchObservations(propertyID: propertyID) {
+            if var observations = try? appState.cameraObservations(propertyID: propertyID) {
                 var didChangeObservations = false
                 var deletedObservationIDs = Set<UUID>()
                 if isBaselineSession {
@@ -17060,7 +17060,7 @@ extension ContentView {
 
         private func baselineFlaggedTemplateKeys(propertyID: UUID) -> Set<String> {
             guard let baselineSessionID = appState.selectedProperty?.baselineSessionID else { return [] }
-            let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+            let observations = (try? appState.cameraObservations(propertyID: propertyID)) ?? []
             var keys = Set<String>()
             for observation in observations where observation.sessionID == baselineSessionID {
                 guard let key = checklistKey(

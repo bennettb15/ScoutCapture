@@ -49,6 +49,7 @@ final class ObservationCatalogReaderTests: XCTestCase {
 
         XCTAssertEqual(counts.observations, 1)
         XCTAssertEqual(app.localObservations(propertyID: property.id).map(\.id), [observation.id])
+        XCTAssertEqual(try app.cameraObservations(propertyID: property.id).map(\.id), [observation.id])
         XCTAssertTrue(reader.reads.contains(property.id))
         XCTAssertTrue(try localStore.fetchObservations(propertyID: property.id).isEmpty)
     }
