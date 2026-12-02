@@ -14560,6 +14560,19 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneDraftExitServiceFactoryEnvironmentKey: EnvironmentKey {
+    static let defaultValue: (AppState) -> any FastLaneDraftExitServing = {
+        AppStateFastLaneDraftExitService(appState: $0)
+    }
+}
+
+private extension EnvironmentValues {
+    var fastLaneDraftExitServiceFactory: (AppState) -> any FastLaneDraftExitServing {
+        get { self[FastLaneDraftExitServiceFactoryEnvironmentKey.self] }
+        set { self[FastLaneDraftExitServiceFactoryEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14605,6 +14618,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.guidedCaptureActionPlanner) private var guidedCaptureActionPlanner
     @Environment(\.issueCaptureActionPlanner) private var issueCaptureActionPlanner
     @Environment(\.fastLaneSessionActionPlanner) private var sessionActionPlanner
+    @Environment(\.fastLaneDraftExitServiceFactory) private var draftExitServiceFactory
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -20319,16 +20333,18 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             ))
             return
         }
+        let exitService = draftExitServiceFactory(appState)
+        let exitMetadata = isFastLaneCaptureIntentArmed
+            ? fastLaneFreeMetadataContext(
+                from: fastLaneUnarmedMetadataSnapshot?.context ?? fastMetadataContext
+            )
+            : fastLaneFreeMetadataContextIfNeeded(fastMetadataContext)
         Task {
-            let closeResult = await appState.closeFastRuntimePrototypePreview(
+            let closeResult = await exitService.close(
                 context: context,
-                tempStorageRoot: fastStorageRoot ?? prototypeResult.tempStorageRoot,
-                capturedPhotoCount: capturedCount,
-                lastMetadataContext: isFastLaneCaptureIntentArmed
-                    ? fastLaneFreeMetadataContext(
-                        from: fastLaneUnarmedMetadataSnapshot?.context ?? fastMetadataContext
-                    )
-                    : fastLaneFreeMetadataContextIfNeeded(fastMetadataContext)
+                storageRoot: fastStorageRoot ?? prototypeResult.tempStorageRoot,
+                photoCount: capturedCount,
+                metadata: exitMetadata
             )
             await MainActor.run {
                 releaseFinishedAt = Date()
