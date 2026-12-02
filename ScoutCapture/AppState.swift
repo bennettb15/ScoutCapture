@@ -51538,7 +51538,7 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled,
               canAccessProperty(propertyID),
               canAccessOrganization(activeOrganizationID),
-              supabaseClient != nil else {
+              shotReadRepository != nil else {
             print(
                 "[PortalPunchlistOverlay] propertyID=\(propertyID.uuidString) " +
                 "result=skipped reason=property_open_prereq_failed"
