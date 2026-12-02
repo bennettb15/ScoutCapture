@@ -26,6 +26,35 @@ private final class RecordingObservationWriter: ObservationCatalogWriting {
 
 @MainActor
 final class ObservationCatalogWriterTests: XCTestCase {
+    func testCameraObservationWritesUseInjectedWriter() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ScoutCapture-CameraObservationWriter-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let localStore = LocalStore(testStorageRootURL: root)
+        let organization = Organization(name: "Camera Writer Org")
+        _ = try localStore.createOrganization(organization)
+        let property = Property(orgId: organization.id, name: "Camera Writer Test")
+        _ = try localStore.createProperty(property)
+        let writer = RecordingObservationWriter()
+        let app = AppState(
+            localStore: localStore,
+            observationCatalogWriter: writer,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        let observation = Observation(propertyID: property.id, statement: "Camera issue")
+
+        let created = try app.cameraCreateObservation(observation)
+        var revised = created
+        revised.statement = "Updated camera issue"
+        let updated = try app.cameraUpdateObservation(revised)
+
+        XCTAssertEqual(writer.created.map(\.id), [observation.id])
+        XCTAssertEqual(writer.updated.map(\.id), [observation.id])
+        XCTAssertEqual(updated.statement, "Updated camera issue")
+        XCTAssertTrue(try localStore.fetchObservations(propertyID: observation.propertyID).isEmpty)
+    }
+
     func testFlagDetailsUseInjectedLocalWriter() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ScoutCapture-ObservationWriter-\(UUID().uuidString)", isDirectory: true)

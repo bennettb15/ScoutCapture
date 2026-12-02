@@ -10772,7 +10772,7 @@ extension ContentView {
         )
 
         do {
-            let created = try localStore.createObservation(observation)
+            let created = try appState.cameraCreateObservation(observation)
             activeObservations.append(created)
             activeObservations.sort { lhs, rhs in
                 if lhs.createdAt != rhs.createdAt {
@@ -12176,7 +12176,7 @@ extension ContentView {
                 to: &updated
             )
 
-            _ = try localStore.updateObservation(updated)
+            _ = try appState.cameraUpdateObservation(updated)
             if let shotID {
                 updateShotMetadataLocation(
                     propertyID: propertyID,
@@ -12769,7 +12769,7 @@ extension ContentView {
                     updated.shots.append(shot)
                 }
 
-                _ = try localStore.updateObservation(updated)
+                _ = try appState.cameraUpdateObservation(updated)
                 didUpdate = true
             }
             if didUpdate {
@@ -14722,7 +14722,7 @@ extension ContentView {
                 shotID: shot.id
             )
 
-            let persisted = try localStore.updateObservation(updated)
+            let persisted = try appState.cameraUpdateObservation(updated)
             do {
                 _ = try localStore.syncFlaggedObservationUpdateToSessionMetadata(
                     propertyID: propertyID,
@@ -14827,7 +14827,7 @@ extension ContentView {
                 kind: .followUpCapture, shotID: shot.id
             ))
 
-            let persisted = try localStore.updateObservation(updated)
+            let persisted = try appState.cameraUpdateObservation(updated)
             do {
                 _ = try localStore.syncFlaggedObservationUpdateToSessionMetadata(
                     propertyID: propertyID,
@@ -14886,7 +14886,7 @@ extension ContentView {
                 shotID: updated.linkedShotID
             )
 
-            let persisted = try localStore.updateObservation(updated)
+            let persisted = try appState.cameraUpdateObservation(updated)
             do {
                 _ = try localStore.syncFlaggedObservationUpdateToSessionMetadata(
                     propertyID: propertyID,
@@ -14937,8 +14937,8 @@ extension ContentView {
             observations[sourceIndex].linkedShotID = remainingSourceShots.last?.id
             observations[sourceIndex].updatedInSessionID = sessionID
 
-            _ = try localStore.updateObservation(observations[targetIndex])
-            _ = try localStore.updateObservation(observations[sourceIndex])
+            _ = try appState.cameraUpdateObservation(observations[targetIndex])
+            _ = try appState.cameraUpdateObservation(observations[sourceIndex])
             showFlaggedActionToastNow("Issue photo reassigned")
             refreshActiveIssues()
         } catch {
@@ -14961,7 +14961,7 @@ extension ContentView {
             updated.detailType = trimmed
             updated.updatedInSessionID = sessionID
 
-            _ = try localStore.updateObservation(updated)
+            _ = try appState.cameraUpdateObservation(updated)
             refreshActiveIssues()
         } catch {
             // Keep UI responsive if persistence fails.
@@ -15400,7 +15400,7 @@ extension ContentView {
                 ),
                 to: &updated
             )
-            let persisted = try localStore.updateObservation(updated)
+            let persisted = try appState.cameraUpdateObservation(updated)
             do {
                 _ = try localStore.syncFlaggedObservationUpdateToSessionMetadata(
                     propertyID: propertyID,

@@ -6304,6 +6304,16 @@ final class AppState: ObservableObject {
         try observationCatalogReader.fetchObservations(propertyID: propertyID)
     }
 
+    @discardableResult
+    func cameraCreateObservation(_ observation: Observation) throws -> Observation {
+        try observationCatalogWriter.createObservation(observation)
+    }
+
+    @discardableResult
+    func cameraUpdateObservation(_ observation: Observation) throws -> Observation {
+        try observationCatalogWriter.updateObservation(observation)
+    }
+
     func cameraGuidedShots(propertyID: UUID) throws -> [GuidedShot] {
         try guidedShotRepository.fetch(propertyID: propertyID)
     }
