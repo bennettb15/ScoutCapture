@@ -5,6 +5,30 @@ private final class EmptyPropertyWriterTestBundle: Bundle {
     override func object(forInfoDictionaryKey key: String) -> Any? { nil }
 }
 
+private final class RecordingPropertyCatalogWriter: PropertyCatalogWriting {
+    let store: LocalStore
+    private(set) var createdIDs: [UUID] = []
+    private(set) var updatedNames: [String] = []
+    private(set) var deletedIDs: [UUID] = []
+
+    init(store: LocalStore) { self.store = store }
+
+    func createProperty(_ property: Property) throws -> Property {
+        createdIDs.append(property.id)
+        return try store.createProperty(property)
+    }
+
+    func updateProperty(_ property: Property) throws -> Property {
+        updatedNames.append(property.name)
+        return try store.updateProperty(property)
+    }
+
+    func deleteProperty(id: UUID) throws {
+        deletedIDs.append(id)
+        try store.deleteProperty(id: id)
+    }
+}
+
 @MainActor
 private final class RecordingPropertyWriter: PropertyWriteRepository {
     private(set) var upserts: [PropertyWriteRecord] = []
@@ -90,9 +114,11 @@ final class PropertyWriteRepositoryTests: XCTestCase {
         let localStore = LocalStore(testStorageRootURL: root)
         try localStore.createOrganization(Organization(id: organizationID, name: "Test Org"))
         let writer = RecordingPropertyWriter()
+        let catalogWriter = RecordingPropertyCatalogWriter(store: localStore)
         let appState = AppState(
             localStore: localStore,
             userDefaults: defaults,
+            propertyCatalogWriter: catalogWriter,
             environment: [:],
             propertyWriteRepository: writer,
             disableCloudBackupForTests: true
@@ -110,6 +136,7 @@ final class PropertyWriteRepositoryTests: XCTestCase {
             propertyName: "Original",
             address: "123 Main Street"
         )
+        XCTAssertEqual(catalogWriter.createdIDs, [created.id])
         let createRecord = try await waitForRecord(writer) { $0.id == created.id && $0.name == "Original" }
         XCTAssertEqual(createRecord.organizationID, organizationID)
         XCTAssertEqual(createRecord.clientName, "Client")
@@ -130,6 +157,7 @@ final class PropertyWriteRepositoryTests: XCTestCase {
         let editRecord = try await waitForRecord(writer) { $0.id == created.id && $0.name == "Edited" }
         XCTAssertEqual(editRecord.clientPhone, "5551234567")
         XCTAssertEqual(editRecord.city, "Austin")
+        XCTAssertTrue(catalogWriter.updatedNames.contains("Edited"))
 
         appState._debugSetSyncDeltaEnvironmentForTests(
             activeOrganizationID: organizationID, clientConfigured: false
@@ -146,6 +174,7 @@ final class PropertyWriteRepositoryTests: XCTestCase {
         XCTAssertTrue(appState.setPropertyArchived(id: created.id, archived: true))
         let archiveRecord = try await waitForRecord(writer) { $0.id == created.id && $0.isArchived }
         XCTAssertEqual(archiveRecord.name, "Edited")
+        XCTAssertTrue(catalogWriter.updatedNames.contains("Edited"))
     }
 
     @MainActor

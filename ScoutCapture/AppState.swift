@@ -5862,6 +5862,10 @@ final class AppState: ObservableObject {
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? LocalPropertyCacheStore(store: localStore)
     }
+    private let propertyCatalogWriterOverride: (any PropertyCatalogWriting)?
+    private var propertyCatalogWriter: any PropertyCatalogWriting {
+        propertyCatalogWriterOverride ?? LocalPropertyCatalogWriter(store: localStore)
+    }
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -6319,6 +6323,7 @@ final class AppState: ObservableObject {
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
+        propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6421,6 +6426,7 @@ final class AppState: ObservableObject {
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.propertyCacheStoreOverride = propertyCacheStore
+        self.propertyCatalogWriterOverride = propertyCatalogWriter
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -50455,7 +50461,7 @@ final class AppState: ObservableObject {
     private func persistCreatedPropertyLocally(_ property: Property) throws -> Property {
         guard let orgID = property.orgId else { throw PropertyCreationError.missingOrganization }
         try ensureLocalOrganizationExists(for: orgID)
-        let created = try localStore.createProperty(property)
+        let created = try propertyCatalogWriter.createProperty(property)
         allProperties.append(created)
         allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
         allSessionIndexByProperty[created.id] = []
@@ -53413,7 +53419,7 @@ final class AppState: ObservableObject {
         updated.captureProfile = profile
 
         do {
-            let persisted = try localStore.updateProperty(updated)
+            let persisted = try propertyCatalogWriter.updateProperty(updated)
             if let rawIndex = allProperties.firstIndex(where: { $0.id == propertyID }) {
                 allProperties[rawIndex] = persisted
             }
@@ -54589,7 +54595,7 @@ final class AppState: ObservableObject {
         var updated = properties[index]
         updated.baselineSessionID = sessionID
         do {
-            let persisted = try localStore.updateProperty(updated)
+            let persisted = try propertyCatalogWriter.updateProperty(updated)
             if let rawIndex = allProperties.firstIndex(where: { $0.id == propertyID }) {
                 allProperties[rawIndex] = persisted
             }
@@ -54624,7 +54630,7 @@ final class AppState: ObservableObject {
             }
         }
         do {
-            let persisted = try localStore.updateProperty(updated)
+            let persisted = try propertyCatalogWriter.updateProperty(updated)
             if let idx = allProperties.firstIndex(where: { $0.id == id }) {
                 allProperties[idx] = persisted
             }
@@ -54746,7 +54752,7 @@ final class AppState: ObservableObject {
         updated.clientEmail = cleanedEmail.isEmpty ? nil : cleanedEmail
 
         do {
-            let persisted = try localStore.updateProperty(updated)
+            let persisted = try propertyCatalogWriter.updateProperty(updated)
             if let rawIndex = allProperties.firstIndex(where: { $0.id == id }) {
                 allProperties[rawIndex] = persisted
             }
@@ -56349,7 +56355,7 @@ final class AppState: ObservableObject {
         let counts = propertyDataCounts(for: id)
         guard counts.isEmpty else { return false }
         do {
-            try localStore.deleteProperty(id: id)
+            try propertyCatalogWriter.deleteProperty(id: id)
             allProperties.removeAll { $0.id == id }
             let caches = makeHubCaches(for: allProperties)
             applyHubCachePayload(properties: allProperties, organizations: allOrganizations, caches: caches)
@@ -56380,7 +56386,7 @@ final class AppState: ObservableObject {
             properties.first(where: { $0.id == id })
         refreshProperties()
         do {
-            try localStore.deleteProperty(id: id)
+            try propertyCatalogWriter.deleteProperty(id: id)
             allProperties.removeAll { $0.id == id }
             let caches = makeHubCaches(for: allProperties)
             applyHubCachePayload(properties: allProperties, organizations: allOrganizations, caches: caches)
