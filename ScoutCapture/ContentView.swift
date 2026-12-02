@@ -11173,7 +11173,7 @@ extension ContentView {
             metadata.shots[shotIndex].trade = normalizedTrade.isEmpty ? nil : normalizedTrade
             metadata.shots[shotIndex].updatedAt = Date()
             do {
-                try localStore.saveSessionMetadataAtomically(
+                try appState.cameraSaveSessionMetadata(
                     propertyID: propertyID,
                     sessionID: candidateSessionID,
                     metadata: metadata
@@ -12290,7 +12290,7 @@ extension ContentView {
                 metadata.shots[idx].firstCaptureKind = "captured"
             }
 
-            try? localStore.saveSessionMetadataAtomically(
+            try? appState.cameraSaveSessionMetadata(
                 propertyID: propertyID,
                 sessionID: session.id,
                 metadata: metadata
@@ -13683,7 +13683,7 @@ extension ContentView {
         }
 
         if didUpdateMetadata {
-            try localStore.saveSessionMetadataAtomically(
+            try appState.cameraSaveSessionMetadata(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 metadata: metadata
