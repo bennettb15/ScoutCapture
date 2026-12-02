@@ -5903,6 +5903,10 @@ final class AppState: ObservableObject {
     private let userDefaults: UserDefaults
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
+    private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
+    private var mediaRecoveryLocalFileResolver: any MediaRecoveryLocalFileResolving {
+        mediaRecoveryLocalFileResolverOverride ?? LocalMediaRecoveryFileResolver(store: localStore)
+    }
     private var fastRuntimeOriginalFileHandler: any FastRuntimeOriginalFileHandling {
         fastRuntimeOriginalFileHandlerOverride ?? LocalFastRuntimeOriginalFileHandler(store: localStore)
     }
@@ -6261,6 +6265,7 @@ final class AppState: ObservableObject {
         userDefaults: UserDefaults = .standard,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
+        mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
         backupManager: (any BackupManaging)? = nil,
         connectivityMonitor: (any ConnectivityMonitoring)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -6336,6 +6341,7 @@ final class AppState: ObservableObject {
         self.userDefaults = userDefaults
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
+        self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
         self.originalUploadProgressStore = originalUploadProgressStore
             ?? UserDefaultsOriginalUploadProgressStore(userDefaults: userDefaults)
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
@@ -11279,7 +11285,7 @@ final class AppState: ObservableObject {
             let remoteProperty = remotePropertiesByID[divergenceKey(localShot.propertyID)]
             let remoteSession = remoteSessionsByID[divergenceKey(localShot.sessionID)]
             let remoteShot = remoteShotsByID[shotKey]
-            let fileExists = localMediaFileExists(
+            let fileExists = mediaRecoveryLocalFileResolver.exists(
                 propertyID: localShot.propertyID,
                 sessionID: localShot.sessionID,
                 shot: shot
@@ -11399,7 +11405,7 @@ final class AppState: ObservableObject {
                 shot: nil
             )
         }
-        guard resolveMediaRecoveryFileURL(propertyID: propertyID, sessionID: sessionID, shot: shot) != nil else {
+        guard mediaRecoveryLocalFileResolver.resolve(propertyID: propertyID, sessionID: sessionID, shot: shot) != nil else {
             return MediaRecoveryRetryPreflight(
                 isAllowed: false,
                 message: "Local media file is missing.",
@@ -11507,7 +11513,7 @@ final class AppState: ObservableObject {
         guard let adapters = operationalMediaUploadAdapters else {
             throw MediaRecoveryAdapterError.missingRepositories
         }
-        guard let localFileURL = resolveMediaRecoveryFileURL(
+        guard let localFileURL = mediaRecoveryLocalFileResolver.resolve(
             propertyID: propertyID,
             sessionID: sessionID,
             shot: shot
@@ -11585,39 +11591,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func resolveMediaRecoveryFileURL(
-        propertyID: UUID,
-        sessionID: UUID,
-        shot: ShotMetadata
-    ) -> URL? {
-        let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let resolved = localStore.resolveSessionRelativeFileURL(
-            propertyID: propertyID,
-            sessionID: sessionID,
-            relativePath: relativePath
-        ), FileManager.default.fileExists(atPath: resolved.path) {
-            return resolved
-        }
-        if !relativePath.isEmpty {
-            let fallback = localStore
-                .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
-                .appendingPathComponent(relativePath, isDirectory: false)
-            if FileManager.default.fileExists(atPath: fallback.path) {
-                return fallback
-            }
-        }
-        guard let filename = Self.safeDiagnosticsFilename(
-            originalFilename: shot.originalFilename,
-            originalRelativePath: shot.originalRelativePath
-        ) else {
-            return nil
-        }
-        let originalsFallback = localStore
-            .originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
-            .appendingPathComponent(filename, isDirectory: false)
-        return FileManager.default.fileExists(atPath: originalsFallback.path) ? originalsFallback : nil
-    }
-
     private func localMediaRecoveryShotBelongsToActiveScope(
         _ localShot: LocalDivergenceShot,
         activeOrganizationID: UUID?,
@@ -11676,38 +11649,6 @@ final class AppState: ObservableObject {
             }
         }
         return reasonsByShotID
-    }
-
-    private func localMediaFileExists(
-        propertyID: UUID,
-        sessionID: UUID,
-        shot: ShotMetadata
-    ) -> Bool {
-        let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let resolved = localStore.resolveSessionRelativeFileURL(
-            propertyID: propertyID,
-            sessionID: sessionID,
-            relativePath: relativePath
-        ) {
-            return FileManager.default.fileExists(atPath: resolved.path)
-        }
-        if !relativePath.isEmpty {
-            let fallback = localStore
-                .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
-                .appendingPathComponent(relativePath, isDirectory: false)
-            if FileManager.default.fileExists(atPath: fallback.path) {
-                return true
-            }
-        }
-        let filename = Self.safeDiagnosticsFilename(
-            originalFilename: shot.originalFilename,
-            originalRelativePath: shot.originalRelativePath
-        )
-        guard let filename else { return false }
-        let originalsFallback = localStore
-            .originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
-            .appendingPathComponent(filename, isDirectory: false)
-        return FileManager.default.fileExists(atPath: originalsFallback.path)
     }
 
     private func isStaleLocalMediaRecoveryOrg(
