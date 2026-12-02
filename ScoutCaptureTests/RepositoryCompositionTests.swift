@@ -107,6 +107,12 @@ final class RepositoryCompositionTests: XCTestCase {
         } catch AppState.LegacyMigrationStep2AError.missingStep2BReadinessRepositories {
             // Readiness must not begin a ledger mutation without its adapters.
         }
+        do {
+            _ = try await app.runLegacyMigrationStep2BSlice2BFinalize()
+            XCTFail("Expected missing finalize repositories")
+        } catch AppState.LegacyMigrationStep2AError.missingStep2BFinalizeRepositories {
+            // Finalize must not change a ledger or shot row without its adapters.
+        }
     }
 
     func testAppBootstrapUsesInjectedDecisionBeforeBuildingClient() throws {

@@ -36175,6 +36175,7 @@ final class AppState: ObservableObject {
         case missingStep2BShotRepositories
         case missingStep2BMediaRepositories
         case missingStep2BReadinessRepositories
+        case missingStep2BFinalizeRepositories
         case missingActiveOrganization
         case missingLedger
         case unsupportedLedgerSchema(Int)
@@ -36198,6 +36199,8 @@ final class AppState: ObservableObject {
                 return "Organization access and media transfer repositories must be configured before migrating media."
             case .missingStep2BReadinessRepositories:
                 return "Organization access and a shot reader must be configured before checking migration readiness."
+            case .missingStep2BFinalizeRepositories:
+                return "Organization access and shot read/write repositories must be configured before finalizing migrated media."
             case .missingActiveOrganization:
                 return "An active organization must be selected before running Step 2A."
             case .missingLedger:
@@ -37753,8 +37756,10 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2BSlice2BFinalize() async throws -> LegacyMigrationStep2BSlice2BFinalizeResult {
-        guard supabaseClient != nil else {
-            throw LegacyMigrationStep2AError.missingSupabaseClient
+        guard organizationAccessRepository != nil,
+              shotReadRepository != nil,
+              shotWriteRepository != nil else {
+            throw LegacyMigrationStep2AError.missingStep2BFinalizeRepositories
         }
         guard let activeOrganizationID else {
             throw LegacyMigrationStep2AError.missingActiveOrganization
@@ -38547,6 +38552,8 @@ final class AppState: ObservableObject {
                 return "missing_step2b_media_repositories"
             case .missingStep2BReadinessRepositories:
                 return "missing_step2b_readiness_repositories"
+            case .missingStep2BFinalizeRepositories:
+                return "missing_step2b_finalize_repositories"
             case .missingActiveOrganization:
                 return "missing_active_org"
             }
