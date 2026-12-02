@@ -5911,6 +5911,10 @@ final class AppState: ObservableObject {
         sessionMetadataWriterOverride ?? LocalSessionMetadataWriter(store: localStore)
     }
     private let issueHistoryExportMapper: any IssueHistoryExportMapping
+    private let sessionMediaMaintenanceOverride: (any SessionMediaMaintaining)?
+    private var sessionMediaMaintenance: any SessionMediaMaintaining {
+        sessionMediaMaintenanceOverride ?? LocalSessionMediaMaintenance(store: localStore)
+    }
     private let sessionExportValidatorOverride: (any SessionExportValidating)?
     private var sessionExportValidator: any SessionExportValidating {
         sessionExportValidatorOverride ?? LocalSessionExportValidator(store: localStore)
@@ -6338,6 +6342,7 @@ final class AppState: ObservableObject {
         sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
         sessionMetadataReader: (any SessionMetadataReading)? = nil,
         sessionExportValidator: (any SessionExportValidating)? = nil,
+        sessionMediaMaintenance: (any SessionMediaMaintaining)? = nil,
         issueHistoryExportMapper: any IssueHistoryExportMapping = IssueHistoryExportMapper(),
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
@@ -6446,6 +6451,7 @@ final class AppState: ObservableObject {
         self.sessionMetadataWriterOverride = sessionMetadataWriter
         self.sessionMetadataReaderOverride = sessionMetadataReader
         self.sessionExportValidatorOverride = sessionExportValidator
+        self.sessionMediaMaintenanceOverride = sessionMediaMaintenance
         self.issueHistoryExportMapper = issueHistoryExportMapper
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
@@ -60827,12 +60833,12 @@ final class AppState: ObservableObject {
                     continue
                 }
                 if !recentlyActivated {
-                    offloadedFiles += localStore.offloadSessionMediaAssets(
+                    offloadedFiles += sessionMediaMaintenance.offloadSessionMediaAssets(
                         propertyID: session.propertyID,
                         sessionID: session.id
                     )
                 }
-                let pruneResult = localStore.pruneUploadedSessionMediaAssets(
+                let pruneResult = sessionMediaMaintenance.pruneUploadedSessionMediaAssets(
                     propertyID: session.propertyID,
                     sessionID: session.id
                 )

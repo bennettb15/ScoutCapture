@@ -114,7 +114,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: cached.deletingLastPathComponent()) }
         try Data([1]).write(to: cached)
 
-        let result = fixture.localStore.pruneUploadedSessionMediaAssets(
+        let result = LocalSessionMediaMaintenance(store: fixture.localStore).pruneUploadedSessionMediaAssets(
             propertyID: fixture.property.id, sessionID: session.id
         )
         XCTAssertEqual(result.removedFiles, 1)
