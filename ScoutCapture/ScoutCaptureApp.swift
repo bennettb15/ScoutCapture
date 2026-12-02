@@ -14650,6 +14650,19 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneMediaRestoreServiceFactoryEnvironmentKey: EnvironmentKey {
+    static let defaultValue: (AppState) -> any FastLaneMediaRestoring = {
+        FastLaneMediaRestoreService(backend: AppStateFastLaneMediaRestoreBackend(appState: $0))
+    }
+}
+
+private extension EnvironmentValues {
+    var fastLaneMediaRestoreServiceFactory: (AppState) -> any FastLaneMediaRestoring {
+        get { self[FastLaneMediaRestoreServiceFactoryEnvironmentKey.self] }
+        set { self[FastLaneMediaRestoreServiceFactoryEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14702,6 +14715,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLanePreviousGalleryReaderFactory) private var previousGalleryReaderFactory
     @Environment(\.fastLaneProjectedReferenceGalleryProjector) private var projectedReferenceGalleryProjector
     @Environment(\.fastLaneLocalImagePathResolver) private var localImagePathResolver
+    @Environment(\.fastLaneMediaRestoreServiceFactory) private var mediaRestoreServiceFactory
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -18561,7 +18575,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         guard !didCheckFastLaneGuidedPanelMedia else { return }
         didCheckFastLaneGuidedPanelMedia = true
         let requests = (fastLaneSideControlPayload.guidedShots + fastLaneSideControlPayload.retiredGuidedShots)
-            .compactMap { guidedShot -> AppState.OperationalMediaHydrationRequest? in
+            .compactMap { guidedShot -> FastLaneMediaRestoreRequest? in
                 guard fastLaneGuidedDisplayImagePath(for: guidedShot) == nil else { return nil }
                 let storedPath = guidedShot.shot?.imageLocalIdentifier
                     ?? guidedShot.referenceImagePath
@@ -18600,7 +18614,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         case .guided:
             return
         }
-        let requests = observations.compactMap { observation -> AppState.OperationalMediaHydrationRequest? in
+        let requests = observations.compactMap { observation -> FastLaneMediaRestoreRequest? in
             guard let shot = fastLaneCurrentIssueShot(for: observation),
                   fastLaneExistingLocalPath(shot.imageLocalIdentifier) == nil else {
                 return nil
@@ -18613,7 +18627,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private func fastLanePanelHydrationRequest(
         shotID: UUID?,
         storedPath: String?
-    ) -> AppState.OperationalMediaHydrationRequest? {
+    ) -> FastLaneMediaRestoreRequest? {
         guard let storedPath = fastLaneTrimmedNonEmpty(storedPath),
               fastLaneExistingLocalPath(storedPath) == nil else { return nil }
         let filename = URL(fileURLWithPath: storedPath).lastPathComponent
@@ -18626,7 +18640,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
               let sessionID = UUID(uuidString: components[sessionIndex + 1]) else {
             return nil
         }
-        return AppState.OperationalMediaHydrationRequest(
+        return FastLaneMediaRestoreRequest(
             propertyID: context.propertyID,
             sessionID: sessionID,
             shotID: shotID,
@@ -18640,7 +18654,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func scheduleFastLanePanelMediaHydration(
-        _ requests: [AppState.OperationalMediaHydrationRequest],
+        _ requests: [FastLaneMediaRestoreRequest],
         kind: FastLanePanelMediaHydrationKind
     ) {
         let pending = requests.filter { request in
@@ -18657,13 +18671,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         }
 
         Task {
-            let didStart: Bool
-            switch kind {
-            case .guided:
-                didStart = await appState.ensureGuidedHistoricalMediaAvailableForRequests(pending)
-            case .flagged:
-                didStart = await appState.ensureGalleryMediaAvailableForRequests(pending)
-            }
+            let source: FastLaneMediaRestoreSource = kind == .guided ? .guidedHistorical : .gallery
+            let didStart = await mediaRestoreServiceFactory(appState).restore(pending, source: source)
             await MainActor.run {
                 for request in pending {
                     fastLaneMediaHydrationAttemptedKeys.remove(fastLaneHydrationKey(for: request))
@@ -18705,7 +18714,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         }
     }
 
-    private func fastLaneHydrationKey(for request: AppState.OperationalMediaHydrationRequest) -> String {
+    private func fastLaneHydrationKey(for request: FastLaneMediaRestoreRequest) -> String {
         "\(request.sessionID.uuidString.lowercased())|\(request.shotID.uuidString.lowercased())"
     }
 
@@ -19408,7 +19417,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 assets: previousGalleryRead.items.map(\.asset),
                 metadata: previousMetadataByID,
                 requests: previousGalleryRead.hydrationRequests.map { request in
-                    AppState.OperationalMediaHydrationRequest(
+                    FastLaneMediaRestoreRequest(
                         propertyID: request.propertyID,
                         sessionID: request.sessionID,
                         shotID: request.shotID,
@@ -19451,7 +19460,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     ) -> (
         assets: [ReportAsset],
         metadata: [String: FastLaneGalleryMetadata],
-        requests: [AppState.OperationalMediaHydrationRequest]
+        requests: [FastLaneMediaRestoreRequest]
     ) {
         let items = projectedReferenceGalleryProjector.project(
             sessionType: context.sessionType,
@@ -19607,17 +19616,17 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         primary: (
             assets: [ReportAsset],
             metadata: [String: FastLaneGalleryMetadata],
-            requests: [AppState.OperationalMediaHydrationRequest]
+            requests: [FastLaneMediaRestoreRequest]
         ),
         fallback: (
             assets: [ReportAsset],
             metadata: [String: FastLaneGalleryMetadata],
-            requests: [AppState.OperationalMediaHydrationRequest]
+            requests: [FastLaneMediaRestoreRequest]
         )
     ) -> (
         assets: [ReportAsset],
         metadata: [String: FastLaneGalleryMetadata],
-        requests: [AppState.OperationalMediaHydrationRequest]
+        requests: [FastLaneMediaRestoreRequest]
     ) {
         // Restored session metadata can contain multiple shots for one local photo.
         // The primary list is oldest first, and its metadata dictionary keeps the last record.
@@ -19670,7 +19679,14 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             propertyID: context.propertyID,
             sessionID: context.sessionID,
             shots: localShots
-        )
+        ).map { request in
+            FastLaneMediaRestoreRequest(
+                propertyID: request.propertyID,
+                sessionID: request.sessionID,
+                shotID: request.shotID,
+                relativePathOverride: request.relativePathOverride
+            )
+        }
         let pending = requests.filter { request in
             !fastLaneMediaHydrationAttemptedKeys.contains(fastLaneHydrationKey(for: request))
         }
@@ -19680,7 +19696,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         }
 
         Task {
-            let didStart = await appState.ensureGalleryMediaAvailableForRequests(pending)
+            let didStart = await mediaRestoreServiceFactory(appState).restore(pending, source: .gallery)
             guard didStart else { return }
             await MainActor.run {
                 reloadFastLaneGalleryAssets()
@@ -19689,7 +19705,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func scheduleFastLanePreviousGalleryMediaHydrationIfNeeded(
-        requests: [AppState.OperationalMediaHydrationRequest]
+        requests: [FastLaneMediaRestoreRequest]
     ) {
         let pending = requests.filter { request in
             !fastLaneMediaHydrationAttemptedKeys.contains(fastLaneHydrationKey(for: request))
@@ -19701,7 +19717,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         fastLanePreviousGalleryIsRestoring = true
 
         Task {
-            let didStart = await appState.ensureGalleryMediaAvailableForRequests(pending)
+            let didStart = await mediaRestoreServiceFactory(appState).restore(pending, source: .gallery)
             await MainActor.run {
                 fastLanePreviousGalleryIsRestoring = false
                 if didStart {
