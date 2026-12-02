@@ -11442,7 +11442,7 @@ final class AppState: ObservableObject {
             return
         }
 #endif
-        guard let client = supabaseClient else {
+        guard supabaseClient != nil else {
             throw NSError(domain: "ScoutCapture.MediaRecovery", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Supabase client is unavailable."
             ])
@@ -11502,7 +11502,6 @@ final class AppState: ObservableObject {
         )
 
         let verified = try await fetchShotFinalizeReadinessRecord(
-            client: client,
             shotID: shotID,
             sessionID: sessionID,
             activeOrganizationID: orgID
@@ -32037,7 +32036,7 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         shotID: UUID
     ) async {
-        guard let client = supabaseClient else { return }
+        guard supabaseClient != nil else { return }
         guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
               let shot = metadata.shots.first(where: { $0.shotID == shotID }) else {
             return
@@ -36512,7 +36511,7 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2A() async throws -> LegacyMigrationStep2AResult {
-        guard let client = supabaseClient else {
+        guard supabaseClient != nil else {
             throw LegacyMigrationStep2AError.missingSupabaseClient
         }
         guard let activeOrganizationID else {
@@ -36579,7 +36578,6 @@ final class AppState: ObservableObject {
 
         do {
             let remoteOrgExists = try await verifyRemoteActiveOrganizationExists(
-                client: client,
                 activeOrganizationID: activeOrganizationID
             )
             guard remoteOrgExists else {
@@ -36595,7 +36593,6 @@ final class AppState: ObservableObject {
 
                 if ledger.properties[index].b1RemoteExists {
                     try await verifyExistingPropertyEntry(
-                        client: client,
                         activeOrganizationID: activeOrganizationID,
                         ledger: &ledger,
                         propertyIndex: index,
@@ -36659,7 +36656,6 @@ final class AppState: ObservableObject {
                 )
 
                 let propertyVerified = try await verifyRemoteProperty(
-                    client: client,
                     propertyID: localProperty.id,
                     activeOrganizationID: activeOrganizationID
                 )
@@ -36712,7 +36708,6 @@ final class AppState: ObservableObject {
 
                 if sessionEntry.b1RemoteExists {
                     try await verifyExistingSessionEntry(
-                        client: client,
                         activeOrganizationID: activeOrganizationID,
                         propertyID: propertyID,
                         ledger: &ledger,
@@ -36797,7 +36792,6 @@ final class AppState: ObservableObject {
                 )
 
                 let sessionVerified = try await verifyRemoteSession(
-                    client: client,
                     sessionID: localSession.id,
                     propertyID: propertyID,
                     activeOrganizationID: activeOrganizationID
@@ -36860,7 +36854,7 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2BSlice1() async throws -> LegacyMigrationStep2BSlice1Result {
-        guard let client = supabaseClient else {
+        guard supabaseClient != nil else {
             throw LegacyMigrationStep2AError.missingSupabaseClient
         }
         guard let activeOrganizationID else {
@@ -36925,7 +36919,6 @@ final class AppState: ObservableObject {
 
         do {
             let remoteOrgExists = try await verifyRemoteActiveOrganizationExists(
-                client: client,
                 activeOrganizationID: activeOrganizationID
             )
             guard remoteOrgExists else {
@@ -36959,7 +36952,6 @@ final class AppState: ObservableObject {
 
                 if shotEntry.b1RemoteExists {
                     try await verifyExistingShotEntry(
-                        client: client,
                         activeOrganizationID: activeOrganizationID,
                         sessionID: sessionID,
                         ledger: &ledger,
@@ -37057,7 +37049,6 @@ final class AppState: ObservableObject {
                 )
 
                 let shotVerified = try await verifyRemoteShot(
-                    client: client,
                     shotID: shotID,
                     sessionID: sessionID,
                     activeOrganizationID: activeOrganizationID
@@ -37119,7 +37110,7 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2BSlice2A() async throws -> LegacyMigrationStep2BSlice2AResult {
-        guard let client = supabaseClient else {
+        guard supabaseClient != nil else {
             throw LegacyMigrationStep2AError.missingSupabaseClient
         }
         guard let activeOrganizationID else {
@@ -37185,7 +37176,6 @@ final class AppState: ObservableObject {
 
         do {
             let remoteOrgExists = try await verifyRemoteActiveOrganizationExists(
-                client: client,
                 activeOrganizationID: activeOrganizationID
             )
             guard remoteOrgExists else {
@@ -37348,7 +37338,7 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2BSlice2BReadiness() async throws -> LegacyMigrationStep2BSlice2BReadinessResult {
-        guard let client = supabaseClient else {
+        guard supabaseClient != nil else {
             throw LegacyMigrationStep2AError.missingSupabaseClient
         }
         guard let activeOrganizationID else {
@@ -37414,7 +37404,6 @@ final class AppState: ObservableObject {
 
         do {
             let remoteOrgExists = try await verifyRemoteActiveOrganizationExists(
-                client: client,
                 activeOrganizationID: activeOrganizationID
             )
             guard remoteOrgExists else {
@@ -37490,7 +37479,6 @@ final class AppState: ObservableObject {
                     originalFilename: shot.originalFilename
                 )
                 let readinessRecord = try await fetchShotFinalizeReadinessRecord(
-                    client: client,
                     shotID: mediaEntry.shotID,
                     sessionID: mediaEntry.sessionID,
                     activeOrganizationID: activeOrganizationID
@@ -37593,7 +37581,7 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2BSlice2BFinalize() async throws -> LegacyMigrationStep2BSlice2BFinalizeResult {
-        guard let client = supabaseClient else {
+        guard supabaseClient != nil else {
             throw LegacyMigrationStep2AError.missingSupabaseClient
         }
         guard let activeOrganizationID else {
@@ -37672,7 +37660,6 @@ final class AppState: ObservableObject {
 
         do {
             let remoteOrgExists = try await verifyRemoteActiveOrganizationExists(
-                client: client,
                 activeOrganizationID: activeOrganizationID
             )
             guard remoteOrgExists else {
@@ -37753,7 +37740,6 @@ final class AppState: ObservableObject {
                 let expectedBucket = supabaseOperationalMediaBucket
 
                 let preFinalizeRecord = try await fetchShotFinalizeReadinessRecord(
-                    client: client,
                     shotID: mediaEntry.shotID,
                     sessionID: mediaEntry.sessionID,
                     activeOrganizationID: activeOrganizationID
@@ -37847,7 +37833,6 @@ final class AppState: ObservableObject {
                     if let postgrestError = error as? PostgrestError,
                        postgrestError.code == "23505" {
                         let pathOwner = try await fetchShotFinalizeReadinessRecordByStoragePath(
-                            client: client,
                             storageBucket: expectedBucket,
                             storagePath: expectedStoragePath,
                             activeOrganizationID: activeOrganizationID
@@ -37888,7 +37873,6 @@ final class AppState: ObservableObject {
                 }
 
                 let strictRecord = try await fetchShotFinalizeReadinessRecord(
-                    client: client,
                     shotID: mediaEntry.shotID,
                     sessionID: mediaEntry.sessionID,
                     activeOrganizationID: activeOrganizationID
@@ -37962,7 +37946,6 @@ final class AppState: ObservableObject {
     }
 
     private func verifyRemoteActiveOrganizationExists(
-        client: SupabaseClient,
         activeOrganizationID: UUID
     ) async throws -> Bool {
         guard let repository = organizationAccessRepository else { return false }
@@ -37970,7 +37953,6 @@ final class AppState: ObservableObject {
     }
 
     private func verifyRemoteProperty(
-        client: SupabaseClient,
         propertyID: UUID,
         activeOrganizationID: UUID
     ) async throws -> Bool {
@@ -37981,7 +37963,6 @@ final class AppState: ObservableObject {
     }
 
     private func verifyRemoteSession(
-        client: SupabaseClient,
         sessionID: UUID,
         propertyID: UUID,
         activeOrganizationID: UUID
@@ -37995,7 +37976,6 @@ final class AppState: ObservableObject {
     }
 
     private func verifyRemoteShot(
-        client: SupabaseClient,
         shotID: UUID,
         sessionID: UUID,
         activeOrganizationID: UUID
@@ -38009,7 +37989,6 @@ final class AppState: ObservableObject {
     }
 
     private func verifyExistingPropertyEntry(
-        client: SupabaseClient,
         activeOrganizationID: UUID,
         ledger: inout LegacyMigrationPreflightLedger,
         propertyIndex: Int,
@@ -38017,7 +37996,6 @@ final class AppState: ObservableObject {
     ) async throws {
         let propertyID = ledger.properties[propertyIndex].localID
         let verified = try await verifyRemoteProperty(
-            client: client,
             propertyID: propertyID,
             activeOrganizationID: activeOrganizationID
         )
@@ -38045,7 +38023,6 @@ final class AppState: ObservableObject {
     }
 
     private func verifyExistingSessionEntry(
-        client: SupabaseClient,
         activeOrganizationID: UUID,
         propertyID: UUID,
         ledger: inout LegacyMigrationPreflightLedger,
@@ -38054,7 +38031,6 @@ final class AppState: ObservableObject {
     ) async throws {
         let sessionID = ledger.sessions[sessionIndex].localID
         let verified = try await verifyRemoteSession(
-            client: client,
             sessionID: sessionID,
             propertyID: propertyID,
             activeOrganizationID: activeOrganizationID
@@ -38083,7 +38059,6 @@ final class AppState: ObservableObject {
     }
 
     private func verifyExistingShotEntry(
-        client: SupabaseClient,
         activeOrganizationID: UUID,
         sessionID: UUID,
         ledger: inout LegacyMigrationPreflightLedger,
@@ -38092,7 +38067,6 @@ final class AppState: ObservableObject {
     ) async throws {
         let shotID = ledger.shots[shotIndex].localID
         let verified = try await verifyRemoteShot(
-            client: client,
             shotID: shotID,
             sessionID: sessionID,
             activeOrganizationID: activeOrganizationID
@@ -38153,7 +38127,6 @@ final class AppState: ObservableObject {
     }
 
     private func fetchShotFinalizeReadinessRecord(
-        client: SupabaseClient,
         shotID: UUID,
         sessionID: UUID,
         activeOrganizationID: UUID
@@ -38178,7 +38151,6 @@ final class AppState: ObservableObject {
     }
 
     private func fetchShotFinalizeReadinessRecordByStoragePath(
-        client: SupabaseClient,
         storageBucket: String,
         storagePath: String,
         activeOrganizationID: UUID
