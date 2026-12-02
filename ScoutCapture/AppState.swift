@@ -33492,7 +33492,9 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         orgID: UUID
     ) async throws {
-        guard let repository = sessionWriteRepository else { return }
+        guard let repository = sessionWriteRepository else {
+            throw RemoteWriteAdapterError.missingSessionWriter
+        }
         try await repository.update(
             payload.sessionWriteRecord,
             propertyID: propertyID,
@@ -58745,6 +58747,26 @@ final class AppState: ObservableObject {
             updatedBy: updatedBy
         )
         return try Self.debugJSONObject(SupabaseSessionInsertPayload(record: payload))
+    }
+
+    func _debugUpdateSessionRowForTests(
+        sessionID: UUID,
+        propertyID: UUID,
+        orgID: UUID
+    ) async throws {
+        let payload = SupabaseSessionPayload(
+            id: sessionID, orgID: orgID, propertyID: propertyID,
+            title: "Test Session", status: "completed",
+            startedAt: Date().ISO8601Format(), completedAt: nil,
+            exportedAt: nil, isSealed: nil, firstDeliveredAt: nil,
+            reExportExpiresAt: nil, captureProfile: nil,
+            updatedBy: nil, lockedByUserID: nil,
+            lockedByDeviceID: nil, lockedAt: nil,
+            coordinationTier1Snapshot: nil
+        )
+        try await updateSessionRowToSupabase(
+            payload, propertyID: propertyID, orgID: orgID
+        )
     }
 
     func _debugEncodeSessionUpsertPayloadForTests(

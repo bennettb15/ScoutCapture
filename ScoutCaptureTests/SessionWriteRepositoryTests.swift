@@ -1,12 +1,19 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class EmptySessionWriterTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
 @MainActor
 private final class RecordingSessionWriter: SessionWriteRepository {
     private(set) var upserts: [SessionWriteRecord] = []
+    private(set) var updates: [SessionWriteRecord] = []
 
     func upsert(_ record: SessionWriteRecord) async throws { upserts.append(record) }
-    func update(_ record: SessionWriteRecord, propertyID: UUID, organizationID: UUID) async throws {}
+    func update(_ record: SessionWriteRecord, propertyID: UUID, organizationID: UUID) async throws {
+        updates.append(record)
+    }
     func insert(_ record: SessionInsertRecord) async throws {}
     func updateCaptureProfile(
         sessionID: UUID,
@@ -41,6 +48,42 @@ private final class RecordingSessionParentPropertyWriter: PropertyWriteRepositor
 }
 
 final class SessionWriteRepositoryTests: XCTestCase {
+    @MainActor
+    func testSessionUpdateRequiresWriterAndUsesInjectedReplacement() async throws {
+        let suite = "SessionRowUpdate-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "supabase_enabled")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let sessionID = UUID(), propertyID = UUID(), orgID = UUID()
+        let missing = AppState(
+            localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("missing")),
+            userDefaults: defaults, environment: [:], bundle: EmptySessionWriterTestBundle(),
+            disableCloudBackupForTests: true
+        )
+        defer { missing.shutdown() }
+        do {
+            try await missing._debugUpdateSessionRowForTests(
+                sessionID: sessionID, propertyID: propertyID, orgID: orgID
+            )
+            XCTFail("Expected missing session writer")
+        } catch let error as AppState.RemoteWriteAdapterError {
+            XCTAssertEqual(error, .missingSessionWriter)
+        }
+
+        let writer = RecordingSessionWriter()
+        let injected = AppState(
+            localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("injected")),
+            userDefaults: defaults, environment: [:], bundle: EmptySessionWriterTestBundle(),
+            sessionWriteRepository: writer, disableCloudBackupForTests: true
+        )
+        defer { injected.shutdown() }
+        try await injected._debugUpdateSessionRowForTests(
+            sessionID: sessionID, propertyID: propertyID, orgID: orgID
+        )
+        XCTAssertEqual(writer.updates.map(\.id), [sessionID])
+    }
+
     @MainActor
     func testSessionCreationUsesInjectedWriterWithoutSupabaseClient() async throws {
         let root = FileManager.default.temporaryDirectory
