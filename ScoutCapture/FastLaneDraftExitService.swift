@@ -7,7 +7,7 @@ protocol FastLaneDraftExitServing {
         context: ActiveCaptureContext,
         storageRoot: URL?,
         photoCount: Int,
-        metadata: AppState.FastRuntimeCaptureMetadataContext?
+        metadata: FastRuntimeCaptureMetadata?
     ) async -> AppState.FastRuntimePrototypeCloseResult
 }
 
@@ -20,7 +20,7 @@ struct AppStateFastLaneDraftExitService: FastLaneDraftExitServing {
         context: ActiveCaptureContext,
         storageRoot: URL?,
         photoCount: Int,
-        metadata: AppState.FastRuntimeCaptureMetadataContext?
+        metadata: FastRuntimeCaptureMetadata?
     ) async -> AppState.FastRuntimePrototypeCloseResult {
         await appState.closeFastRuntimePrototypePreview(
             context: context,

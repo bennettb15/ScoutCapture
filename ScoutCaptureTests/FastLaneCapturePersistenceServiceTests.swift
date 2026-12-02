@@ -86,6 +86,27 @@ final class FastLaneCapturePersistenceServiceTests: XCTestCase {
         )
     }
 
+    func testBoundaryMetadataKeepsSavedJSONAndAngleRules() throws {
+        let metadata = FastRuntimeCaptureMetadata(
+            captureProfile: " RESIDENTIAL ", locationMode: " exterior ",
+            building: " B1 ", elevation: " North ", detailType: " Overview ",
+            priority: " medium ", angleIndex: 0
+        )
+        XCTAssertEqual(metadata.captureProfile, "residential")
+        XCTAssertEqual(metadata.locationMode, "Exterior")
+        XCTAssertEqual(metadata.priority, "Medium")
+        XCTAssertEqual(metadata.shotKey, "b1|north|overview|1")
+
+        let reclassified = metadata.reclassified(
+            building: "B1", elevation: "South", detailType: "Sidewalk", angleIndex: 2
+        )
+        XCTAssertEqual(reclassified.shotKey, "b1|south|sidewalk|2")
+        let data = try JSONEncoder().encode(reclassified)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["shotKey"] as? String, "b1|south|sidewalk|2")
+        XCTAssertEqual(try JSONDecoder().decode(FastRuntimeCaptureMetadata.self, from: data), reclassified)
+    }
+
     func testSuccessfulSaveProjectsOnceAndUploadStaysAfterCameraCleanup() async {
         let (context, shot) = fixture()
         let backend = FakeBackend(shot: shot)

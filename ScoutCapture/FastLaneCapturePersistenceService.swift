@@ -9,7 +9,7 @@ protocol FastLaneCapturePersistenceBackend {
         context: ActiveCaptureContext,
         capturedAt: Date,
         storageRoot: URL?,
-        metadata: AppState.FastRuntimeCaptureMetadataContext
+        metadata: FastRuntimeCaptureMetadata
     ) async -> AppState.FastRuntimePrototypeCaptureSaveResult
 
     func project(
@@ -38,7 +38,7 @@ protocol FastLaneCapturePersisting {
         context: ActiveCaptureContext,
         capturedAt: Date,
         storageRoot: URL?,
-        metadata: AppState.FastRuntimeCaptureMetadataContext,
+        metadata: FastRuntimeCaptureMetadata,
         guidedID: UUID?
     ) async -> FastLanePersistedCapture
 
@@ -57,7 +57,7 @@ struct FastLaneCapturePersistenceService: FastLaneCapturePersisting {
         context: ActiveCaptureContext,
         capturedAt: Date,
         storageRoot: URL?,
-        metadata: AppState.FastRuntimeCaptureMetadataContext,
+        metadata: FastRuntimeCaptureMetadata,
         guidedID: UUID?
     ) async -> FastLanePersistedCapture {
         let saveResult = await backend.save(
@@ -102,7 +102,7 @@ struct AppStateFastLaneCapturePersistenceBackend: FastLaneCapturePersistenceBack
         context: ActiveCaptureContext,
         capturedAt: Date,
         storageRoot: URL?,
-        metadata: AppState.FastRuntimeCaptureMetadataContext
+        metadata: FastRuntimeCaptureMetadata
     ) async -> AppState.FastRuntimePrototypeCaptureSaveResult {
         await appState.saveFastRuntimePrototypeCapture(
             data: data,
