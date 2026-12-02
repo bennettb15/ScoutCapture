@@ -5882,6 +5882,10 @@ final class AppState: ObservableObject {
     private var issueReclassificationEditor: any IssueReclassificationEditing {
         issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
     }
+    private let sessionArchiveSnapshotStoreOverride: (any SessionArchiveSnapshotStoring)?
+    private var sessionArchiveSnapshotStore: any SessionArchiveSnapshotStoring {
+        sessionArchiveSnapshotStoreOverride ?? LocalSessionArchiveSnapshotStore(store: localStore)
+    }
     private let snapshotUploadWorkStoreOverride: (any SnapshotUploadWorkStoring)?
     private var snapshotUploadWorkStore: any SnapshotUploadWorkStoring {
         snapshotUploadWorkStoreOverride ?? LocalSnapshotUploadWorkStore(store: localStore)
@@ -6200,7 +6204,7 @@ final class AppState: ObservableObject {
         snapshotName: String
     ) -> Bool {
         do {
-            try localStore.deleteSessionArchiveSnapshot(
+            try sessionArchiveSnapshotStore.deleteSessionArchiveSnapshot(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 snapshotName: snapshotName
@@ -6226,7 +6230,7 @@ final class AppState: ObservableObject {
         snapshotName: String
     ) -> Bool {
         do {
-            let restored = try localStore.restoreSessionArchiveSnapshot(
+            let restored = try sessionArchiveSnapshotStore.restoreSessionArchiveSnapshot(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 snapshotName: snapshotName
@@ -6259,6 +6263,7 @@ final class AppState: ObservableObject {
         userDefaults: UserDefaults = .standard,
         offlineMutationQueueStore: (any OfflineMutationQueueStoring)? = nil,
         snapshotUploadWorkStore: (any SnapshotUploadWorkStoring)? = nil,
+        sessionArchiveSnapshotStore: (any SessionArchiveSnapshotStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6348,6 +6353,7 @@ final class AppState: ObservableObject {
         self.authenticationDiagnosticReader = authenticationDiagnosticReader
         self.offlineMutationQueueStoreOverride = offlineMutationQueueStore
         self.snapshotUploadWorkStoreOverride = snapshotUploadWorkStore
+        self.sessionArchiveSnapshotStoreOverride = sessionArchiveSnapshotStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -14504,7 +14510,7 @@ final class AppState: ObservableObject {
             resolvedArchivePath = archivePath
         } else {
             do {
-                guard let archiveURL = try localStore.createSessionArchiveSnapshot(
+                guard let archiveURL = try sessionArchiveSnapshotStore.createSessionArchiveSnapshot(
                     session: session,
                     trigger: triggerSource,
                     deviceID: currentDeviceIdentifier()
@@ -15537,7 +15543,7 @@ final class AppState: ObservableObject {
         trigger: String
     ) -> String? {
         do {
-            guard let archiveURL = try localStore.createSessionArchiveSnapshot(
+            guard let archiveURL = try sessionArchiveSnapshotStore.createSessionArchiveSnapshot(
                 session: session,
                 trigger: trigger,
                 deviceID: currentDeviceIdentifier()
@@ -15619,7 +15625,7 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         trigger: String
     ) {
-        guard localStore.removeSessionArchiveSnapshot(atPath: archivePath) else { return }
+        guard sessionArchiveSnapshotStore.removeSessionArchiveSnapshot(atPath: archivePath) else { return }
         print(
             "[LocalStoragePrune] result=removed_uploaded_archive " +
             "propertyID=\(propertyID.uuidString) " +
@@ -60387,7 +60393,7 @@ final class AppState: ObservableObject {
                 }
             }
             do {
-                guard let archiveURL = try self.localStore.createSessionArchiveSnapshot(
+                guard let archiveURL = try self.sessionArchiveSnapshotStore.createSessionArchiveSnapshot(
                     session: session,
                     trigger: trigger,
                     deviceID: deviceID
@@ -60467,7 +60473,7 @@ final class AppState: ObservableObject {
         }
 
         do {
-            guard let archiveURL = try localStore.createSessionArchiveSnapshot(
+            guard let archiveURL = try sessionArchiveSnapshotStore.createSessionArchiveSnapshot(
                 session: session,
                 trigger: trigger,
                 deviceID: currentDeviceIdentifier()
