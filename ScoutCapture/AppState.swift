@@ -8819,6 +8819,25 @@ final class AppState: ObservableObject {
         }
     }
 
+    private struct OperationalMediaUploadAdapters {
+        let transfer: any MediaTransferRepository
+        let shotReader: any ShotReadRepository
+    }
+
+    private var operationalMediaUploadAdapters: OperationalMediaUploadAdapters? {
+        guard propertySupportReadRepository != nil,
+              propertyWriteRepository != nil,
+              sessionReadRepository != nil,
+              sessionWriteRepository != nil,
+              shotWriteRepository != nil,
+              let shotReadRepository,
+              let mediaTransferRepository else { return nil }
+        return OperationalMediaUploadAdapters(
+            transfer: mediaTransferRepository,
+            shotReader: shotReadRepository
+        )
+    }
+
     func uploadOperationalMediaIfNeeded(
         propertyID: UUID,
         sessionID: UUID,
@@ -8840,7 +8859,7 @@ final class AppState: ObservableObject {
 
         guard backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.mediaSupabaseUploadEnabled,
-              supabaseClient != nil else {
+              operationalMediaUploadAdapters != nil else {
             return
         }
 
@@ -9020,7 +9039,7 @@ final class AppState: ObservableObject {
     private func queuePendingSupabaseMediaBackfillIfNeeded(reason: String) {
         guard backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.mediaSupabaseUploadEnabled,
-              supabaseClient != nil else {
+              operationalMediaUploadAdapters != nil else {
             return
         }
         if requiresAuthentication &&
@@ -32096,7 +32115,7 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         shotID: UUID
     ) async {
-        guard supabaseClient != nil else { return }
+        guard let adapters = operationalMediaUploadAdapters else { return }
         guard let metadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID),
               let shot = metadata.shots.first(where: { $0.shotID == shotID }) else {
             return
@@ -32199,7 +32218,7 @@ final class AppState: ObservableObject {
             )
 
             failurePhase = "blobUpload"
-            try await mediaTransferRepository!.uploadFile(
+            try await adapters.transfer.uploadFile(
                 bucket: supabaseOperationalMediaBucket,
                 path: storagePath,
                 fileURL: localFileURL,
@@ -32223,7 +32242,7 @@ final class AppState: ObservableObject {
             )
 
             failurePhase = "remoteVerification"
-            guard let remote = try await shotReadRepository!.identity(
+            guard let remote = try await adapters.shotReader.identity(
                 shotID: shotID,
                 sessionID: sessionID,
                 organizationID: orgID
@@ -59123,6 +59142,10 @@ final class AppState: ObservableObject {
 
     func _debugSupabaseUploadOperationKeyForTests(sessionID: UUID, shotID: UUID) -> String {
         supabaseUploadOperationKey(sessionID: sessionID, shotID: shotID)
+    }
+
+    func _debugOperationalMediaUploadAdaptersAvailableForTests() -> Bool {
+        operationalMediaUploadAdapters != nil
     }
 
     func _debugOperationalMediaStoragePathForTests(sessionID: UUID, shotID: UUID, originalFilename: String) -> String {

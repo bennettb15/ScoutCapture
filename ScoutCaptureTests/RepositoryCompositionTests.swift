@@ -87,6 +87,7 @@ final class RepositoryCompositionTests: XCTestCase {
         XCTAssertEqual(builder.repositoryBuildCount, 0)
         XCTAssertTrue(app.isAuthenticationReady)
         XCTAssertTrue(app.isOrganizationContextReady)
+        XCTAssertFalse(app._debugOperationalMediaUploadAdaptersAvailableForTests())
     }
 
     func testAppBootstrapUsesInjectedBackendRuntimeBuilder() throws {
@@ -145,6 +146,11 @@ final class RepositoryCompositionTests: XCTestCase {
             repositorySetOverride: repositories, disableCloudBackupForTests: true
         )
         defer { app.shutdown() }
+
+        app._debugSetSyncDeltaEnvironmentForTests(
+            activeOrganizationID: organizationID, clientConfigured: false
+        )
+        XCTAssertTrue(app._debugOperationalMediaUploadAdaptersAvailableForTests())
 
         let feed = try await app.fetchActivityFeed(orgID: organizationID)
         XCTAssertEqual(feed.map(\.eventType), ["member.invited"])
