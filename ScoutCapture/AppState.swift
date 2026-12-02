@@ -5905,6 +5905,7 @@ final class AppState: ObservableObject {
     private let localActivityFeedStore: any LocalActivityFeedStoring
     private let syncCursorStore: any SyncCursorStoring
     private let verifiedSnapshotShotSetStore: any VerifiedSnapshotShotSetStoring
+    private let propertyActivationTracker: any PropertyActivationTracking
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -5935,7 +5936,6 @@ final class AppState: ObservableObject {
     private let captureProfileRemotePropertyIDsFetchOverride: CaptureProfileRemotePropertyIDsFetchOverride?
     private let captureProfileBackfillEnsureOverride: CaptureProfileBackfillEnsureOverride?
     private let captureProfileBackfillWriteOverride: CaptureProfileBackfillWriteOverride?
-    private let propertyActivationTimestampsDefaultsKey = "scoutcapture.propertyActivationTimestamps.v1"
     private let deviceIdentifierDefaultsKey = "scoutcapture.deviceIdentifier.v1"
     private let reExportWindowDays = 7
     private let sessionMediaOffloadCooldown: TimeInterval = 30 * 60
@@ -6265,6 +6265,7 @@ final class AppState: ObservableObject {
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
         verifiedSnapshotShotSetStore: (any VerifiedSnapshotShotSetStoring)? = nil,
+        propertyActivationTracker: (any PropertyActivationTracking)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6349,6 +6350,8 @@ final class AppState: ObservableObject {
         self.syncCursorStore = syncCursorStore ?? UserDefaultsSyncCursorStore(userDefaults: userDefaults)
         self.verifiedSnapshotShotSetStore = verifiedSnapshotShotSetStore
             ?? UserDefaultsVerifiedSnapshotShotSetStore(userDefaults: userDefaults)
+        self.propertyActivationTracker = propertyActivationTracker
+            ?? UserDefaultsPropertyActivationTracker(userDefaults: userDefaults)
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -58348,11 +58351,10 @@ final class AppState: ObservableObject {
     private func clearAllUserDefaults() {
         selectionPreferenceStore.saveSelectedPropertyID(nil)
         selectionPreferenceStore.saveActiveOrganizationID(nil, for: authenticatedSupabaseUser?.id)
+        propertyActivationTracker.clear()
         if let bundleID = Bundle.main.bundleIdentifier {
             userDefaults.removePersistentDomain(forName: bundleID)
             userDefaults.synchronize()
-        } else {
-            userDefaults.removeObject(forKey: propertyActivationTimestampsDefaultsKey)
         }
     }
 
@@ -60996,33 +60998,15 @@ final class AppState: ObservableObject {
     }
 
     private func markPropertyActivated(id: UUID, at date: Date = Date()) {
-        var map = propertyActivationTimestampMap()
-        map[id.uuidString] = date.timeIntervalSince1970
-        let cutoff = date.timeIntervalSince1970 - activatedPropertyRetentionWindow
-        map = map.filter { $0.value >= cutoff }
-        userDefaults.set(map, forKey: propertyActivationTimestampsDefaultsKey)
-    }
-
-    private func propertyActivationTimestampMap() -> [String: TimeInterval] {
-        guard let raw = userDefaults.dictionary(forKey: propertyActivationTimestampsDefaultsKey) else {
-            return [:]
-        }
-        var mapped: [String: TimeInterval] = [:]
-        mapped.reserveCapacity(raw.count)
-        for (key, value) in raw {
-            if let time = value as? TimeInterval {
-                mapped[key] = time
-            } else if let number = value as? NSNumber {
-                mapped[key] = number.doubleValue
-            }
-        }
-        return mapped
+        propertyActivationTracker.markActive(
+            propertyID: id, at: date, retentionWindow: activatedPropertyRetentionWindow
+        )
     }
 
     private func isPropertyWithinActivationRetentionWindow(_ propertyID: UUID, now: Date) -> Bool {
-        let map = propertyActivationTimestampMap()
-        guard let timestamp = map[propertyID.uuidString] else { return false }
-        return now.timeIntervalSince1970 - timestamp < activatedPropertyRetentionWindow
+        propertyActivationTracker.isRecentlyActive(
+            propertyID: propertyID, now: now, within: activatedPropertyRetentionWindow
+        )
     }
 
     func isPendingDelivery(_ session: Session) -> Bool {
