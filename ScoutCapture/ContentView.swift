@@ -2366,7 +2366,7 @@ struct ReportPhotoViewer: View {
     private func retiringOnlyActiveLinkedEvidence(_ shot: ShotMetadata) -> Bool {
         guard let propertyID = metadataPropertyID ?? appState.selectedPropertyID else { return false }
         guard shot.isActiveForDefaultWorkflows else { return false }
-        let observations = (try? localStore.fetchObservations(propertyID: propertyID)) ?? []
+        let observations = appState.localObservations(propertyID: propertyID)
         let activeMetadataByID = shotMetadataByShotID.filter { _, metadata in
             metadata.isActiveForDefaultWorkflows
         }

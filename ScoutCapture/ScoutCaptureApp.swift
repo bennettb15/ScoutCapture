@@ -18385,7 +18385,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func updatedFastLaneObservation(issueID: UUID) -> Observation? {
-        appState.cameraObservations(propertyID: context.propertyID)
+        appState.localObservations(propertyID: context.propertyID)
             .first(where: { $0.id == issueID })
     }
 
@@ -18716,7 +18716,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             .filter { !$0.isRetired && $0.status != .retired }
         let activeGuidedShotIDs = Set(activeGuidedRows.compactMap { $0.shot?.id })
         DispatchQueue.global(qos: .utility).async {
-            let observationByIssueID = appState.cameraObservations(propertyID: context.propertyID)
+            let observationByIssueID = appState.localObservations(propertyID: context.propertyID)
                 .reduce(into: [UUID: Observation]()) { partial, observation in
                     partial[observation.id] = observation
                 }

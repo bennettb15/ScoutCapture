@@ -6251,7 +6251,7 @@ final class AppState: ObservableObject {
         sessionFileLocator.sessionsFolderURL(propertyID: propertyID)
     }
 
-    func cameraObservations(propertyID: UUID) -> [Observation] {
+    func localObservations(propertyID: UUID) -> [Observation] {
         (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
     }
 
