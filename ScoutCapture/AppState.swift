@@ -5902,6 +5902,7 @@ final class AppState: ObservableObject {
     }
     private let userDefaults: UserDefaults
     private let selectionPreferenceStore: any SelectionPreferenceStoring
+    private let localActivityFeedStore: any LocalActivityFeedStoring
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -5933,7 +5934,6 @@ final class AppState: ObservableObject {
     private let captureProfileBackfillEnsureOverride: CaptureProfileBackfillEnsureOverride?
     private let captureProfileBackfillWriteOverride: CaptureProfileBackfillWriteOverride?
     private let propertyActivationTimestampsDefaultsKey = "scoutcapture.propertyActivationTimestamps.v1"
-    private let localActivityFeedDefaultsKey = "scoutcapture.localActivityFeed.v1"
     private let deviceIdentifierDefaultsKey = "scoutcapture.deviceIdentifier.v1"
     private let reExportWindowDays = 7
     private let sessionMediaOffloadCooldown: TimeInterval = 30 * 60
@@ -6264,6 +6264,7 @@ final class AppState: ObservableObject {
         localStore: LocalStore? = nil,
         userDefaults: UserDefaults = .standard,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
+        localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6343,6 +6344,8 @@ final class AppState: ObservableObject {
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
+        self.localActivityFeedStore = localActivityFeedStore
+            ?? UserDefaultsLocalActivityFeedStore(userDefaults: userDefaults)
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -7877,7 +7880,7 @@ final class AppState: ObservableObject {
     }
 
     private func cachedLocalActivityFeedRecords() -> [LocalActivityFeedRecord] {
-        guard let data = userDefaults.data(forKey: localActivityFeedDefaultsKey),
+        guard let data = localActivityFeedStore.load(),
               let decoded = try? JSONDecoder().decode([LocalActivityFeedRecord].self, from: data) else {
             return []
         }
@@ -7916,7 +7919,7 @@ final class AppState: ObservableObject {
         records.insert(record, at: 0)
         records = Array(records.prefix(100))
         if let data = try? JSONEncoder().encode(records) {
-            userDefaults.set(data, forKey: localActivityFeedDefaultsKey)
+            localActivityFeedStore.save(data)
         }
     }
 
