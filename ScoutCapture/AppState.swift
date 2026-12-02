@@ -5890,6 +5890,10 @@ final class AppState: ObservableObject {
     private var sessionCatalogWriter: any SessionCatalogWriting {
         sessionCatalogWriterOverride ?? LocalSessionCatalogWriter(store: localStore)
     }
+    private let sessionMetadataWriterOverride: (any SessionMetadataWriting)?
+    private var sessionMetadataWriter: any SessionMetadataWriting {
+        sessionMetadataWriterOverride ?? LocalSessionMetadataWriter(store: localStore)
+    }
     private let observationReferenceMergerOverride: (any ObservationReferenceMerging)?
     private var observationReferenceMerger: any ObservationReferenceMerging {
         observationReferenceMergerOverride ?? LocalObservationReferenceMerger(store: localStore)
@@ -6298,6 +6302,7 @@ final class AppState: ObservableObject {
         observationCatalogWriter: (any ObservationCatalogWriting)? = nil,
         observationReferenceMerger: (any ObservationReferenceMerging)? = nil,
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
+        sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
@@ -6396,6 +6401,7 @@ final class AppState: ObservableObject {
         self.observationCatalogWriterOverride = observationCatalogWriter
         self.observationReferenceMergerOverride = observationReferenceMerger
         self.sessionCatalogWriterOverride = sessionCatalogWriter
+        self.sessionMetadataWriterOverride = sessionMetadataWriter
         self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
@@ -9070,7 +9076,7 @@ final class AppState: ObservableObject {
             let savedMetadata = try decoder.decode(SessionMetadata.self, from: savedSessionData)
             if savedMetadata.orgID != orgID {
                 metadata.orgID = orgID
-                try localStore.saveSessionMetadataAtomically(
+                try sessionMetadataWriter.saveSessionMetadataAtomically(
                     propertyID: propertyID, sessionID: sessionID, metadata: metadata
                 )
             }
@@ -14078,7 +14084,7 @@ final class AppState: ObservableObject {
                         sessionID: sessionID
                     )
                     metadata.orgID = mismatch.canonicalOrgID
-                    try localStore.saveSessionMetadataAtomically(
+                    try sessionMetadataWriter.saveSessionMetadataAtomically(
                         propertyID: mismatch.propertyID,
                         sessionID: sessionID,
                         metadata: metadata
@@ -14192,7 +14198,7 @@ final class AppState: ObservableObject {
             )
             var repairedMetadata = localMetadata
             repairedMetadata.orgID = canonicalOrgID
-            try localStore.saveSessionMetadataAtomically(
+            try sessionMetadataWriter.saveSessionMetadataAtomically(
                 propertyID: target.propertyID,
                 sessionID: localSession.id,
                 metadata: repairedMetadata
@@ -16372,7 +16378,7 @@ final class AppState: ObservableObject {
                 reExportExpiresAt: metadata.reExportExpiresAt
             )
             _ = try sessionCatalogWriter.upsertSession(session)
-            try localStore.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: metadata)
+            try sessionMetadataWriter.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: metadata)
 
             let result = SessionSnapshotHydrationResult(
                 hydratedAt: checkedAt,
@@ -17097,7 +17103,7 @@ final class AppState: ObservableObject {
             existingSession?.fullDocumentationMode != mergedMetadata.fullDocumentationMode {
             _ = try sessionCatalogWriter.upsertSession(snapshotSession)
         }
-        try localStore.saveSessionMetadataAtomically(
+        try sessionMetadataWriter.saveSessionMetadataAtomically(
             propertyID: propertyID,
             sessionID: sessionID,
             metadata: mergedMetadata
@@ -44413,7 +44419,7 @@ final class AppState: ObservableObject {
 
         guard !repairedShots.isEmpty else { return }
         do {
-            try localStore.saveSessionMetadataAtomically(
+            try sessionMetadataWriter.saveSessionMetadataAtomically(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 metadata: metadata
@@ -45865,7 +45871,7 @@ final class AppState: ObservableObject {
             metadata.shots[index].firstCaptureKind = "captured"
         }
         metadata.shots[index].updatedAt = Date()
-        try? localStore.saveSessionMetadataAtomically(
+        try? sessionMetadataWriter.saveSessionMetadataAtomically(
             propertyID: propertyID,
             sessionID: sessionID,
             metadata: metadata
@@ -45903,7 +45909,7 @@ final class AppState: ObservableObject {
         }
         metadata.shots[index].updatedAt = Date()
         guard metadata.shots[index] != before else { return }
-        try? localStore.saveSessionMetadataAtomically(
+        try? sessionMetadataWriter.saveSessionMetadataAtomically(
             propertyID: propertyID,
             sessionID: sessionID,
             metadata: metadata
@@ -53459,7 +53465,7 @@ final class AppState: ObservableObject {
             var metadata = try localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
             let previousMetadataProfile = metadata.captureProfile
             metadata.captureProfile = profile.rawValue
-            try localStore.saveSessionMetadataAtomically(
+            try sessionMetadataWriter.saveSessionMetadataAtomically(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 metadata: metadata
@@ -56795,7 +56801,7 @@ final class AppState: ObservableObject {
             let persisted = try sessionCatalogWriter.upsertSession(session)
             currentSession = persisted
             reloadSessionCache(for: persisted.propertyID)
-            try localStore.ensureSessionMetadata(for: persisted)
+            try sessionMetadataWriter.ensureSessionMetadata(for: persisted)
             schedulePhaseBSessionShadowWrite(for: persisted)
             initialSessionTypeSelectedSessionIDs.insert(persisted.id)
             return persisted
@@ -57437,7 +57443,7 @@ final class AppState: ObservableObject {
                 }
                 return lhs.issueID.uuidString < rhs.issueID.uuidString
             }
-            try? localStore.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: refreshed)
+            try? sessionMetadataWriter.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: refreshed)
             try? observationReferenceMerger.mergeRemoteFlaggedReferenceObservations(
                 propertyID: propertyID,
                 sessionID: sessionID,
@@ -57778,7 +57784,7 @@ final class AppState: ObservableObject {
         }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
-            try? self.localStore.ensureSessionMetadata(for: session)
+            try? self.sessionMetadataWriter.ensureSessionMetadata(for: session)
         }
     }
 
