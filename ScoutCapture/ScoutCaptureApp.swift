@@ -3342,11 +3342,11 @@ struct SessionHubView: View {
         @EnvironmentObject private var appState: AppState
         @Environment(\.dismiss) private var dismiss
         @Environment(\.colorScheme) private var colorScheme
-        @State private var archives: [LocalStore.SessionArchiveSummary] = []
+        @State private var archives: [SessionArchiveSummaryRecord] = []
         @State private var searchQuery: String = ""
         @State private var isSearchActive: Bool = false
-        @State private var selectedArchive: LocalStore.SessionArchiveSummary?
-        @State private var pendingDeleteArchive: LocalStore.SessionArchiveSummary?
+        @State private var selectedArchive: SessionArchiveSummaryRecord?
+        @State private var pendingDeleteArchive: SessionArchiveSummaryRecord?
         @State private var isRestoring: Bool = false
         @State private var isRefreshingArchives: Bool = false
         @State private var deviceFilterMode: DeviceFilterMode = .all
@@ -3375,8 +3375,8 @@ struct SessionHubView: View {
             return formatter
         }()
 
-        private var filteredArchives: [LocalStore.SessionArchiveSummary] {
-            let baseArchives: [LocalStore.SessionArchiveSummary]
+        private var filteredArchives: [SessionArchiveSummaryRecord] {
+            let baseArchives: [SessionArchiveSummaryRecord]
             switch deviceFilterMode {
             case .all:
                 baseArchives = archives
@@ -3641,18 +3641,18 @@ struct SessionHubView: View {
             }
         }
 
-        private func archiveTitle(_ archive: LocalStore.SessionArchiveSummary) -> String {
+        private func archiveTitle(_ archive: SessionArchiveSummaryRecord) -> String {
             let propertyName = archive.propertyNameAtCapture
                 ?? appState.properties.first(where: { $0.id == archive.propertyID })?.name
                 ?? "Restorable Property"
             return propertyName
         }
 
-        private func isDeletedProperty(_ archive: LocalStore.SessionArchiveSummary) -> Bool {
+        private func isDeletedProperty(_ archive: SessionArchiveSummaryRecord) -> Bool {
             !appState.properties.contains(where: { $0.id == archive.propertyID })
         }
 
-        private func archiveClientOrgLine(_ archive: LocalStore.SessionArchiveSummary) -> String? {
+        private func archiveClientOrgLine(_ archive: SessionArchiveSummaryRecord) -> String? {
             let property = appState.properties.first(where: { $0.id == archive.propertyID })
             let clientName = (archive.clientNameAtCapture ?? property?.clientName)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3675,7 +3675,7 @@ struct SessionHubView: View {
             return nil
         }
 
-        private func archiveContextLine(_ archive: LocalStore.SessionArchiveSummary) -> String? {
+        private func archiveContextLine(_ archive: SessionArchiveSummaryRecord) -> String? {
             let property = appState.properties.first(where: { $0.id == archive.propertyID })
             let address = archive.propertyAddressAtCapture
                 ?? property?.address
@@ -3699,7 +3699,7 @@ struct SessionHubView: View {
             }
         }
 
-        private func restore(_ archive: LocalStore.SessionArchiveSummary) {
+        private func restore(_ archive: SessionArchiveSummaryRecord) {
             isRestoring = true
             selectedArchive = nil
             DispatchQueue.global(qos: .userInitiated).async {
@@ -3721,7 +3721,7 @@ struct SessionHubView: View {
             }
         }
 
-        private func delete(_ archive: LocalStore.SessionArchiveSummary) {
+        private func delete(_ archive: SessionArchiveSummaryRecord) {
             let success = appState.deleteSessionArchiveSnapshot(
                 propertyID: archive.propertyID,
                 sessionID: archive.sessionID,

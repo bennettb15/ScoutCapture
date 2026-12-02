@@ -6353,7 +6353,7 @@ final class AppState: ObservableObject {
         authorizedPropertyIDsByOrganization.removeValue(forKey: organizationID)
     }
 
-    func sessionArchiveSummaries() -> [LocalStore.SessionArchiveSummary] {
+    func sessionArchiveSummaries() -> [SessionArchiveSummaryRecord] {
         (try? sessionArchiveReader.fetchSessionArchiveSummaries()) ?? []
     }
 
@@ -40352,7 +40352,7 @@ final class AppState: ObservableObject {
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
         retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
-        archiveSummaries: [LocalStore.SessionArchiveSummary],
+        archiveSummaries: [SessionArchiveSummaryRecord],
         currentUserID: UUID?,
         currentDeviceID: String,
         now: Date,
@@ -60088,7 +60088,7 @@ final class AppState: ObservableObject {
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
         retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
-        archiveSummaries: [LocalStore.SessionArchiveSummary],
+        archiveSummaries: [SessionArchiveSummaryRecord],
         currentUserID: UUID?,
         currentDeviceID: String
     ) -> Bool {
@@ -60147,7 +60147,7 @@ final class AppState: ObservableObject {
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
         retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
-        archiveSummaries: [LocalStore.SessionArchiveSummary]
+        archiveSummaries: [SessionArchiveSummaryRecord]
     ) -> Bool {
         guard session.status == .completed,
               session.isSealed,
@@ -60188,7 +60188,7 @@ final class AppState: ObservableObject {
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
         retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
-        archiveSummaries: [LocalStore.SessionArchiveSummary],
+        archiveSummaries: [SessionArchiveSummaryRecord],
         currentDeviceID: String,
         reExportWindowDays: Int,
         now: Date
@@ -60232,7 +60232,7 @@ final class AppState: ObservableObject {
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
         retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
-        archiveSummaries: [LocalStore.SessionArchiveSummary],
+        archiveSummaries: [SessionArchiveSummaryRecord],
         currentDeviceID: String,
         reExportWindowDays: Int,
         now: Date
@@ -60266,7 +60266,7 @@ final class AppState: ObservableObject {
         _ session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        archiveSummaries: [LocalStore.SessionArchiveSummary],
+        archiveSummaries: [SessionArchiveSummaryRecord],
         reExportWindowDays: Int,
         now: Date
     ) -> Bool {
@@ -60294,7 +60294,7 @@ final class AppState: ObservableObject {
         for session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        archiveSummaries: [LocalStore.SessionArchiveSummary]
+        archiveSummaries: [SessionArchiveSummaryRecord]
     ) -> Date? {
         if let firstDeliveredAt = session.firstDeliveredAt {
             return firstDeliveredAt
@@ -60311,7 +60311,7 @@ final class AppState: ObservableObject {
         for session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        archiveSummaries: [LocalStore.SessionArchiveSummary]
+        archiveSummaries: [SessionArchiveSummaryRecord]
     ) -> Date? {
         if let endedAt = session.endedAt {
             return endedAt
@@ -60346,7 +60346,7 @@ final class AppState: ObservableObject {
         for session: Session,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
-        archiveSummaries: [LocalStore.SessionArchiveSummary],
+        archiveSummaries: [SessionArchiveSummaryRecord],
         reExportWindowDays: Int
     ) -> Date? {
         guard let deliveredAt = noZIPCompletionDeliveredAt(
