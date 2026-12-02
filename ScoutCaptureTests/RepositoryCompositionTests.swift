@@ -112,6 +112,52 @@ final class RepositoryCompositionTests: XCTestCase {
         XCTAssertEqual(builder.repositoryBuildCount, 1)
     }
 
+    func testSessionCaptureProfileGateUsesRepositoriesWithoutConcreteClient() throws {
+        let client = SupabaseClient(
+            supabaseURL: URL(string: "https://crcylkfymmbtlmnomjwd.supabase.co")!,
+            supabaseKey: "test-anon-key"
+        )
+        let configuration = SupabaseRuntimeConfiguration(
+            url: URL(string: "https://crcylkfymmbtlmnomjwd.supabase.co"),
+            anonKey: "test-anon-key"
+        )
+        let repositories = SupabaseRepositoryComposition.make(
+            client: client, configuration: configuration,
+            authenticationOverride: nil, userProfileReadOverride: nil
+        )
+        let suite = "SessionProfileRepositoryGate-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "supabase_enabled")
+        defaults.set(true, forKey: "shadow_write_enabled")
+        let orgID = UUID()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let injected = AppState(
+            localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("injected")),
+            userDefaults: defaults, environment: [:],
+            repositorySetOverride: repositories,
+            backendBootstrapPlanner: ForcedUnavailableBootstrapPlanner(),
+            disableCloudBackupForTests: true
+        )
+        defer { injected.shutdown() }
+        injected._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: orgID, clientConfigured: false
+        )
+        XCTAssertTrue(injected._debugCaptureProfileSessionWritePathAvailableForTests(orgID: orgID))
+
+        let missing = AppState(
+            localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("missing")),
+            userDefaults: defaults, environment: [:],
+            backendBootstrapPlanner: ForcedUnavailableBootstrapPlanner(),
+            disableCloudBackupForTests: true
+        )
+        defer { missing.shutdown() }
+        missing._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: orgID, clientConfigured: false
+        )
+        XCTAssertFalse(missing._debugCaptureProfileSessionWritePathAvailableForTests(orgID: orgID))
+    }
+
     func testCompositionSharesSwappedDependenciesAndAppConsumesWholeSet() async throws {
         let client = SupabaseClient(
             supabaseURL: URL(string: "https://crcylkfymmbtlmnomjwd.supabase.co")!,

@@ -54664,6 +54664,14 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func captureProfileSessionWritePathAvailable(for orgID: UUID) -> Bool {
+        remoteMutationContextAvailable(for: orgID) &&
+        propertySupportReadRepository != nil &&
+        propertyWriteRepository != nil &&
+        sessionReadRepository != nil &&
+        sessionWriteRepository != nil
+    }
+
     private func scheduleCaptureProfileSessionRemoteWrite(
         propertyID: UUID,
         session: Session,
@@ -54675,7 +54683,7 @@ final class AppState: ObservableObject {
             print("[CaptureProfileSync] event=session_remote_write_skipped reason=missing_property_or_org propertyID=\(propertyID.uuidString) sessionID=\(session.id.uuidString)")
             return
         }
-        let canAttempt = remoteMutationPathAvailable(for: orgID)
+        let canAttempt = captureProfileSessionWritePathAvailable(for: orgID)
         print(
             "[CaptureProfileSync] event=session_remote_write_attempt " +
             "propertyID=\(propertyID.uuidString) " +
@@ -58790,6 +58798,10 @@ final class AppState: ObservableObject {
             session: session
         )
         return try Self.debugJSONObject(payload)
+    }
+
+    func _debugCaptureProfileSessionWritePathAvailableForTests(orgID: UUID) -> Bool {
+        captureProfileSessionWritePathAvailable(for: orgID)
     }
 
     func _debugUpdatePropertyCaptureProfileForTests(
