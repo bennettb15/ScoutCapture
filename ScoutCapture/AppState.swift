@@ -10715,10 +10715,6 @@ final class AppState: ObservableObject {
         return true
     }
 
-    private func remoteMutationPathAvailable(for orgID: UUID) -> Bool {
-        remoteMutationContextAvailable(for: orgID) && supabaseClient != nil
-    }
-
     private func remotePropertyCreatePathAvailable(for orgID: UUID) -> Bool {
         guard requiresRemotePropertyCreate(for: orgID),
               propertyWriteRepository != nil,
@@ -38907,67 +38903,6 @@ final class AppState: ObservableObject {
             "fingerprint=\(fingerprintText) " +
             "error=\(errorText)"
         )
-    }
-
-    private func testFetchRemoteProperties() async {
-        guard backendFeatureFlags.supabaseEnabled,
-              backendFeatureFlags.supabaseReadEnabled else {
-            logRemotePropertyFetchResult(
-                outcome: "skipped_gate_disabled",
-                recordCount: nil,
-                error: nil
-            )
-            return
-        }
-
-        guard supabaseClient != nil else {
-            logRemotePropertyFetchResult(
-                outcome: "skipped_missing_client",
-                recordCount: nil,
-                error: RemotePropertyFetchError.missingClient
-            )
-            return
-        }
-
-        guard let activeOrganizationID else {
-            logRemotePropertyFetchResult(
-                outcome: "skipped_missing_active_org",
-                recordCount: nil,
-                error: RemotePropertyFetchError.missingActiveOrganization
-            )
-            return
-        }
-
-        do {
-            let localBackingCount = backingPropertyCount(for: activeOrganizationID)
-            let validated = try await loadRemotePropertyList(
-                activeOrganizationID: activeOrganizationID,
-                localCacheCount: localBackingCount
-            )
-            let payload = try makeRemotePropertyRefreshPayload(
-                validatedRecords: validated,
-                requestedOrganizationID: activeOrganizationID
-            )
-            logRemotePropertyFetchResult(
-                outcome: "success",
-                recordCount: payload.properties.count,
-                error: nil,
-                fingerprint: payload.fingerprint
-            )
-        } catch {
-            let outcome: String
-            if let remoteError = error as? RemotePropertyFetchError,
-               case .timedOut = remoteError {
-                outcome = "timeout"
-            } else {
-                outcome = "rejected"
-            }
-            logRemotePropertyFetchResult(
-                outcome: outcome,
-                recordCount: nil,
-                error: error
-            )
-        }
     }
 
     func loadIfNeeded() {
