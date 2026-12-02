@@ -5874,6 +5874,10 @@ final class AppState: ObservableObject {
     private var legacyMigrationLedgerStore: any LegacyMigrationLedgerStoring {
         legacyMigrationLedgerStoreOverride ?? LocalLegacyMigrationLedgerStore(store: localStore)
     }
+    private let sessionFileLocatorOverride: (any SessionFileLocating)?
+    private var sessionFileLocator: any SessionFileLocating {
+        sessionFileLocatorOverride ?? LocalSessionFileLocator(store: localStore)
+    }
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -6334,6 +6338,7 @@ final class AppState: ObservableObject {
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
         organizationCatalogStore: (any OrganizationCatalogStoring)? = nil,
         legacyMigrationLedgerStore: (any LegacyMigrationLedgerStoring)? = nil,
+        sessionFileLocator: (any SessionFileLocating)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6439,6 +6444,7 @@ final class AppState: ObservableObject {
         self.propertyCatalogWriterOverride = propertyCatalogWriter
         self.organizationCatalogStoreOverride = organizationCatalogStore
         self.legacyMigrationLedgerStoreOverride = legacyMigrationLedgerStore
+        self.sessionFileLocatorOverride = sessionFileLocator
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -9000,7 +9006,7 @@ final class AppState: ObservableObject {
         guard record.propertyID == context.propertyID,
               record.sessionID == context.sessionID else { return }
         let originalName = URL(fileURLWithPath: record.originalRelativePath).lastPathComponent
-        let durableURL = localStore.originalsFolderURL(
+        let durableURL = sessionFileLocator.originalsFolderURL(
             propertyID: context.propertyID,
             sessionID: context.sessionID
         ).appendingPathComponent(originalName, isDirectory: false)
@@ -9104,7 +9110,7 @@ final class AppState: ObservableObject {
             // loadSessionMetadata normalizes the org ID in memory from the
             // current property. Check the saved JSON as well so an old ID does
             // not remain on disk after the checkpoint succeeds.
-            let savedSessionData = try Data(contentsOf: localStore.sessionJSONURL(
+            let savedSessionData = try Data(contentsOf: sessionFileLocator.sessionJSONURL(
                 propertyID: propertyID, sessionID: sessionID
             ))
             let decoder = JSONDecoder()
@@ -12628,15 +12634,15 @@ final class AppState: ObservableObject {
                 let propertyKey = divergenceKey(remoteSession.propertyID)
                 let localProperty = localPropertiesByID[propertyKey]
                 let localSession = localSessionsByID[sessionKey]
-                let sessionFolder = localStore.sessionFolderURL(
+                let sessionFolder = sessionFileLocator.sessionFolderURL(
                     propertyID: remoteSession.propertyID,
                     sessionID: remoteSession.id
                 )
-                let sessionJSON = localStore.sessionJSONURL(
+                let sessionJSON = sessionFileLocator.sessionJSONURL(
                     propertyID: remoteSession.propertyID,
                     sessionID: remoteSession.id
                 )
-                let originalsFolder = localStore.originalsFolderURL(
+                let originalsFolder = sessionFileLocator.originalsFolderURL(
                     propertyID: remoteSession.propertyID,
                     sessionID: remoteSession.id
                 )
@@ -13508,7 +13514,7 @@ final class AppState: ObservableObject {
         generatedAt: Date,
         trigger: String
     ) throws -> SessionSnapshotBuildResult {
-        let sessionJSONURL = localStore.sessionJSONURL(propertyID: propertyID, sessionID: session.id)
+        let sessionJSONURL = sessionFileLocator.sessionJSONURL(propertyID: propertyID, sessionID: session.id)
         guard FileManager.default.fileExists(atPath: sessionJSONURL.path),
               let rawData = try? Data(contentsOf: sessionJSONURL) else {
             throw SessionSnapshotPreviewError.sessionJSONMissingOrUnreadable
@@ -13541,7 +13547,7 @@ final class AppState: ObservableObject {
                 for: shot,
                 propertyID: propertyID,
                 sessionID: session.id,
-                localStore: localStore
+                sessionFileLocator: sessionFileLocator
             )
         }
         let missingOriginals = manifest.filter { !$0.localOriginalExists }.count
@@ -16973,7 +16979,7 @@ final class AppState: ObservableObject {
                   shot.storagePath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false else {
                 return false
             }
-            return localStore.resolveSessionRelativeFileURL(
+            return sessionFileLocator.resolveSessionRelativeFileURL(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 relativePath: shot.originalRelativePath
@@ -16994,7 +17000,7 @@ final class AppState: ObservableObject {
         }
         let propertyID = candidate.row.propertyID
         let sessionID = candidate.row.sessionID
-        let originalsFolder = localStore.originalsFolderURL(
+        let originalsFolder = sessionFileLocator.originalsFolderURL(
             propertyID: propertyID, sessionID: sessionID
         ).standardizedFileURL
         var localPathsByShotID: [UUID: String] = [:]
@@ -17091,7 +17097,7 @@ final class AppState: ObservableObject {
             canonical.shots = canonical.shots.map { snapshotShot in
                 var shot = snapshotShot
                 if let local = localShotsByID[shot.shotID],
-                   localStore.resolveSessionRelativeFileURL(
+                   sessionFileLocator.resolveSessionRelativeFileURL(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     relativePath: local.originalRelativePath
@@ -18255,7 +18261,7 @@ final class AppState: ObservableObject {
             let localReferencePresent = Self.trimmedNonEmpty(shot?.originalRelativePath) != nil &&
                 manifestItem.originalRelativePathPresent
             let localURL = shot.flatMap { shot in
-                localStore.resolveSessionRelativeFileURL(
+                sessionFileLocator.resolveSessionRelativeFileURL(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     relativePath: shot.originalRelativePath
@@ -19118,12 +19124,12 @@ final class AppState: ObservableObject {
         for shot: ShotMetadata,
         propertyID: UUID,
         sessionID: UUID,
-        localStore: LocalStore
+        sessionFileLocator: any SessionFileLocating
     ) -> SessionSnapshotMediaManifestItem {
         let relativePath = trimmedNonEmpty(shot.originalRelativePath)
         let localOriginalExists: Bool
         if let relativePath,
-           let fileURL = localStore.resolveSessionRelativeFileURL(
+           let fileURL = sessionFileLocator.resolveSessionRelativeFileURL(
             propertyID: propertyID,
             sessionID: sessionID,
             relativePath: relativePath
@@ -19286,7 +19292,7 @@ final class AppState: ObservableObject {
                     continue
                 }
 
-                let sessionURL = localStore.sessionJSONURL(propertyID: property.id, sessionID: session.id)
+                let sessionURL = sessionFileLocator.sessionJSONURL(propertyID: property.id, sessionID: session.id)
                 let rawMetadata: SessionMetadata? = {
                     guard FileManager.default.fileExists(atPath: sessionURL.path),
                           let data = try? Data(contentsOf: sessionURL) else {
@@ -19360,6 +19366,7 @@ final class AppState: ObservableObject {
                         duplicateShotIDGroupSize: duplicateShotSessionIDs[shot.shotID]?.count ?? 1,
                         duplicateShotIDAcrossSessions: (duplicateShotSessionIDs[shot.shotID]?.count ?? 1) > 1,
                         localStore: localStore,
+                        sessionFileLocator: sessionFileLocator,
                         sessionArchiveReader: sessionArchiveReader
                     )
                     shotStates.append(shotEvaluation.state)
@@ -19613,6 +19620,7 @@ final class AppState: ObservableObject {
         duplicateShotIDGroupSize: Int,
         duplicateShotIDAcrossSessions: Bool,
         localStore: LocalStore,
+        sessionFileLocator: any SessionFileLocating,
         sessionArchiveReader: any SessionArchiveReading
     ) -> ShotCompletenessEvaluation {
         var reasons: [String] = []
@@ -19639,7 +19647,7 @@ final class AppState: ObservableObject {
         let localOriginalExists: Bool = {
             guard shot.shouldAppearInDefaultExports else { return false }
             guard let relative = originalRelativePath else { return false }
-            guard let url = localStore.resolveSessionRelativeFileURL(
+            guard let url = sessionFileLocator.resolveSessionRelativeFileURL(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 relativePath: relative
@@ -19653,7 +19661,7 @@ final class AppState: ObservableObject {
             shot: shot,
             propertyID: propertyID,
             sessionID: sessionID,
-            localStore: localStore
+            sessionFileLocator: sessionFileLocator
         )
         let archiveContext = missingOriginalArchiveContext(
             shot: shot,
@@ -19766,7 +19774,7 @@ final class AppState: ObservableObject {
         shot: ShotMetadata,
         propertyID: UUID,
         sessionID: UUID,
-        localStore: LocalStore
+        sessionFileLocator: any SessionFileLocating
     ) -> [String: String] {
         let relative = trimmedNonEmpty(shot.originalRelativePath)
         let filename = safeDiagnosticsFilename(
@@ -19775,7 +19783,7 @@ final class AppState: ObservableObject {
         )
         let sessionRelativeResolverHit: Bool = {
             guard let relative,
-                  let url = localStore.resolveSessionRelativeFileURL(
+                  let url = sessionFileLocator.resolveSessionRelativeFileURL(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     relativePath: relative
@@ -19786,14 +19794,14 @@ final class AppState: ObservableObject {
         }()
         let originalsFilenameFallbackHit: Bool = {
             guard let filename else { return false }
-            let url = localStore
+            let url = sessionFileLocator
                 .originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
                 .appendingPathComponent(filename, isDirectory: false)
             return FileManager.default.fileExists(atPath: url.path)
         }()
         let activeScoutRootCandidateHit: Bool = {
             guard let relative else { return false }
-            let url = localStore
+            let url = sessionFileLocator
                 .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
                 .appendingPathComponent(relative, isDirectory: false)
             return FileManager.default.fileExists(atPath: url.path)
@@ -29083,7 +29091,7 @@ final class AppState: ObservableObject {
         candidateID: UUID
     ) -> String {
         let roots = [
-            ("originals", localStore.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)),
+            ("originals", sessionFileLocator.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)),
             ("candidate", productionSingleSessionMediaRestorationCandidateDirectoryURLForTests(
                 propertyID: propertyID,
                 sessionID: sessionID,
@@ -29236,7 +29244,7 @@ final class AppState: ObservableObject {
             )
         }
 
-        let originalsDirectory = localStore.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
+        let originalsDirectory = sessionFileLocator.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
         var originalFingerprintsBefore: [String: String] = [:]
         var originalPathsBefore: [String] = []
         for item in mediaItems {
@@ -29947,7 +29955,7 @@ final class AppState: ObservableObject {
     ) -> Data? {
         let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !relativePath.isEmpty,
-           let url = localStore.resolveSessionRelativeFileURL(
+           let url = sessionFileLocator.resolveSessionRelativeFileURL(
             propertyID: propertyID,
             sessionID: sessionID,
             relativePath: relativePath
@@ -29955,7 +29963,7 @@ final class AppState: ObservableObject {
            let data = try? Data(contentsOf: url) {
             return data
         }
-        let originalsRoot = localStore.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
+        let originalsRoot = sessionFileLocator.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
         let filenames = [
             sanitizedStorageFilename(shot.originalFilename, fallbackShotID: shot.shotID),
             OriginalPhotoFormat.legacyHEICFilename(for: shot.shotID)
@@ -32210,7 +32218,7 @@ final class AppState: ObservableObject {
         }
 
         let localFileURL: URL
-        if let resolved = localStore.resolveSessionRelativeFileURL(
+        if let resolved = sessionFileLocator.resolveSessionRelativeFileURL(
             propertyID: propertyID,
             sessionID: sessionID,
             relativePath: shot.originalRelativePath
@@ -36390,7 +36398,7 @@ final class AppState: ObservableObject {
 
                 for shot in metadata.shots {
                     let trimmedOriginalPath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let resolvedOriginalURL = localStore.resolveSessionRelativeFileURL(
+                    let resolvedOriginalURL = sessionFileLocator.resolveSessionRelativeFileURL(
                         propertyID: property.id,
                         sessionID: session.id,
                         relativePath: trimmedOriginalPath
@@ -38307,7 +38315,7 @@ final class AppState: ObservableObject {
             }
         }
 
-        if let resolved = localStore.resolveSessionRelativeFileURL(
+        if let resolved = sessionFileLocator.resolveSessionRelativeFileURL(
             propertyID: mediaEntry.propertyID,
             sessionID: mediaEntry.sessionID,
             relativePath: mediaEntry.originalRelativePath
@@ -40099,6 +40107,7 @@ final class AppState: ObservableObject {
         let sessionArchiveReader = sessionArchiveReader
         let sessionCatalogReader = sessionCatalogReader
         let sessionMetadataReader = sessionMetadataReader
+        let sessionFileLocator = sessionFileLocator
         let snapshotUploadWorkStore = snapshotUploadWorkStore
         let cloudStatusBySessionID = sessionSnapshotCloudStatusBySessionID
         let propertyStatusByPropertyID = propertyStatusByPropertyID
@@ -40113,6 +40122,7 @@ final class AppState: ObservableObject {
             sessionArchiveReader: sessionArchiveReader,
             sessionCatalogReader: sessionCatalogReader,
             sessionMetadataReader: sessionMetadataReader,
+            sessionFileLocator: sessionFileLocator,
             snapshotUploadWorkStore: snapshotUploadWorkStore,
             cloudStatusBySessionID: cloudStatusBySessionID,
             propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40132,6 +40142,7 @@ final class AppState: ObservableObject {
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
+        sessionFileLocator: any SessionFileLocating,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40149,6 +40160,7 @@ final class AppState: ObservableObject {
                     sessionArchiveReader: sessionArchiveReader,
                     sessionCatalogReader: sessionCatalogReader,
                     sessionMetadataReader: sessionMetadataReader,
+                    sessionFileLocator: sessionFileLocator,
                     snapshotUploadWorkStore: snapshotUploadWorkStore,
                     cloudStatusBySessionID: cloudStatusBySessionID,
                     propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40169,6 +40181,7 @@ final class AppState: ObservableObject {
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
+        sessionFileLocator: any SessionFileLocating,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID existingCloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40202,6 +40215,7 @@ final class AppState: ObservableObject {
                 sessionArchiveReader: sessionArchiveReader,
                 sessionCatalogReader: sessionCatalogReader,
                 sessionMetadataReader: sessionMetadataReader,
+                sessionFileLocator: sessionFileLocator,
                 cloudStatusBySessionID: cloudStatusBySessionID,
                 propertyStatusByPropertyID: propertyStatusByPropertyID,
                 statusRecords: noZIPStatusRecords,
@@ -40227,6 +40241,7 @@ final class AppState: ObservableObject {
         sessionArchiveReader: any SessionArchiveReading,
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
+        sessionFileLocator: any SessionFileLocating,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
@@ -40245,6 +40260,7 @@ final class AppState: ObservableObject {
             in: sessions,
             localStore: localStore,
             sessionMetadataReader: sessionMetadataReader,
+            sessionFileLocator: sessionFileLocator,
             cloudStatusBySessionID: cloudStatusBySessionID
         )
         let pendingSession = activeSessions
@@ -40260,7 +40276,7 @@ final class AppState: ObservableObject {
                     archiveSummaries: archiveSummaries,
                     currentUserID: currentUserID,
                     currentDeviceID: currentDeviceID
-                ) && sessionHasCaptures($0, localStore: localStore, sessionMetadataReader: sessionMetadataReader)
+                ) && sessionHasCaptures($0, localStore: localStore, sessionMetadataReader: sessionMetadataReader, sessionFileLocator: sessionFileLocator)
             }
             .sorted { $0.startedAt > $1.startedAt }
             .first {
@@ -42989,7 +43005,7 @@ final class AppState: ObservableObject {
                         NSLocalizedDescriptionKey: "A saved photo could not be located for metadata preparation."
                     ])
                 }
-                durableURLs[shot.id] = localStore.originalsFolderURL(
+                durableURLs[shot.id] = sessionFileLocator.originalsFolderURL(
                     propertyID: shot.propertyID, sessionID: shot.sessionID
                 ).appendingPathComponent(URL(fileURLWithPath: shot.originalRelativePath).lastPathComponent)
             }
@@ -46548,7 +46564,7 @@ final class AppState: ObservableObject {
             let activeShots = metadata.shots.filter { $0.isActiveForDefaultWorkflows }
             guard !activeShots.isEmpty,
                   activeShots.allSatisfy({ shot in
-                    localStore.resolveSessionRelativeFileURL(
+                    sessionFileLocator.resolveSessionRelativeFileURL(
                         propertyID: propertyID,
                         sessionID: sessionID,
                         relativePath: shot.originalRelativePath
@@ -46789,7 +46805,7 @@ final class AppState: ObservableObject {
                       indexedDraft?.sessionID != draft.id,
                       indexedDraft == nil || newestCapture > indexedNewestCapture else { continue }
                 let sourceURLs = captured.map { shot in
-                    localStore.originalsFolderURL(propertyID: propertyID, sessionID: draft.id)
+                    sessionFileLocator.originalsFolderURL(propertyID: propertyID, sessionID: draft.id)
                         .appendingPathComponent(shot.originalFilename, isDirectory: false)
                 }
                 guard sourceURLs.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
@@ -47387,7 +47403,7 @@ final class AppState: ObservableObject {
             guard shot.lifecycleState.isActiveForDefaultWorkflows,
                   captureKind != "reference", captureKind != "reclassified",
                   captureKind != "restored", captureKind != "historical",
-                  localStore.resolveSessionRelativeFileURL(
+                  sessionFileLocator.resolveSessionRelativeFileURL(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     relativePath: shot.originalRelativePath
@@ -51029,7 +51045,7 @@ final class AppState: ObservableObject {
                     guard expectedShotIDs.contains(shot.shotID), shot.sessionID == latestSession.id else { return false }
                     let relative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !relative.isEmpty else { return false }
-                    return localStore.resolveSessionRelativeFileURL(
+                    return sessionFileLocator.resolveSessionRelativeFileURL(
                         propertyID: propertyID,
                         sessionID: latestSession.id,
                         relativePath: relative
@@ -51054,7 +51070,7 @@ final class AppState: ObservableObject {
                     guard expectedShotIDs.contains(shot.shotID), shot.sessionID == latestSession.id else { return false }
                     let relative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !relative.isEmpty else { return true }
-                    return localStore.resolveSessionRelativeFileURL(
+                    return sessionFileLocator.resolveSessionRelativeFileURL(
                         propertyID: propertyID,
                         sessionID: latestSession.id,
                         relativePath: relative
@@ -55176,7 +55192,7 @@ final class AppState: ObservableObject {
                 let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
                 let resolvedPath: String?
                 if !relativePath.isEmpty,
-                   let url = localStore.resolveSessionRelativeFileURL(
+                   let url = sessionFileLocator.resolveSessionRelativeFileURL(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     relativePath: relativePath
@@ -55295,7 +55311,7 @@ final class AppState: ObservableObject {
 
                 let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !relativePath.isEmpty else { continue }
-                if localStore.resolveSessionRelativeFileURL(propertyID: propertyID, sessionID: session.id, relativePath: relativePath) != nil {
+                if sessionFileLocator.resolveSessionRelativeFileURL(propertyID: propertyID, sessionID: session.id, relativePath: relativePath) != nil {
                     break
                 }
                 requests.insert(OperationalMediaHydrationRequest(
@@ -55333,7 +55349,7 @@ final class AppState: ObservableObject {
                 let resolvedPathExists = fastRuntimePathExists(resolvedReference.resolvedPath)
                 let resolvedRelativePathExists: Bool
                 if !relativePath.isEmpty,
-                   localStore.resolveSessionRelativeFileURL(
+                   sessionFileLocator.resolveSessionRelativeFileURL(
                     propertyID: propertyID,
                     sessionID: resolvedReference.sessionID,
                     relativePath: relativePath
@@ -55451,7 +55467,7 @@ final class AppState: ObservableObject {
 
                 let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !relativePath.isEmpty else { continue }
-                if localStore.resolveSessionRelativeFileURL(propertyID: propertyID, sessionID: session.id, relativePath: relativePath) != nil {
+                if sessionFileLocator.resolveSessionRelativeFileURL(propertyID: propertyID, sessionID: session.id, relativePath: relativePath) != nil {
                     break
                 }
                 requests.insert(OperationalMediaHydrationRequest(
@@ -59846,6 +59862,7 @@ final class AppState: ObservableObject {
         in sessions: [Session],
         localStore: LocalStore,
         sessionMetadataReader: any SessionMetadataReading,
+        sessionFileLocator: any SessionFileLocating,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Session? {
         sessions
@@ -59854,6 +59871,7 @@ final class AppState: ObservableObject {
                     $0,
                     localStore: localStore,
                     sessionMetadataReader: sessionMetadataReader,
+                    sessionFileLocator: sessionFileLocator,
                     cloudStatusBySessionID: cloudStatusBySessionID
                 )
             }
@@ -59865,6 +59883,7 @@ final class AppState: ObservableObject {
         _ session: Session,
         localStore: LocalStore,
         sessionMetadataReader: any SessionMetadataReading,
+        sessionFileLocator: any SessionFileLocating,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Bool {
         session.deletedAt == nil &&
@@ -59875,9 +59894,10 @@ final class AppState: ObservableObject {
                 session,
                 localStore: localStore,
                 sessionMetadataReader: sessionMetadataReader,
+                sessionFileLocator: sessionFileLocator,
                 cloudStatusBySessionID: cloudStatusBySessionID
             ) &&
-            sessionHasCaptures(session, localStore: localStore, sessionMetadataReader: sessionMetadataReader)
+            sessionHasCaptures(session, localStore: localStore, sessionMetadataReader: sessionMetadataReader, sessionFileLocator: sessionFileLocator)
     }
 
     private static func isFinalSession(_ session: Session?) -> Bool {
@@ -59904,6 +59924,7 @@ final class AppState: ObservableObject {
         _ session: Session,
         localStore: LocalStore,
         sessionMetadataReader: any SessionMetadataReading,
+        sessionFileLocator: any SessionFileLocating,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Bool {
         if fastRuntimeCompletionWasRequested(propertyID: session.propertyID, sessionID: session.id) {
@@ -59929,17 +59950,20 @@ final class AppState: ObservableObject {
     private static func sessionHasCaptures(
         _ session: Session,
         localStore: LocalStore,
-        sessionMetadataReader: any SessionMetadataReading
+        sessionMetadataReader: any SessionMetadataReading,
+        sessionFileLocator: any SessionFileLocating
     ) -> Bool {
         sessionMaterialContentCount(
-            session, localStore: localStore, sessionMetadataReader: sessionMetadataReader
+            session, localStore: localStore, sessionMetadataReader: sessionMetadataReader,
+            sessionFileLocator: sessionFileLocator
         ) > 0
     }
 
     private static func sessionMaterialContentCount(
         _ session: Session,
         localStore: LocalStore,
-        sessionMetadataReader: any SessionMetadataReading
+        sessionMetadataReader: any SessionMetadataReading,
+        sessionFileLocator: any SessionFileLocating
     ) -> Int {
         guard let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id) else {
             return 0
@@ -59957,7 +59981,7 @@ final class AppState: ObservableObject {
             }
             let originalRelative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !originalRelative.isEmpty else { return false }
-            return localStore.resolveSessionRelativeFileURL(
+            return sessionFileLocator.resolveSessionRelativeFileURL(
                 propertyID: session.propertyID,
                 sessionID: session.id,
                 relativePath: originalRelative
@@ -60449,7 +60473,7 @@ final class AppState: ObservableObject {
             }
             let originalRelative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !originalRelative.isEmpty else { return false }
-            return localStore.resolveSessionRelativeFileURL(
+            return sessionFileLocator.resolveSessionRelativeFileURL(
                 propertyID: session.propertyID,
                 sessionID: session.id,
                 relativePath: originalRelative
