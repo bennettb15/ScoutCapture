@@ -32587,8 +32587,24 @@ final class AppState: ObservableObject {
         }
     }
 
+    enum MediaParentRowError: LocalizedError, Equatable {
+        case missingPropertyReader
+        case missingSessionReader
+
+        var errorDescription: String? {
+            switch self {
+            case .missingPropertyReader:
+                return "Property reader is unavailable for media parent-row verification."
+            case .missingSessionReader:
+                return "Session reader is unavailable for media parent-row verification."
+            }
+        }
+    }
+
     private func ensureSupabasePropertyRowForShotMetadata(_ payload: SupabasePropertyPayload) async throws {
-        guard let propertySupportReadRepository else { return }
+        guard let propertySupportReadRepository else {
+            throw MediaParentRowError.missingPropertyReader
+        }
 
         do {
             let propertyExists = try await propertySupportReadRepository.exists(
@@ -32622,7 +32638,9 @@ final class AppState: ObservableObject {
         property: Property?,
         metadata: SessionMetadata
     ) async throws {
-        guard sessionReadRepository != nil else { return }
+        guard let sessionReadRepository else {
+            throw MediaParentRowError.missingSessionReader
+        }
         guard let actorID = authenticatedSupabaseUser?.id else {
             throw NSError(domain: "ScoutCapture.SupabaseMedia", code: 5, userInfo: [
                 NSLocalizedDescriptionKey: "Cannot ensure Supabase session row without an authenticated actor."
@@ -32643,7 +32661,7 @@ final class AppState: ObservableObject {
         )
 
         do {
-            let existingRows = try await sessionReadRepository!.ids(organizationID: orgID, propertyID: propertyID, sessionID: sessionID)
+            let existingRows = try await sessionReadRepository.ids(organizationID: orgID, propertyID: propertyID, sessionID: sessionID)
 
             if !existingRows.isEmpty {
                 print(
@@ -58567,6 +58585,29 @@ final class AppState: ObservableObject {
             self.updatedAt = updatedAt
             self.deletedAt = deletedAt
         }
+    }
+
+    func _debugEnsureMediaParentReadersForTests(
+        orgID: UUID,
+        propertyID: UUID,
+        sessionID: UUID
+    ) async throws {
+        let metadata = SessionMetadata(
+            schemaVersion: 1, propertyID: propertyID, sessionID: sessionID,
+            orgID: orgID, propertyNameAtCapture: "Test Property",
+            propertyNameAtExport: nil, startedAt: Date(), endedAt: nil,
+            status: .draft, isBaselineSession: false, exportedAt: nil,
+            appVersion: "2.0", deviceModel: "Test", osVersion: "Test",
+            shots: [], issues: []
+        )
+        let payload = makeSupabasePropertyPayload(
+            propertyID: propertyID, orgID: orgID, property: nil, metadata: metadata
+        )
+        try await ensureSupabasePropertyRowForShotMetadata(payload)
+        try await ensureSupabaseSessionRowForShotMetadata(
+            propertyID: propertyID, sessionID: sessionID, orgID: orgID,
+            property: nil, metadata: metadata
+        )
     }
 
     func _debugEncodeShotRichMetadataPayloadForTests(

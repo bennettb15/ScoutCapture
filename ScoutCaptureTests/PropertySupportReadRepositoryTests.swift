@@ -13,6 +13,7 @@ private final class FakePropertySupportReadRepository: PropertySupportReadReposi
     let expectedOrganizationID: UUID
     let record: RemotePropertyFreshnessRecord
     private(set) var freshnessCalls = 0
+    var existingProperty: Bool?
 
     init(propertyID: UUID, organizationID: UUID, record: RemotePropertyFreshnessRecord) {
         expectedPropertyID = propertyID
@@ -32,7 +33,12 @@ private final class FakePropertySupportReadRepository: PropertySupportReadReposi
     func divergence(organizationID: UUID) async throws -> [DivergenceRemotePropertyRecord] { throw PropertyReaderTestError.unexpectedCall }
     func canonical(organizationID: UUID, propertyID: UUID) async throws -> [CanonicalReadRemotePropertyRecord] { throw PropertyReaderTestError.unexpectedCall }
     func activeParent(propertyID: UUID) async throws -> SessionSnapshotRemotePropertyPreflightRow? { throw PropertyReaderTestError.unexpectedCall }
-    func exists(propertyID: UUID, organizationID: UUID) async throws -> Bool { throw PropertyReaderTestError.unexpectedCall }
+    func exists(propertyID: UUID, organizationID: UUID) async throws -> Bool {
+        guard propertyID == expectedPropertyID,
+              organizationID == expectedOrganizationID,
+              let existingProperty else { throw PropertyReaderTestError.unexpectedCall }
+        return existingProperty
+    }
     func identities(organizationID: UUID) async throws -> [RemotePropertyIdentityRecord] { throw PropertyReaderTestError.unexpectedCall }
     func identity(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyIdentityRecord? { throw PropertyReaderTestError.unexpectedCall }
     func delta(propertyID: UUID, organizationID: UUID) async throws -> RemotePropertyDeltaRecord? { throw PropertyReaderTestError.unexpectedCall }
@@ -44,6 +50,52 @@ private final class FakePropertySupportReadRepository: PropertySupportReadReposi
 
 @MainActor
 final class PropertySupportReadRepositoryTests: XCTestCase {
+    func testMediaParentRowsRequirePropertyAndSessionReaders() async throws {
+        let propertyID = UUID(), organizationID = UUID(), sessionID = UUID()
+        let suite = "PropertySupportReadRepositoryTests-media-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+
+        let missingPropertyReader = AppState(
+            localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("missing-property")),
+            userDefaults: defaults, environment: [:], bundle: EmptyPropertyReaderTestBundle(),
+            disableCloudBackupForTests: true
+        )
+        defer { missingPropertyReader.shutdown() }
+        do {
+            try await missingPropertyReader._debugEnsureMediaParentReadersForTests(
+                orgID: organizationID, propertyID: propertyID, sessionID: sessionID
+            )
+            XCTFail("Expected missing property reader")
+        } catch let error as AppState.MediaParentRowError {
+            XCTAssertEqual(error, .missingPropertyReader)
+        }
+
+        let reader = FakePropertySupportReadRepository(
+            propertyID: propertyID, organizationID: organizationID,
+            record: RemotePropertyFreshnessRecord(
+                id: propertyID, orgID: organizationID, updatedAt: Date(),
+                revision: 1, deletedAt: nil, isArchived: false, captureProfile: nil
+            )
+        )
+        reader.existingProperty = true
+        let missingSessionReader = AppState(
+            localStore: LocalStore(testStorageRootURL: root.appendingPathComponent("missing-session")),
+            userDefaults: defaults, environment: [:], bundle: EmptyPropertyReaderTestBundle(),
+            propertySupportReadRepository: reader, disableCloudBackupForTests: true
+        )
+        defer { missingSessionReader.shutdown() }
+        do {
+            try await missingSessionReader._debugEnsureMediaParentReadersForTests(
+                orgID: organizationID, propertyID: propertyID, sessionID: sessionID
+            )
+            XCTFail("Expected missing session reader")
+        } catch let error as AppState.MediaParentRowError {
+            XCTAssertEqual(error, .missingSessionReader)
+        }
+    }
+
     func testSyncDeltaRequiresSessionReaderBeforeFetchingProperties() async throws {
         let propertyID = UUID(), organizationID = UUID()
         let reader = FakePropertySupportReadRepository(
