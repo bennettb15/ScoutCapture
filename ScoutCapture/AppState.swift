@@ -43044,19 +43044,23 @@ final class AppState: ObservableObject {
         )
         guard backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.shadowWriteEnabled,
-              let client = supabaseClient else {
+              let uploadAdapters = operationalMediaUploadAdapters,
+              let propertySupportReadRepository,
+              propertyStatusRepository != nil,
+              context.orgID?.uuidString.lowercased() != "d4ba94ff-25e1-4072-aa79-9a548fcb3008" ||
+                sessionUploadIntentRepository != nil else {
             return makeFastRuntimeCompleteUploadFailure(
                 dryRun: dryRun,
                 startedAt: startedAt,
                 createdRowsSummary: [],
                 sessionStatus: "not_started",
                 propertyStatus: "unchanged",
-                packageSummary: "skipped_missing_supabase_client",
+                packageSummary: "skipped_missing_upload_adapters",
                 lockReleased: false,
                 localDraftMarkedUploaded: false,
-                diagnostics: ["stage=supabase_gate"],
+                diagnostics: ["stage=upload_adapter_gate"],
                 shots: [],
-                message: "Supabase writes are unavailable."
+                message: "Upload services are unavailable. Saved photos remain on this device."
             )
         }
         let property = properties.first(where: { $0.id == context.propertyID }) ??
@@ -43183,6 +43187,11 @@ final class AppState: ObservableObject {
                 priorGuidedShotKeys: priorGuidedShotKeys,
                 guidedReplacementShotIDs: guidedReplacementShotIDs
             )
+            guard metadata.issues.isEmpty || issueWriteRepository != nil else {
+                throw NSError(domain: "ScoutCapture.FastRuntimeCompleteUpload", code: 28, userInfo: [
+                    NSLocalizedDescriptionKey: "Issue upload service is unavailable. Saved photos remain on this device."
+                ])
+            }
             let session = Session(
                 id: context.sessionID,
                 propertyID: context.propertyID,
@@ -43215,7 +43224,7 @@ final class AppState: ObservableObject {
                 // that the existing property is visible in the claimed organization.
                 diagnostics.append("stage=property_verify")
                 let propertyExists = try await retryTransientUploadOperation {
-                    try await propertySupportReadRepository!.exists(
+                    try await propertySupportReadRepository.exists(
                         propertyID: context.propertyID, organizationID: orgID
                     )
                 }
@@ -43321,7 +43330,7 @@ final class AppState: ObservableObject {
             // The server row is the acknowledgement. It is written only after
             // Storage accepted the file, so older pending sessions can resume too.
             let remoteShots: [ShotIdentityReadRecord] = try await retryTransientUploadOperation {
-                try await shotReadRepository!.identities(organizationID: orgID, sessionID: context.sessionID)
+                try await uploadAdapters.shotReader.identities(organizationID: orgID, sessionID: context.sessionID)
             }
             let remoteByID = Dictionary(uniqueKeysWithValues: remoteShots.map { ($0.id, $0) })
             var confirmed = Set(preparedUploads.compactMap { item -> UUID? in
@@ -43380,7 +43389,7 @@ final class AppState: ObservableObject {
                 }
             }
 
-            let transferRepository = mediaTransferRepository!
+            let transferRepository = uploadAdapters.transfer
             var retryDelay: UInt64 = 2
             var authorizationFailures = 0
             while confirmed.count < preparedUploads.count {
