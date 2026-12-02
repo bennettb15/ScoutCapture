@@ -11067,7 +11067,7 @@ extension ContentView {
             updated.captureProfile = captureProfile.rawValue
             try localStore.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: updated)
             sessionCaptureProfileLocked = true
-            let originalsURL = localStore.originalsDirectoryURL(propertyID: propertyID, sessionID: sessionID)
+            let originalsURL = appState.cameraOriginalsFolderURL(propertyID: propertyID, sessionID: sessionID)
             let originalsItems = (try? FileManager.default.contentsOfDirectory(
                 at: originalsURL,
                 includingPropertiesForKeys: nil,
@@ -14584,7 +14584,7 @@ extension ContentView {
               captureTarget.canCapture else {
             return
         }
-        if let metadata = try? localStore.loadSessionMetadata(
+        if let metadata = try? appState.cameraSessionMetadata(
             propertyID: captureTarget.propertyID,
             sessionID: captureTarget.sessionID
         ),
