@@ -9433,7 +9433,7 @@ final class AppState: ObservableObject {
     ) async -> Bool {
         guard backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.mediaSupabaseUploadEnabled,
-              supabaseClient != nil else {
+              mediaTransferRepository != nil else {
             return false
         }
 
@@ -9474,7 +9474,7 @@ final class AppState: ObservableObject {
     ) async -> Bool {
         guard backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.mediaSupabaseUploadEnabled,
-              supabaseClient != nil else {
+              mediaTransferRepository != nil else {
             return false
         }
 
@@ -9516,7 +9516,7 @@ final class AppState: ObservableObject {
         let operationKey = "download|\(sessionID.uuidString.lowercased())|\(shotID.uuidString.lowercased())"
         guard backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.mediaSupabaseUploadEnabled,
-              supabaseClient != nil else {
+              mediaTransferRepository != nil else {
             return false
         }
 

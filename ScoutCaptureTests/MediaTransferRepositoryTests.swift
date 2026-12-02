@@ -1,6 +1,10 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class EmptyMediaTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
 @MainActor
 private final class RecordingMediaTransferRepository: MediaTransferRepository {
     private(set) var downloaded: (bucket: String, path: String)?
@@ -21,6 +25,38 @@ private final class RecordingMediaTransferRepository: MediaTransferRepository {
 }
 
 final class MediaTransferRepositoryTests: XCTestCase {
+    @MainActor
+    func testMediaRestoreAcceptsInjectedTransferWithoutSupabaseClient() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MediaRestoreRepositoryTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "MediaRestoreRepositoryTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "supabase_enabled")
+        defaults.set(true, forKey: "media_supabase_upload_enabled")
+
+        let transfer = RecordingMediaTransferRepository()
+        let appState = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: defaults, environment: [:],
+            bundle: EmptyMediaTestBundle(),
+            mediaTransferRepository: transfer,
+            disableCloudBackupForTests: true
+        )
+        defer { appState.shutdown() }
+        XCTAssertFalse(appState.supabaseConfiguration.isConfigured)
+        let request = FastLaneMediaRestoreRequest(
+            propertyID: UUID(), sessionID: UUID(), shotID: UUID(),
+            relativePathOverride: nil
+        )
+        let operationalStarted = await appState.ensureOperationalMediaAvailableForRequests([request])
+        let historicalStarted = await appState.ensureFlaggedHistoricalMediaAvailableForRequests([request])
+        XCTAssertTrue(operationalStarted)
+        XCTAssertTrue(historicalStarted)
+    }
+
     @MainActor
     func testSnapshotDownloadUsesInjectedTransferWithoutSupabaseClient() async throws {
         let root = FileManager.default.temporaryDirectory
