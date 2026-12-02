@@ -5882,6 +5882,10 @@ final class AppState: ObservableObject {
     private var issueReclassificationEditor: any IssueReclassificationEditing {
         issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
     }
+    private let sessionArchiveReaderOverride: (any SessionArchiveReading)?
+    private var sessionArchiveReader: any SessionArchiveReading {
+        sessionArchiveReaderOverride ?? LocalSessionArchiveReader(store: localStore)
+    }
     private let sessionArchiveSnapshotStoreOverride: (any SessionArchiveSnapshotStoring)?
     private var sessionArchiveSnapshotStore: any SessionArchiveSnapshotStoring {
         sessionArchiveSnapshotStoreOverride ?? LocalSessionArchiveSnapshotStore(store: localStore)
@@ -6194,7 +6198,7 @@ final class AppState: ObservableObject {
     }
 
     func sessionArchiveSummaries() -> [LocalStore.SessionArchiveSummary] {
-        (try? localStore.fetchSessionArchiveSummaries()) ?? []
+        (try? sessionArchiveReader.fetchSessionArchiveSummaries()) ?? []
     }
 
     @discardableResult
@@ -6264,6 +6268,7 @@ final class AppState: ObservableObject {
         offlineMutationQueueStore: (any OfflineMutationQueueStoring)? = nil,
         snapshotUploadWorkStore: (any SnapshotUploadWorkStoring)? = nil,
         sessionArchiveSnapshotStore: (any SessionArchiveSnapshotStoring)? = nil,
+        sessionArchiveReader: (any SessionArchiveReading)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6354,6 +6359,7 @@ final class AppState: ObservableObject {
         self.offlineMutationQueueStoreOverride = offlineMutationQueueStore
         self.snapshotUploadWorkStoreOverride = snapshotUploadWorkStore
         self.sessionArchiveSnapshotStoreOverride = sessionArchiveSnapshotStore
+        self.sessionArchiveReaderOverride = sessionArchiveReader
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -19273,7 +19279,8 @@ final class AppState: ObservableObject {
                         inspectedAt: inspectedAt,
                         duplicateShotIDGroupSize: duplicateShotSessionIDs[shot.shotID]?.count ?? 1,
                         duplicateShotIDAcrossSessions: (duplicateShotSessionIDs[shot.shotID]?.count ?? 1) > 1,
-                        localStore: localStore
+                        localStore: localStore,
+                        sessionArchiveReader: sessionArchiveReader
                     )
                     shotStates.append(shotEvaluation.state)
                     freshnessStates.append(shotEvaluation.freshness)
@@ -19525,7 +19532,8 @@ final class AppState: ObservableObject {
         inspectedAt: Date,
         duplicateShotIDGroupSize: Int,
         duplicateShotIDAcrossSessions: Bool,
-        localStore: LocalStore
+        localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading
     ) -> ShotCompletenessEvaluation {
         var reasons: [String] = []
         if shot.propertyID != propertyID { reasons.append("shot_property_id_mismatch") }
@@ -19571,7 +19579,7 @@ final class AppState: ObservableObject {
             shot: shot,
             propertyID: propertyID,
             sessionID: sessionID,
-            localStore: localStore
+            sessionArchiveReader: sessionArchiveReader
         )
         let backupContext = missingOriginalICloudBackupContext(
             shot: shot,
@@ -19737,9 +19745,9 @@ final class AppState: ObservableObject {
         shot: ShotMetadata,
         propertyID: UUID,
         sessionID: UUID,
-        localStore: LocalStore
+        sessionArchiveReader: any SessionArchiveReading
     ) -> [String: String] {
-        let provenance = localStore.missingOriginalArchiveProvenance(
+        let provenance = sessionArchiveReader.missingOriginalArchiveProvenance(
             propertyID: propertyID,
             sessionID: sessionID,
             originalFilename: safeDiagnosticsFilename(
@@ -40008,6 +40016,7 @@ final class AppState: ObservableObject {
         guard !propertyIDs.isEmpty else { return }
 
         let localStore = localStore
+        let sessionArchiveReader = sessionArchiveReader
         let snapshotUploadWorkStore = snapshotUploadWorkStore
         let cloudStatusBySessionID = sessionSnapshotCloudStatusBySessionID
         let propertyStatusByPropertyID = propertyStatusByPropertyID
@@ -40019,6 +40028,7 @@ final class AppState: ObservableObject {
         let batch = await makePropertyRowDetailsHydrationBatch(
             propertyIDs: propertyIDs,
             localStore: localStore,
+            sessionArchiveReader: sessionArchiveReader,
             snapshotUploadWorkStore: snapshotUploadWorkStore,
             cloudStatusBySessionID: cloudStatusBySessionID,
             propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40035,6 +40045,7 @@ final class AppState: ObservableObject {
     private func makePropertyRowDetailsHydrationBatch(
         propertyIDs: [UUID],
         localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40049,6 +40060,7 @@ final class AppState: ObservableObject {
                 let batch = Self.makePropertyRowDetailsHydrationBatchSync(
                     propertyIDs: propertyIDs,
                     localStore: localStore,
+                    sessionArchiveReader: sessionArchiveReader,
                     snapshotUploadWorkStore: snapshotUploadWorkStore,
                     cloudStatusBySessionID: cloudStatusBySessionID,
                     propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40066,6 +40078,7 @@ final class AppState: ObservableObject {
     private static func makePropertyRowDetailsHydrationBatchSync(
         propertyIDs: [UUID],
         localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID existingCloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40090,12 +40103,13 @@ final class AppState: ObservableObject {
         let noZIPRetryItems = refreshCloudStatus
             ? retryItems
             : ((try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0)) ?? [])
-        let archiveSummaries = (try? localStore.fetchSessionArchiveSummaries()) ?? []
+        let archiveSummaries = (try? sessionArchiveReader.fetchSessionArchiveSummaries()) ?? []
 
         let snapshots = propertyIDs.map { propertyID in
             makePropertyRowDetailsSnapshot(
                 propertyID: propertyID,
                 localStore: localStore,
+                sessionArchiveReader: sessionArchiveReader,
                 cloudStatusBySessionID: cloudStatusBySessionID,
                 propertyStatusByPropertyID: propertyStatusByPropertyID,
                 statusRecords: noZIPStatusRecords,
@@ -40118,6 +40132,7 @@ final class AppState: ObservableObject {
     private static func makePropertyRowDetailsSnapshot(
         propertyID: UUID,
         localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
@@ -40142,6 +40157,7 @@ final class AppState: ObservableObject {
                 isPendingDelivery(
                     $0,
                     localStore: localStore,
+                    sessionArchiveReader: sessionArchiveReader,
                     cloudStatusBySessionID: cloudStatusBySessionID,
                     propertyStatusByPropertyID: propertyStatusByPropertyID,
                     statusRecords: statusRecords,
@@ -40155,7 +40171,7 @@ final class AppState: ObservableObject {
             .first {
                 sessionArchivePackageAvailability(
                     session: $0,
-                    localStore: localStore,
+                    sessionArchiveReader: sessionArchiveReader,
                     requireDelivered: false,
                     expectedDeviceID: nil
                 ).available
@@ -40163,6 +40179,7 @@ final class AppState: ObservableObject {
         let reExportSession = reExportCandidateSession(
             in: activeSessions,
             localStore: localStore,
+            sessionArchiveReader: sessionArchiveReader,
             cloudStatusBySessionID: cloudStatusBySessionID,
             statusRecords: statusRecords,
             retryItems: retryItems,
@@ -59838,6 +59855,7 @@ final class AppState: ObservableObject {
     private static func isPendingDelivery(
         _ session: Session,
         localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
@@ -59871,7 +59889,7 @@ final class AppState: ObservableObject {
                 let availability = sessionArchivePackageAvailability(
                     propertyID: session.propertyID,
                     sessionID: pendingExportSessionID,
-                    localStore: localStore,
+                    sessionArchiveReader: sessionArchiveReader,
                     requireDelivered: false,
                     expectedDeviceID: currentDeviceID
                 )
@@ -59941,6 +59959,7 @@ final class AppState: ObservableObject {
     private static func reExportCandidateSession(
         in sessions: [Session],
         localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
         retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
@@ -59971,6 +59990,7 @@ final class AppState: ObservableObject {
             isReExportLocallyAvailable(
                 $0,
                 localStore: localStore,
+                sessionArchiveReader: sessionArchiveReader,
                 cloudStatusBySessionID: cloudStatusBySessionID,
                 statusRecords: statusRecords,
                 retryItems: retryItems,
@@ -59985,6 +60005,7 @@ final class AppState: ObservableObject {
     private static func isReExportLocallyAvailable(
         _ session: Session,
         localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         statusRecords: [LocalStore.SessionSnapshotUploadStatusRecord],
         retryItems: [LocalStore.SessionSnapshotUploadRetryWorkItem],
@@ -60013,7 +60034,7 @@ final class AppState: ObservableObject {
         }
         return sessionArchivePackageAvailability(
             session: session,
-            localStore: localStore,
+            sessionArchiveReader: sessionArchiveReader,
             requireDelivered: !noZIPFallbackArchiveAllowed,
             expectedDeviceID: currentDeviceID
         ).available
@@ -60119,14 +60140,14 @@ final class AppState: ObservableObject {
 
     private static func sessionArchivePackageAvailability(
         session: Session,
-        localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading,
         requireDelivered: Bool,
         expectedDeviceID: String?
     ) -> LocalStore.SessionArchivePackageAvailability {
         sessionArchivePackageAvailability(
             propertyID: session.propertyID,
             sessionID: session.id,
-            localStore: localStore,
+            sessionArchiveReader: sessionArchiveReader,
             requireDelivered: requireDelivered,
             expectedDeviceID: expectedDeviceID
         )
@@ -60135,11 +60156,11 @@ final class AppState: ObservableObject {
     private static func sessionArchivePackageAvailability(
         propertyID: UUID,
         sessionID: UUID,
-        localStore: LocalStore,
+        sessionArchiveReader: any SessionArchiveReading,
         requireDelivered: Bool,
         expectedDeviceID: String?
     ) -> LocalStore.SessionArchivePackageAvailability {
-        (try? localStore.sessionArchivePackageAvailability(
+        (try? sessionArchiveReader.sessionArchivePackageAvailability(
             propertyID: propertyID,
             sessionID: sessionID,
             requireDelivered: requireDelivered,
@@ -60852,7 +60873,7 @@ final class AppState: ObservableObject {
             return true
         }
 
-        if let archiveSummaries = try? localStore.fetchSessionArchiveSummaries(),
+        if let archiveSummaries = try? sessionArchiveReader.fetchSessionArchiveSummaries(),
            archiveSummaries.contains(where: {
                $0.propertyID == session.propertyID &&
                $0.sessionID == session.id &&
@@ -60903,7 +60924,7 @@ final class AppState: ObservableObject {
             .first {
             return record.generatedAt
         }
-        if let archiveSummaries = try? localStore.fetchSessionArchiveSummaries(),
+        if let archiveSummaries = try? sessionArchiveReader.fetchSessionArchiveSummaries(),
            let archive = archiveSummaries
             .filter({
                 $0.propertyID == session.propertyID &&
@@ -61136,7 +61157,7 @@ final class AppState: ObservableObject {
             return cached.availability
         }
 
-        let result = (try? localStore.sessionArchivePackageAvailability(
+        let result = (try? sessionArchiveReader.sessionArchivePackageAvailability(
             propertyID: propertyID,
             sessionID: sessionID,
             requireDelivered: requireDelivered,

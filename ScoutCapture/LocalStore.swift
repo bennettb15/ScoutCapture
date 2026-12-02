@@ -436,29 +436,8 @@ final class LocalStore {
         let sourceURL: URL
     }
 
-    struct SessionArchiveSummary: Identifiable {
-        let id: String
-        let propertyID: UUID
-        let sessionID: UUID
-        let snapshotName: String
-        let createdAt: Date
-        let trigger: String
-        let clientNameAtCapture: String?
-        let orgNameAtCapture: String?
-        let propertyNameAtCapture: String?
-        let propertyAddressAtCapture: String?
-        let isSealedCheckpoint: Bool
-        let isDeliveredCheckpoint: Bool
-        let fileCount: Int
-        let totalBytes: Int64
-    }
-
-    struct MissingOriginalArchiveProvenance {
-        let snapshotExists: Bool
-        let snapshotCount: Int
-        let latestSnapshotDate: Date?
-        let payloadOriginalsCandidateHit: Bool
-    }
+    typealias SessionArchiveSummary = SessionArchiveSummaryRecord
+    typealias MissingOriginalArchiveProvenance = MissingOriginalArchiveProvenanceRecord
 
     private struct SessionArchiveManifest: Codable {
         struct FileRecord: Codable {
@@ -487,14 +466,7 @@ final class LocalStore {
         let files: [FileRecord]
     }
 
-    struct SessionArchivePackageAvailability {
-        let available: Bool
-        let pathExists: Bool
-        let checksumVerified: Bool
-        let archivePath: String?
-        let originatingDeviceID: String?
-        let reason: String
-    }
+    typealias SessionArchivePackageAvailability = SessionArchivePackageAvailabilityRecord
 
     struct PortalPunchlistOperationalOverlayApplyResult: Equatable {
         let appliedCount: Int
