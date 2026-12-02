@@ -4280,12 +4280,7 @@ final class AppState: ObservableObject {
         let uploadAttempts: Int
     }
 
-    struct OperationalMediaHydrationRequest: Hashable {
-        let propertyID: UUID
-        let sessionID: UUID
-        let shotID: UUID
-        let relativePathOverride: String?
-    }
+    typealias OperationalMediaHydrationRequest = FastLaneMediaRestoreRequest
 
     struct SupabaseMediaBackfillRunSummary: Equatable {
         let didStart: Bool
