@@ -44613,12 +44613,12 @@ final class AppState: ObservableObject {
             )
         }
         guard backendFeatureFlags.supabaseEnabled,
-              reportPackageRepository != nil else {
+              let reportPackageRepository else {
             return makeFastRuntimeReportHandoffFailure(
                 dryRun: dryRun,
                 startedAt: startedAt,
-                functionStatus: "missing_supabase_client",
-                errorMessage: "Supabase client is not available."
+                functionStatus: "missing_report_package_repository",
+                errorMessage: "Report handoff is not configured."
             )
         }
         guard let orgID = dryRun.orgID,
@@ -44644,7 +44644,7 @@ final class AppState: ObservableObject {
         )
 
         do {
-            let response = try await reportPackageRepository!.handoff(payload)
+            let response = try await reportPackageRepository.handoff(payload)
             guard response.ok == true else {
                 return makeFastRuntimeReportHandoffFailure(
                     dryRun: dryRun,
