@@ -5870,6 +5870,10 @@ final class AppState: ObservableObject {
     private var organizationCatalogStore: any OrganizationCatalogStoring {
         organizationCatalogStoreOverride ?? LocalOrganizationCatalogStore(store: localStore)
     }
+    private let legacyMigrationLedgerStoreOverride: (any LegacyMigrationLedgerStoring)?
+    private var legacyMigrationLedgerStore: any LegacyMigrationLedgerStoring {
+        legacyMigrationLedgerStoreOverride ?? LocalLegacyMigrationLedgerStore(store: localStore)
+    }
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -6329,6 +6333,7 @@ final class AppState: ObservableObject {
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
         organizationCatalogStore: (any OrganizationCatalogStoring)? = nil,
+        legacyMigrationLedgerStore: (any LegacyMigrationLedgerStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6433,6 +6438,7 @@ final class AppState: ObservableObject {
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter
         self.organizationCatalogStoreOverride = organizationCatalogStore
+        self.legacyMigrationLedgerStoreOverride = legacyMigrationLedgerStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -36542,7 +36548,7 @@ final class AppState: ObservableObject {
             shotEntries: shotEntries,
             mediaEntries: mediaEntries
         )
-        let artifacts = try localStore.writeLegacyMigrationPreflightArtifacts(
+        let artifacts = try legacyMigrationLedgerStore.writeLegacyMigrationPreflightArtifacts(
             ledger: ledger,
             reportText: reportText
         )
@@ -36705,7 +36711,7 @@ final class AppState: ObservableObject {
         var ledger: LegacyMigrationPreflightLedger
 
         do {
-            ledger = try localStore.loadLegacyMigrationLedger()
+            ledger = try legacyMigrationLedgerStore.loadLegacyMigrationLedger()
         } catch {
             throw LegacyMigrationStep2AError.missingLedger
         }
@@ -36719,7 +36725,7 @@ final class AppState: ObservableObject {
                 lastErrorCategory: "unsupported_ledger_schema",
                 lastErrorMessage: LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion)
         }
 
@@ -36735,7 +36741,7 @@ final class AppState: ObservableObject {
                     actual: activeOrganizationID
                 ).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.activeOrgDrift(
                 expected: ledger.activeOrganizationID,
                 actual: activeOrganizationID
@@ -36751,7 +36757,7 @@ final class AppState: ObservableObject {
             lastErrorCategory: nil,
             lastErrorMessage: nil
         )
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
         let propertyIndexByID = Dictionary(uniqueKeysWithValues: ledger.properties.enumerated().map { ($0.element.localID, $0.offset) })
         let sessionIndexByID = Dictionary(uniqueKeysWithValues: ledger.sessions.enumerated().map { ($0.element.localID, $0.offset) })
@@ -37004,12 +37010,12 @@ final class AppState: ObservableObject {
             ledger.mutationRun.completedAt = Date()
             ledger.mutationRun.lastErrorCategory = nil
             ledger.mutationRun.lastErrorMessage = nil
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
             return LegacyMigrationStep2AResult(
                 runID: runID,
                 activeOrganizationID: activeOrganizationID,
-                ledgerURL: localStore.legacyMigrationLedgerURL(),
+                ledgerURL: legacyMigrationLedgerStore.legacyMigrationLedgerURL(),
                 verifiedPropertyCount: ledger.properties.filter { $0.mutation.state == .verified }.count,
                 verifiedSessionCount: ledger.sessions.filter { $0.mutation.state == .verified }.count
             )
@@ -37029,7 +37035,7 @@ final class AppState: ObservableObject {
                         : LegacyMigrationPreflightLedger.MutationState.failedRetryable.rawValue
                 }
                 ledger.mutationRun.completedAt = Date()
-                try? localStore.writeLegacyMigrationLedger(ledger)
+                try? legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             }
             throw error
         }
@@ -37050,7 +37056,7 @@ final class AppState: ObservableObject {
         var ledger: LegacyMigrationPreflightLedger
 
         do {
-            ledger = try localStore.loadLegacyMigrationLedger()
+            ledger = try legacyMigrationLedgerStore.loadLegacyMigrationLedger()
         } catch {
             throw LegacyMigrationStep2AError.missingLedger
         }
@@ -37064,7 +37070,7 @@ final class AppState: ObservableObject {
                 lastErrorCategory: "unsupported_ledger_schema",
                 lastErrorMessage: LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion)
         }
 
@@ -37080,7 +37086,7 @@ final class AppState: ObservableObject {
                     actual: activeOrganizationID
                 ).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.activeOrgDrift(
                 expected: ledger.activeOrganizationID,
                 actual: activeOrganizationID
@@ -37096,7 +37102,7 @@ final class AppState: ObservableObject {
             lastErrorCategory: nil,
             lastErrorMessage: nil
         )
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
         let sessionIndexByID = Dictionary(uniqueKeysWithValues: ledger.sessions.enumerated().map { ($0.element.localID, $0.offset) })
         let shotIndexByID = Dictionary(uniqueKeysWithValues: ledger.shots.enumerated().map { ($0.element.localID, $0.offset) })
@@ -37263,12 +37269,12 @@ final class AppState: ObservableObject {
             ledger.mutationRun.completedAt = Date()
             ledger.mutationRun.lastErrorCategory = nil
             ledger.mutationRun.lastErrorMessage = nil
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
             return LegacyMigrationStep2BSlice1Result(
                 runID: runID,
                 activeOrganizationID: activeOrganizationID,
-                ledgerURL: localStore.legacyMigrationLedgerURL(),
+                ledgerURL: legacyMigrationLedgerStore.legacyMigrationLedgerURL(),
                 verifiedShotCount: ledger.shots.filter { $0.mutation.state == .verified }.count
             )
         } catch {
@@ -37287,7 +37293,7 @@ final class AppState: ObservableObject {
                         : LegacyMigrationPreflightLedger.MutationState.failedRetryable.rawValue
                 }
                 ledger.mutationRun.completedAt = Date()
-                try? localStore.writeLegacyMigrationLedger(ledger)
+                try? legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             }
             throw error
         }
@@ -37307,7 +37313,7 @@ final class AppState: ObservableObject {
         var ledger: LegacyMigrationPreflightLedger
 
         do {
-            ledger = try localStore.loadLegacyMigrationLedger()
+            ledger = try legacyMigrationLedgerStore.loadLegacyMigrationLedger()
         } catch {
             throw LegacyMigrationStep2AError.missingLedger
         }
@@ -37321,7 +37327,7 @@ final class AppState: ObservableObject {
                 lastErrorCategory: "unsupported_ledger_schema",
                 lastErrorMessage: LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion)
         }
 
@@ -37337,7 +37343,7 @@ final class AppState: ObservableObject {
                     actual: activeOrganizationID
                 ).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.activeOrgDrift(
                 expected: ledger.activeOrganizationID,
                 actual: activeOrganizationID
@@ -37353,7 +37359,7 @@ final class AppState: ObservableObject {
             lastErrorCategory: nil,
             lastErrorMessage: nil
         )
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
         let sessionIndexByID = Dictionary(uniqueKeysWithValues: ledger.sessions.enumerated().map { ($0.element.localID, $0.offset) })
         let shotIndexByID = Dictionary(uniqueKeysWithValues: ledger.shots.enumerated().map { ($0.element.localID, $0.offset) })
@@ -37492,12 +37498,12 @@ final class AppState: ObservableObject {
             ledger.mutationRun.completedAt = Date()
             ledger.mutationRun.lastErrorCategory = nil
             ledger.mutationRun.lastErrorMessage = nil
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
             return LegacyMigrationStep2BSlice2AResult(
                 runID: runID,
                 activeOrganizationID: activeOrganizationID,
-                ledgerURL: localStore.legacyMigrationLedgerURL(),
+                ledgerURL: legacyMigrationLedgerStore.legacyMigrationLedgerURL(),
                 uploadedMediaCount: ledger.media.filter { $0.mutation.state == .mediaUploadSucceeded || $0.mutation.state == .verified }.count
             )
         } catch {
@@ -37516,7 +37522,7 @@ final class AppState: ObservableObject {
                         : LegacyMigrationPreflightLedger.MutationState.failedRetryable.rawValue
                 }
                 ledger.mutationRun.completedAt = Date()
-                try? localStore.writeLegacyMigrationLedger(ledger)
+                try? legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             }
             throw error
         }
@@ -37536,7 +37542,7 @@ final class AppState: ObservableObject {
         var ledger: LegacyMigrationPreflightLedger
 
         do {
-            ledger = try localStore.loadLegacyMigrationLedger()
+            ledger = try legacyMigrationLedgerStore.loadLegacyMigrationLedger()
         } catch {
             throw LegacyMigrationStep2AError.missingLedger
         }
@@ -37550,7 +37556,7 @@ final class AppState: ObservableObject {
                 lastErrorCategory: "unsupported_ledger_schema",
                 lastErrorMessage: LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion)
         }
 
@@ -37566,7 +37572,7 @@ final class AppState: ObservableObject {
                     actual: activeOrganizationID
                 ).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.activeOrgDrift(
                 expected: ledger.activeOrganizationID,
                 actual: activeOrganizationID
@@ -37582,7 +37588,7 @@ final class AppState: ObservableObject {
             lastErrorCategory: nil,
             lastErrorMessage: nil
         )
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
         let sessionIndexByID = Dictionary(uniqueKeysWithValues: ledger.sessions.enumerated().map { ($0.element.localID, $0.offset) })
         let shotIndexByID = Dictionary(uniqueKeysWithValues: ledger.shots.enumerated().map { ($0.element.localID, $0.offset) })
@@ -37735,12 +37741,12 @@ final class AppState: ObservableObject {
             ledger.mutationRun.completedAt = Date()
             ledger.mutationRun.lastErrorCategory = nil
             ledger.mutationRun.lastErrorMessage = nil
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
             return LegacyMigrationStep2BSlice2BReadinessResult(
                 runID: runID,
                 activeOrganizationID: activeOrganizationID,
-                ledgerURL: localStore.legacyMigrationLedgerURL(),
+                ledgerURL: legacyMigrationLedgerStore.legacyMigrationLedgerURL(),
                 verifiedMediaCount: ledger.media.filter { $0.mutation.state == .verified }.count,
                 readyForFinalizeCount: ledger.media.filter { $0.mutation.isReadyForFinalize }.count
             )
@@ -37760,7 +37766,7 @@ final class AppState: ObservableObject {
                         : LegacyMigrationPreflightLedger.MutationState.failedRetryable.rawValue
                 }
                 ledger.mutationRun.completedAt = Date()
-                try? localStore.writeLegacyMigrationLedger(ledger)
+                try? legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             }
             throw error
         }
@@ -37781,7 +37787,7 @@ final class AppState: ObservableObject {
         var ledger: LegacyMigrationPreflightLedger
 
         do {
-            ledger = try localStore.loadLegacyMigrationLedger()
+            ledger = try legacyMigrationLedgerStore.loadLegacyMigrationLedger()
         } catch {
             throw LegacyMigrationStep2AError.missingLedger
         }
@@ -37795,7 +37801,7 @@ final class AppState: ObservableObject {
                 lastErrorCategory: "unsupported_ledger_schema",
                 lastErrorMessage: LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.unsupportedLedgerSchema(ledger.schemaVersion)
         }
 
@@ -37811,7 +37817,7 @@ final class AppState: ObservableObject {
                     actual: activeOrganizationID
                 ).localizedDescription
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.activeOrgDrift(
                 expected: ledger.activeOrganizationID,
                 actual: activeOrganizationID
@@ -37827,7 +37833,7 @@ final class AppState: ObservableObject {
                 lastErrorCategory: "concurrent_live_upload_activity",
                 lastErrorMessage: "Finalize cannot run while live upload activity is in flight for this app."
             )
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             throw LegacyMigrationStep2AError.verificationFailed("Finalize cannot run while live upload activity is in flight for this app.")
         }
 
@@ -37840,7 +37846,7 @@ final class AppState: ObservableObject {
             lastErrorCategory: nil,
             lastErrorMessage: nil
         )
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
         let sessionIndexByID = Dictionary(uniqueKeysWithValues: ledger.sessions.enumerated().map { ($0.element.localID, $0.offset) })
         let shotIndexByID = Dictionary(uniqueKeysWithValues: ledger.shots.enumerated().map { ($0.element.localID, $0.offset) })
@@ -38103,12 +38109,12 @@ final class AppState: ObservableObject {
             ledger.mutationRun.completedAt = Date()
             ledger.mutationRun.lastErrorCategory = nil
             ledger.mutationRun.lastErrorMessage = nil
-            try localStore.writeLegacyMigrationLedger(ledger)
+            try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
 
             return LegacyMigrationStep2BSlice2BFinalizeResult(
                 runID: runID,
                 activeOrganizationID: activeOrganizationID,
-                ledgerURL: localStore.legacyMigrationLedgerURL(),
+                ledgerURL: legacyMigrationLedgerStore.legacyMigrationLedgerURL(),
                 verifiedMediaCount: ledger.media.filter { $0.mutation.state == .verified }.count
             )
         } catch {
@@ -38127,7 +38133,7 @@ final class AppState: ObservableObject {
                         : LegacyMigrationPreflightLedger.MutationState.failedRetryable.rawValue
                 }
                 ledger.mutationRun.completedAt = Date()
-                try? localStore.writeLegacyMigrationLedger(ledger)
+                try? legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
             }
             throw error
         }
@@ -38355,7 +38361,7 @@ final class AppState: ObservableObject {
         ledger.media[index].mutation.lastErrorCategory = nil
         ledger.media[index].mutation.lastErrorMessage = nil
         ledger.media[index].mutation.isReadyForFinalize = true
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
     }
 
     private func fetchShotFinalizeReadinessRecordByStoragePath(
@@ -38449,7 +38455,7 @@ final class AppState: ObservableObject {
         default:
             return
         }
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
     }
 
     private func markEntityVerified(
@@ -38488,7 +38494,7 @@ final class AppState: ObservableObject {
         default:
             return
         }
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
     }
 
     private func markEntityFailure(
@@ -38529,7 +38535,7 @@ final class AppState: ObservableObject {
         ledger.mutationRun.lastErrorMessage = message
         ledger.mutationRun.state = state.rawValue
         ledger.mutationRun.completedAt = Date()
-        try localStore.writeLegacyMigrationLedger(ledger)
+        try legacyMigrationLedgerStore.writeLegacyMigrationLedger(ledger)
     }
 
     private func legacyMigrationStep2AErrorCategory(for error: Error, fallback: String) -> String {
