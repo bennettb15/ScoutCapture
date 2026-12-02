@@ -56547,9 +56547,9 @@ final class AppState: ObservableObject {
 
     func fetchRecentlyDeletedPropertiesRemote() async throws -> [RecentlyDeletedProperty] {
         guard let orgID = activeOrganizationID,
-              supabaseClient != nil,
               authenticatedSupabaseUser != nil,
-              isOrganizationContextReady else {
+              isOrganizationContextReady,
+              let propertySupportReadRepository else {
             throw PropertySoftDeleteError.missingAuthenticatedContext
         }
 #if DEBUG
@@ -56557,9 +56557,6 @@ final class AppState: ObservableObject {
             return try await recentlyDeletedPropertiesFetchOverride(orgID)
         }
 #endif
-        guard let propertySupportReadRepository else {
-            throw PropertySoftDeleteError.missingAuthenticatedContext
-        }
         return try await propertySupportReadRepository.recentlyDeleted(organizationID: orgID)
     }
 

@@ -14,6 +14,7 @@ private final class FakePropertySupportReadRepository: PropertySupportReadReposi
     let record: RemotePropertyFreshnessRecord
     private(set) var freshnessCalls = 0
     var existingProperty: Bool?
+    var recentlyDeletedRows: [RecentlyDeletedPropertyRecord] = []
 
     init(propertyID: UUID, organizationID: UUID, record: RemotePropertyFreshnessRecord) {
         expectedPropertyID = propertyID
@@ -49,11 +50,48 @@ private final class FakePropertySupportReadRepository: PropertySupportReadReposi
         return nil
     }
     func baselineSessionID(propertyID: UUID, organizationID: UUID) async throws -> UUID? { throw PropertyReaderTestError.unexpectedCall }
-    func recentlyDeleted(organizationID: UUID) async throws -> [RecentlyDeletedPropertyRecord] { throw PropertyReaderTestError.unexpectedCall }
+    func recentlyDeleted(organizationID: UUID) async throws -> [RecentlyDeletedPropertyRecord] {
+        guard organizationID == expectedOrganizationID else { throw PropertyReaderTestError.unexpectedCall }
+        return recentlyDeletedRows
+    }
 }
 
 @MainActor
 final class PropertySupportReadRepositoryTests: XCTestCase {
+    func testRecentlyDeletedUsesInjectedReaderWithoutConcreteClient() async throws {
+        let propertyID = UUID(), organizationID = UUID()
+        let deletedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let reader = FakePropertySupportReadRepository(
+            propertyID: propertyID, organizationID: organizationID,
+            record: RemotePropertyFreshnessRecord(
+                id: propertyID, orgID: organizationID, updatedAt: deletedAt,
+                revision: 1, deletedAt: deletedAt, isArchived: false, captureProfile: nil
+            )
+        )
+        reader.recentlyDeletedRows = [RecentlyDeletedPropertyRecord(
+            id: propertyID, orgID: organizationID, name: "Deleted test property",
+            clientName: nil, addressLine1: nil, addressLine2: nil,
+            city: nil, state: nil, postalCode: nil, countryCode: nil,
+            isArchived: false, deletedAt: deletedAt, updatedAt: deletedAt, revision: 1
+        )]
+        let suite = "PropertySupportReadRepositoryTests-deleted-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suite)),
+            userDefaults: defaults, environment: [:], bundle: EmptyPropertyReaderTestBundle(),
+            propertySupportReadRepository: reader, disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        app._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: organizationID, clientConfigured: false
+        )
+
+        let rows = try await app.fetchRecentlyDeletedPropertiesRemote()
+        XCTAssertEqual(rows.map(\.id), [propertyID])
+        XCTAssertEqual(rows.map(\.name), ["Deleted test property"])
+    }
     func testCaptureProfileBackfillRequiresSessionReaderOnlyForSessionLookup() async throws {
         let propertyID = UUID(), organizationID = UUID()
         let reader = FakePropertySupportReadRepository(
