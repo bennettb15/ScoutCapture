@@ -14560,6 +14560,19 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneCompletionServiceFactoryEnvironmentKey: EnvironmentKey {
+    static let defaultValue: (AppState) -> any FastLaneCompletionServing = {
+        FastLaneCompletionService(backend: AppStateFastLaneCompletionBackend(appState: $0))
+    }
+}
+
+private extension EnvironmentValues {
+    var fastLaneCompletionServiceFactory: (AppState) -> any FastLaneCompletionServing {
+        get { self[FastLaneCompletionServiceFactoryEnvironmentKey.self] }
+        set { self[FastLaneCompletionServiceFactoryEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneDraftExitServiceFactoryEnvironmentKey: EnvironmentKey {
     static let defaultValue: (AppState) -> any FastLaneDraftExitServing = {
         AppStateFastLaneDraftExitService(appState: $0)
@@ -14619,6 +14632,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.issueCaptureActionPlanner) private var issueCaptureActionPlanner
     @Environment(\.fastLaneSessionActionPlanner) private var sessionActionPlanner
     @Environment(\.fastLaneDraftExitServiceFactory) private var draftExitServiceFactory
+    @Environment(\.fastLaneCompletionServiceFactory) private var completionServiceFactory
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -19976,122 +19990,28 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         guard canRunProductionComplete else { return }
         productionCompleteState = .validating
         captureErrorMessage = nil
+        let completionService = completionServiceFactory(appState)
+        let completionRoot = fastStorageRoot ?? prototypeResult.tempStorageRoot
         Task {
-            let dryRun = await appState.runFastRuntimeCompleteDryRun(
-                context: context,
-                storageRoot: fastStorageRoot ?? prototypeResult.tempStorageRoot,
-                capturedPhotoCount: photoCount
-            )
-            guard dryRun.isValid else {
-                let message = dryRun.missingFields.first.map { "Missing \($0)." } ??
-                    dryRun.corruptMetadataMessage ??
-                    dryRun.warnings.first ??
-                    "Could not validate saved photos."
-                await MainActor.run {
-                    productionCompleteState = .failed(message)
-                }
-                return
-            }
-
-            let completionRoot = fastStorageRoot ?? prototypeResult.tempStorageRoot
-            guard await appState.prepareFastRuntimeCompletion(
+            await completionService.complete(
                 context: context,
                 storageRoot: completionRoot,
-                shots: dryRun.shots
-            ) else {
-                await MainActor.run {
-                    productionCompleteState = .failed("Could not save the completion state. Your photos are still on this device; try Complete again.")
-                }
-                return
-            }
-
-            await MainActor.run {
-                productionCompleteState = .uploading
-                appState.markFastRuntimeCompletionUploading(context: context)
-                finishProductionComplete()
-            }
-
-            let upload = await appState.runFastRuntimeCompleteUpload(
-                context: context,
-                storageRoot: fastStorageRoot ?? prototypeResult.tempStorageRoot,
-                capturedPhotoCount: photoCount
-            )
-            guard upload.success else {
-                await MainActor.run {
-                    appState.markFastRuntimeCompletionFailed(
-                        context: context,
-                        message: upload.errorMessage ?? "Upload failed. Please try again."
-                    )
-                    if !isClosing {
-                        productionCompleteState = .failed(upload.errorMessage ?? "Upload failed. Please try again.")
-                    }
-                }
-                return
-            }
-
-            await MainActor.run {
-                didCompleteUpload = true
-                if !isClosing {
-                    productionCompleteState = .preparingReport
-                }
-            }
-
-            if let snapshotID = upload.serverCompletedSnapshotID {
-                let released = await appState.markFastRuntimeCompletionHandoffAccepted(
-                    context: context,
-                    snapshotID: snapshotID,
-                    snapshotPath: nil
-                )
-                await MainActor.run {
-                    if released {
-                        if !isClosing {
-                            productionCompleteState = .complete
-                            finishProductionComplete()
-                        }
-                    } else if !isClosing {
-                        productionCompleteState = .failed("The cloud accepted the upload, but the property did not release. Please retry from the saved draft.")
-                    }
-                }
-                return
-            }
-
-            let handoff = await appState.runFastRuntimeReportHandoff(
-                propertyID: context.propertyID,
-                sessionType: context.sessionType
-            )
-            guard handoff.success else {
-                await MainActor.run {
-                    appState.markFastRuntimeCompletionFailed(
-                        context: context,
-                        message: handoff.errorMessage ?? "Report handoff failed. Please try again."
-                    )
-                    if !isClosing {
-                        productionCompleteState = .failed(handoff.errorMessage ?? "Report handoff failed. Please try again.")
-                    }
-                }
-                return
-            }
-
-            let didReleaseAfterHandoff = await appState.markFastRuntimeCompletionHandoffAccepted(
-                context: context,
-                snapshotID: handoff.snapshotID,
-                snapshotPath: handoff.snapshotPath
-            )
-            await MainActor.run {
-                guard didReleaseAfterHandoff else {
-                    let message = "Report handoff was accepted, but the property did not release. Please retry from the saved draft."
-                    appState.markFastRuntimeCompletionFailed(
-                        context: context,
-                        message: message
-                    )
-                    if !isClosing {
-                        productionCompleteState = .failed(message)
-                    }
-                    return
-                }
-                if !isClosing {
-                    productionCompleteState = .complete
+                photoCount: photoCount
+            ) { event in
+                switch event {
+                case .uploading:
+                    productionCompleteState = .uploading
                     finishProductionComplete()
+                case .uploaded:
+                    didCompleteUpload = true
+                    if !isClosing { productionCompleteState = .preparingReport }
+                case .complete:
+                    if !isClosing {
+                        productionCompleteState = .complete
+                        finishProductionComplete()
+                    }
+                case let .failed(message):
+                    if !isClosing { productionCompleteState = .failed(message) }
                 }
             }
         }
