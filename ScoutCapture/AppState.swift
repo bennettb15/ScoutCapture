@@ -5911,6 +5911,10 @@ final class AppState: ObservableObject {
         sessionMetadataWriterOverride ?? LocalSessionMetadataWriter(store: localStore)
     }
     private let issueHistoryExportMapper: any IssueHistoryExportMapping
+    private let localDataLifecycleOverride: (any LocalDataLifecycleManaging)?
+    private var localDataLifecycle: any LocalDataLifecycleManaging {
+        localDataLifecycleOverride ?? LocalStoreDataLifecycleManager(store: localStore)
+    }
     private let sessionMediaMaintenanceOverride: (any SessionMediaMaintaining)?
     private var sessionMediaMaintenance: any SessionMediaMaintaining {
         sessionMediaMaintenanceOverride ?? LocalSessionMediaMaintenance(store: localStore)
@@ -6343,6 +6347,7 @@ final class AppState: ObservableObject {
         sessionMetadataReader: (any SessionMetadataReading)? = nil,
         sessionExportValidator: (any SessionExportValidating)? = nil,
         sessionMediaMaintenance: (any SessionMediaMaintaining)? = nil,
+        localDataLifecycle: (any LocalDataLifecycleManaging)? = nil,
         issueHistoryExportMapper: any IssueHistoryExportMapping = IssueHistoryExportMapper(),
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
@@ -6452,6 +6457,7 @@ final class AppState: ObservableObject {
         self.sessionMetadataReaderOverride = sessionMetadataReader
         self.sessionExportValidatorOverride = sessionExportValidator
         self.sessionMediaMaintenanceOverride = sessionMediaMaintenance
+        self.localDataLifecycleOverride = localDataLifecycle
         self.issueHistoryExportMapper = issueHistoryExportMapper
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
@@ -6923,7 +6929,7 @@ final class AppState: ObservableObject {
         print("[AppStateDiag] shutdown_start")
         stopAllObservers()
         backupManager?.shutdown()
-        localStore.shutdown()
+        localDataLifecycle.shutdown()
         print("[AppStateDiag] shutdown_after_fileio_sync")
     }
 
@@ -58061,7 +58067,7 @@ final class AppState: ObservableObject {
 
     func nuclearResetLocalOnly() {
         do {
-            try localStore.wipeAllLocalData()
+            try localDataLifecycle.wipeAllLocalData()
         } catch {
             // Keep UI stable even when cleanup fails.
         }
