@@ -14674,6 +14674,18 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneHistoricalReferenceResolverEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLaneHistoricalReferenceResolving =
+        LocalFastLaneHistoricalReferenceResolver()
+}
+
+private extension EnvironmentValues {
+    var fastLaneHistoricalReferenceResolver: any FastLaneHistoricalReferenceResolving {
+        get { self[FastLaneHistoricalReferenceResolverEnvironmentKey.self] }
+        set { self[FastLaneHistoricalReferenceResolverEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14728,6 +14740,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneLocalImagePathResolver) private var localImagePathResolver
     @Environment(\.fastLaneMediaRestoreServiceFactory) private var mediaRestoreServiceFactory
     @Environment(\.fastLanePreviousGalleryMerger) private var previousGalleryMerger
+    @Environment(\.fastLaneHistoricalReferenceResolver) private var historicalReferenceResolver
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -19535,112 +19548,34 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneGuidedReferenceDisplayImagePath(for guidedShot: GuidedShot) -> String? {
-        let referencePaths = [
-            guidedShot.referenceImagePath,
-            guidedShot.referenceImageLocalIdentifier
-        ]
-        .compactMap(fastLaneTrimmedNonEmpty)
-        let storedReference = referencePaths
-        .compactMap(fastLaneExistingLocalPath)
-        .first { !fastLanePathBelongsToCurrentSession($0) }
-        // Once a replacement shot identifies the reference file, do not show
-        // an older cached photo while the new file is being downloaded.
-        if !referencePaths.isEmpty { return storedReference }
-        return fastLaneHistoricalGuidedReferenceDisplayImagePath(for: guidedShot)
+        historicalReferenceResolver.guidedPath(
+            for: guidedShot,
+            propertyID: context.propertyID,
+            currentSessionID: context.sessionID,
+            localStore: appState.sharedLocalStore,
+            resolveLocalPath: fastLaneExistingLocalPath(_:),
+            belongsToCurrentSession: fastLanePathBelongsToCurrentSession(_:)
+        )
     }
 
     private func fastLaneHistoricalGuidedReferenceDisplayImagePath(for guidedShot: GuidedShot) -> String? {
-        let building = normalizedFastLaneComparable(guidedShot.building)
-        let elevation = normalizedFastLaneComparable(
-            CanonicalElevation.normalize(guidedShot.targetElevation ?? "") ?? guidedShot.targetElevation
+        historicalReferenceResolver.historicalGuidedPath(
+            for: guidedShot,
+            propertyID: context.propertyID,
+            currentSessionID: context.sessionID,
+            localStore: appState.sharedLocalStore
         )
-        let detail = normalizedFastLaneComparable(guidedShot.detailType)
-        let angle = max(1, guidedShot.angleIndex ?? 1)
-        guard !building.isEmpty, !elevation.isEmpty, !detail.isEmpty else { return nil }
-
-        let sessions = ((try? appState.sharedLocalStore.fetchSessions(propertyID: context.propertyID)) ?? [])
-            .filter {
-                $0.id != context.sessionID &&
-                $0.status == .completed &&
-                $0.deletedAt == nil
-            }
-            .sorted { lhs, rhs in
-                let l = lhs.endedAt ?? lhs.startedAt
-                let r = rhs.endedAt ?? rhs.startedAt
-                return l > r
-            }
-
-        for session in sessions {
-            guard let metadata = try? appState.sharedLocalStore.loadSessionMetadata(
-                propertyID: context.propertyID,
-                sessionID: session.id
-            ) else { continue }
-            let sessionRoot = appState.sharedLocalStore.sessionFolderURL(
-                propertyID: context.propertyID,
-                sessionID: session.id
-            )
-            let match = metadata.shots
-                .filter { $0.isGuided && $0.issueID == nil }
-                .filter { shot in
-                    normalizedFastLaneComparable(shot.building) == building &&
-                    normalizedFastLaneComparable(CanonicalElevation.normalize(shot.elevation) ?? shot.elevation) == elevation &&
-                    normalizedFastLaneComparable(shot.detailType) == detail &&
-                    max(1, shot.angleIndex) == angle
-                }
-                .sorted {
-                    if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
-                    return $0.shotID.uuidString < $1.shotID.uuidString
-                }
-                .first
-            guard let match else { continue }
-            for relative in fastLaneGalleryRelativePathCandidates(for: match) {
-                if let resolved = appState.sharedLocalStore.resolveSessionRelativeFileURL(
-                    propertyID: context.propertyID,
-                    sessionID: session.id,
-                    relativePath: relative
-                ) {
-                    return resolved.path
-                }
-                let candidate = sessionRoot.appendingPathComponent(relative, isDirectory: false)
-                if FileManager.default.fileExists(atPath: candidate.path) {
-                    return candidate.path
-                }
-            }
-        }
-        return nil
     }
 
     private func fastLaneObservationReferenceDisplayImagePath(for observation: Observation) -> String? {
-        if let latestHistoricalShot = observation.shots
-            .sorted(by: { lhs, rhs in
-                if lhs.capturedAt != rhs.capturedAt { return lhs.capturedAt > rhs.capturedAt }
-                return lhs.id.uuidString < rhs.id.uuidString
-            })
-            .lazy
-            .compactMap({ fastLaneExistingLocalPath($0.imageLocalIdentifier) })
-            .first(where: { !fastLanePathBelongsToCurrentSession($0) }) {
-            return latestHistoricalShot
-        }
-
-        if let resolutionPath = fastLaneExistingLocalPath(observation.resolutionPhotoRef),
-           !fastLanePathBelongsToCurrentSession(resolutionPath) {
-            return resolutionPath
-        }
-
-        return observation.guidedShots
-            .compactMap(fastLaneGuidedReferenceDisplayImagePath(for:))
-            .first
-    }
-
-    private func fastLaneGalleryRelativePathCandidates(for shot: ShotMetadata) -> [String] {
-        let existing = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !existing.isEmpty { return [existing] }
-        let originalFilename = shot.originalFilename.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !originalFilename.isEmpty { return ["Originals/\(originalFilename)"] }
-        return [
-            "Originals/\(OriginalPhotoFormat.defaultFilename(for: shot.shotID))",
-            "Originals/\(OriginalPhotoFormat.legacyHEICFilename(for: shot.shotID))"
-        ]
+        historicalReferenceResolver.observationPath(
+            for: observation,
+            propertyID: context.propertyID,
+            currentSessionID: context.sessionID,
+            localStore: appState.sharedLocalStore,
+            resolveLocalPath: fastLaneExistingLocalPath(_:),
+            belongsToCurrentSession: fastLanePathBelongsToCurrentSession(_:)
+        )
     }
 
     private func fastLaneGalleryImageIsLocallyReadable(_ url: URL) -> Bool {
