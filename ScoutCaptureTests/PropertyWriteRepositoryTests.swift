@@ -131,6 +131,18 @@ final class PropertyWriteRepositoryTests: XCTestCase {
         XCTAssertEqual(editRecord.clientPhone, "5551234567")
         XCTAssertEqual(editRecord.city, "Austin")
 
+        appState._debugSetSyncDeltaEnvironmentForTests(
+            activeOrganizationID: organizationID, clientConfigured: false
+        )
+        XCTAssertTrue(appState.setPropertyCaptureProfileDefault(
+            propertyID: created.id, profile: .commercial
+        ))
+        for _ in 0..<100 where writer.captureProfileUpdates.isEmpty {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(writer.captureProfileUpdates.first?.0, created.id)
+        XCTAssertEqual(writer.captureProfileUpdates.first?.1, CaptureProfile.commercial.rawValue)
+
         XCTAssertTrue(appState.setPropertyArchived(id: created.id, archived: true))
         let archiveRecord = try await waitForRecord(writer) { $0.id == created.id && $0.isArchived }
         XCTAssertEqual(archiveRecord.name, "Edited")

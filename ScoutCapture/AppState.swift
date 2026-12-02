@@ -10682,11 +10682,10 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func remoteMutationPathAvailable(for orgID: UUID) -> Bool {
+    private func remoteMutationContextAvailable(for orgID: UUID) -> Bool {
         guard isPhaseBMetadataShadowWriteEnabled,
               backendFeatureFlags.supabaseEnabled,
               backendFeatureFlags.shadowWriteEnabled,
-              supabaseClient != nil,
               isOrganizationContextReady,
               activeOrganizationID == orgID else {
             return false
@@ -10697,6 +10696,10 @@ final class AppState: ObservableObject {
         }
 
         return true
+    }
+
+    private func remoteMutationPathAvailable(for orgID: UUID) -> Bool {
+        remoteMutationContextAvailable(for: orgID) && supabaseClient != nil
     }
 
     private func remotePropertyCreatePathAvailable(for orgID: UUID) -> Bool {
@@ -54621,7 +54624,7 @@ final class AppState: ObservableObject {
             print("[CaptureProfileSync] event=property_remote_write_skipped reason=missing_org propertyID=\(property.id.uuidString)")
             return
         }
-        let canAttempt = remoteMutationPathAvailable(for: orgID)
+        let canAttempt = remoteMutationContextAvailable(for: orgID) && propertyWriteRepository != nil
         print(
             "[CaptureProfileSync] event=property_remote_write_attempt " +
             "propertyID=\(property.id.uuidString) " +
