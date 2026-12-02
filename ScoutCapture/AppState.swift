@@ -4068,25 +4068,7 @@ final class AppState: ObservableObject {
 
     typealias FastRuntimePrototypeCaptureSaveResult = FastRuntimeCaptureSaveResult
 
-    struct FastRuntimeDraftSummary: Codable, Equatable, Identifiable {
-        var id: UUID { sessionID }
-
-        let propertyID: UUID
-        let sessionID: UUID
-        let orgID: UUID?
-        let sessionType: SessionType
-        var fullDocumentationMode: FullDocumentationMode? = nil
-        let ownerUserID: UUID?
-        let ownerEmail: String?
-        let ownerDeviceID: String?
-        let createdAt: Date
-        let updatedAt: Date
-        let photoCount: Int
-        let lastLocationMode: String?
-        let lastMetadataContext: FastRuntimeCaptureMetadataContext?
-        let draftRootPath: String
-        let metadataPath: String
-    }
+    typealias FastRuntimeDraftSummary = FastRuntimeSavedDraftSummary
 
     typealias FastRuntimePrototypeCloseTimings = FastRuntimeDraftCloseTimings
     typealias FastRuntimePrototypeCloseResult = FastRuntimeDraftCloseResult
