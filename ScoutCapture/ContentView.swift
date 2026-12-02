@@ -12721,7 +12721,7 @@ extension ContentView {
             return
         }
         let source = guidedShots ?? self.guidedShots
-        try? localStore.syncGuidedShotsToSessionMetadata(
+        try? appState.cameraSyncGuidedShotsToSessionMetadata(
             propertyID: propertyID,
             sessionID: sessionID,
             guidedShots: source

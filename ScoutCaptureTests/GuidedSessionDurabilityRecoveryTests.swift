@@ -89,6 +89,17 @@ final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
         XCTAssertEqual(persisted.shots.first?.originalFilename, "replacement.jpg")
         XCTAssertEqual(persisted.captureProfile, CaptureProfile.commercial.rawValue)
         XCTAssertEqual(writer.upsertedShotIDs, [first.shotID, replacement.shotID])
+
+        let guided = GuidedShot(title: "North Overview")
+        try app.cameraSyncGuidedShotsToSessionMetadata(
+            propertyID: property.id, sessionID: session.id, guidedShots: [guided]
+        )
+        XCTAssertEqual(writer.syncedGuidedShotCounts, [1])
+        XCTAssertEqual(
+            try store.loadSessionMetadata(propertyID: property.id, sessionID: session.id)
+                .guidedShots.map(\.id),
+            [guided.id]
+        )
     }
 
     func testUploadedFastCameraCompletionDoesNotRemainAnOpenDraft() {

@@ -6283,6 +6283,14 @@ final class AppState: ObservableObject {
         )
     }
 
+    func cameraSyncGuidedShotsToSessionMetadata(
+        propertyID: UUID, sessionID: UUID, guidedShots: [GuidedShot]
+    ) throws {
+        try capturedShotMetadataWriter.syncGuidedShotsToSessionMetadata(
+            propertyID: propertyID, sessionID: sessionID, guidedShots: guidedShots
+        )
+    }
+
     func cameraPersistedBaselineSessionID(propertyID: UUID) -> UUID? {
         let baselineID = (try? propertyCacheStore.fetchProperties())?
             .first(where: { $0.id == propertyID })?.baselineSessionID
