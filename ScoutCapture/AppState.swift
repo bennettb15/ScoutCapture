@@ -5902,6 +5902,10 @@ final class AppState: ObservableObject {
     private var capturedShotMetadataWriter: any CapturedShotMetadataWriting {
         capturedShotMetadataWriterOverride ?? LocalCapturedShotMetadataWriter(store: localStore)
     }
+    private let shotStorageMetadataWriterOverride: (any ShotStorageMetadataWriting)?
+    private var shotStorageMetadataWriter: any ShotStorageMetadataWriting {
+        shotStorageMetadataWriterOverride ?? LocalShotStorageMetadataWriter(store: localStore)
+    }
     private let observationReferenceMergerOverride: (any ObservationReferenceMerging)?
     private var observationReferenceMerger: any ObservationReferenceMerging {
         observationReferenceMergerOverride ?? LocalObservationReferenceMerger(store: localStore)
@@ -6313,6 +6317,7 @@ final class AppState: ObservableObject {
         sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
         sessionMetadataReader: (any SessionMetadataReading)? = nil,
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
+        shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
@@ -6414,6 +6419,7 @@ final class AppState: ObservableObject {
         self.sessionMetadataWriterOverride = sessionMetadataWriter
         self.sessionMetadataReaderOverride = sessionMetadataReader
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
+        self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
@@ -9359,7 +9365,7 @@ final class AppState: ObservableObject {
             return false
         }
 
-        try? localStore.updateShotStorageMetadata(
+        try? shotStorageMetadataWriter.updateShotStorageMetadata(
             propertyID: candidate.propertyID,
             sessionID: candidate.sessionID,
             shotID: candidate.shotID
@@ -11570,7 +11576,7 @@ final class AppState: ObservableObject {
 #if DEBUG
         if let mediaRecoveryUploadOverride {
             try await mediaRecoveryUploadOverride(orgID, propertyID, sessionID, shotID)
-            try? localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
+            try? shotStorageMetadataWriter.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
                 shot.storageBucket = self.supabaseOperationalMediaBucket
                 shot.storagePath = self.operationalMediaStoragePath(
                     sessionID: sessionID,
@@ -11655,7 +11661,7 @@ final class AppState: ObservableObject {
             ])
         }
 
-        try? localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
+        try? shotStorageMetadataWriter.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
             shot.storageBucket = self.supabaseOperationalMediaBucket
             shot.storagePath = storagePath
             shot.checksumSHA256 = checksum
@@ -32216,7 +32222,7 @@ final class AppState: ObservableObject {
             let fileData = try Data(contentsOf: localFileURL, options: [.mappedIfSafe])
             checksum = sha256Hex(for: fileData)
             byteSize = fileData.count
-            try? localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
+            try? shotStorageMetadataWriter.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
                 shot.storageBucket = self.supabaseOperationalMediaBucket
                 shot.storagePath = storagePath
                 shot.checksumSHA256 = checksum
@@ -32288,7 +32294,7 @@ final class AppState: ObservableObject {
                 ])
             }
 
-            try localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
+            try shotStorageMetadataWriter.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
                 shot.storageBucket = self.supabaseOperationalMediaBucket
                 shot.storagePath = storagePath
                 shot.checksumSHA256 = checksum
@@ -32306,7 +32312,7 @@ final class AppState: ObservableObject {
             )
             recordMediaUploadSuccessDiagnostics()
         } catch {
-            try? localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
+            try? shotStorageMetadataWriter.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
                 shot.storageBucket = self.supabaseOperationalMediaBucket
                 shot.storagePath = storagePath
                 shot.checksumSHA256 = checksum
@@ -32462,7 +32468,7 @@ final class AppState: ObservableObject {
 
             try downloadedMediaFileStore.save(data, to: destinationURL)
 
-            try? localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
+            try? shotStorageMetadataWriter.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
                 shot.byteSize = data.count
                 if shot.checksumSHA256 == nil {
                     shot.checksumSHA256 = self.sha256Hex(for: data)
@@ -38692,7 +38698,7 @@ final class AppState: ObservableObject {
             return shot
         }
 
-        try? localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shot.shotID) { localShot in
+        try? shotStorageMetadataWriter.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shot.shotID) { localShot in
             localShot.storageBucket = remote.storageBucket ?? localShot.storageBucket
             localShot.storagePath = remote.storagePath ?? localShot.storagePath
             localShot.checksumSHA256 = remote.checksumSHA256 ?? localShot.checksumSHA256

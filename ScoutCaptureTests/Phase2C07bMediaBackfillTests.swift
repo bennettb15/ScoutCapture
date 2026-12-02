@@ -1,6 +1,23 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class RecordingShotStorageMetadataWriter: ShotStorageMetadataWriting {
+    let store: LocalStore
+    private(set) var updatedShotIDs: [UUID] = []
+
+    init(store: LocalStore) { self.store = store }
+
+    func updateShotStorageMetadata(
+        propertyID: UUID, sessionID: UUID, shotID: UUID,
+        update: (inout ShotMetadata) -> Void
+    ) throws {
+        updatedShotIDs.append(shotID)
+        try store.updateShotStorageMetadata(
+            propertyID: propertyID, sessionID: sessionID, shotID: shotID, update: update
+        )
+    }
+}
+
 final class Phase2C07bMediaBackfillTests: XCTestCase {
     private func makeDefaultsSuite() -> UserDefaults {
         let suite = "Phase2C07bMediaBackfillTests-\(UUID().uuidString)"
@@ -79,7 +96,8 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         metadataOrganizationID: UUID? = nil,
         extraOrganizationIDs: [UUID] = [],
         supabaseEnabled: Bool = false,
-        mediaSupabaseUploadEnabled: Bool = false
+        mediaSupabaseUploadEnabled: Bool = false,
+        shotStorageMetadataWriterFactory: ((LocalStore) -> any ShotStorageMetadataWriting)? = nil
     ) throws -> (appState: AppState, propertyID: UUID, sessionID: UUID, shots: [ShotMetadata], storageRoot: URL) {
         let storageRoot = try makeTempStorageRoot()
         let defaults = makeDefaultsSuite()
@@ -137,6 +155,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         let appState = AppState(
             localStore: localStore,
             userDefaults: defaults,
+            shotStorageMetadataWriter: shotStorageMetadataWriterFactory?(localStore),
             disableCloudBackupForTests: true
         )
         appState._debugRefreshPropertiesLocallyForTests()
@@ -2119,6 +2138,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
 
     func testMediaRecoveryRetryUsesActiveReconciledOrgAndMarksUploadedAfterSuccess() async throws {
         let now = Date()
+        var recordingWriter: RecordingShotStorageMetadataWriter?
         let staleOrganizationID = UUID()
         let activeOrganizationID = UUID()
         let fixture = try makeAppStateWithSingleSession(
@@ -2126,7 +2146,12 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
             propertyOrganizationID: staleOrganizationID,
             metadataOrganizationID: staleOrganizationID,
             extraOrganizationIDs: [activeOrganizationID],
-            supabaseEnabled: true
+            supabaseEnabled: true,
+            shotStorageMetadataWriterFactory: { store in
+                let writer = RecordingShotStorageMetadataWriter(store: store)
+                recordingWriter = writer
+                return writer
+            }
         )
         defer {
             fixture.appState.shutdown()
@@ -2175,6 +2200,7 @@ final class Phase2C07bMediaBackfillTests: XCTestCase {
         XCTAssertEqual(retryOrgID, activeOrganizationID)
         XCTAssertEqual(updatedShot.uploadState, "uploaded")
         XCTAssertNil(updatedShot.lastUploadError)
+        XCTAssertTrue(try XCTUnwrap(recordingWriter).updatedShotIDs.contains(shot.shotID))
     }
 
     func testMediaRecoveryInspectionAfterOrgSwitchDropsPreviousOrgCandidates() throws {
