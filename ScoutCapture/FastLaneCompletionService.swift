@@ -10,7 +10,7 @@ enum FastLaneCompletionEvent: Equatable {
 struct FastLaneCompletionValidation {
     let isValid: Bool
     let failureMessage: String?
-    let shots: [AppState.FastRuntimeCompleteDryRunShotSummary]
+    let shots: [FastRuntimeCompletionShotSummary]
 }
 
 struct FastLaneCompletionUpload {
@@ -33,7 +33,7 @@ protocol FastLaneCompletionBackend {
     ) async -> FastLaneCompletionValidation
     func prepare(
         context: ActiveCaptureContext, storageRoot: URL?,
-        shots: [AppState.FastRuntimeCompleteDryRunShotSummary]
+        shots: [FastRuntimeCompletionShotSummary]
     ) async -> Bool
     func markUploading(context: ActiveCaptureContext)
     func upload(
@@ -146,7 +146,7 @@ struct AppStateFastLaneCompletionBackend: FastLaneCompletionBackend {
 
     func prepare(
         context: ActiveCaptureContext, storageRoot: URL?,
-        shots: [AppState.FastRuntimeCompleteDryRunShotSummary]
+        shots: [FastRuntimeCompletionShotSummary]
     ) async -> Bool {
         appState.prepareFastRuntimeCompletion(
             context: context, storageRoot: storageRoot, shots: shots

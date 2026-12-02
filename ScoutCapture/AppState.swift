@@ -4827,18 +4827,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    struct FastRuntimeCompleteDryRunShotSummary: Equatable, Identifiable {
-        let id: UUID
-        let capturedAt: Date
-        let captureKind: String
-        let captureLocationMode: String?
-        let metadataContext: FastRuntimeCaptureMetadataContext?
-        let originalRelativePath: String
-        let resolvedLocalFilePath: String?
-        let metadataLocalFilePath: String
-        let fileExists: Bool
-        let byteSize: Int64?
-    }
+    typealias FastRuntimeCompleteDryRunShotSummary = FastRuntimeCompletionShotSummary
 
     struct FastRuntimeCompleteDryRunResult: Equatable, Identifiable {
         let id = UUID()

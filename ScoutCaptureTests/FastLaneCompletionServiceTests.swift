@@ -7,6 +7,7 @@ final class FastLaneCompletionServiceTests: XCTestCase {
         var calls: [String] = []
         var validation = FastLaneCompletionValidation(isValid: true, failureMessage: nil, shots: [])
         var prepareSucceeds = true
+        var preparedShots: [FastRuntimeCompletionShotSummary]?
         var uploadResult = FastLaneCompletionUpload(
             success: true, errorMessage: nil, serverCompletedSnapshotID: UUID()
         )
@@ -24,6 +25,7 @@ final class FastLaneCompletionServiceTests: XCTestCase {
         }
         func prepare(context: ActiveCaptureContext, storageRoot: URL?, shots: [AppState.FastRuntimeCompleteDryRunShotSummary]) async -> Bool {
             calls.append("prepare")
+            preparedShots = shots
             return prepareSucceeds
         }
         func markUploading(context: ActiveCaptureContext) { calls.append("markUploading") }
@@ -61,6 +63,29 @@ final class FastLaneCompletionServiceTests: XCTestCase {
             context: context(), storageRoot: nil, photoCount: 1
         ) { events.append($0) }
         return events
+    }
+
+    func testValidatedShotDetailsReachPreparation() async {
+        let backend = FakeBackend()
+        let shot = FastRuntimeCompletionShotSummary(
+            id: UUID(), capturedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            captureKind: "captured", captureLocationMode: "Exterior",
+            metadataContext: FastRuntimeCaptureMetadata(
+                locationMode: "Exterior", building: "B1", elevation: "North",
+                detailType: "Overview", angleIndex: 1
+            ),
+            originalRelativePath: "Originals/photo.jpg",
+            resolvedLocalFilePath: "/draft/Originals/photo.jpg",
+            metadataLocalFilePath: "/draft/Metadata/photo.json",
+            fileExists: true, byteSize: 123
+        )
+        backend.validation = FastLaneCompletionValidation(
+            isValid: true, failureMessage: nil, shots: [shot]
+        )
+
+        let events = await run(backend)
+        XCTAssertEqual(backend.preparedShots, [shot])
+        XCTAssertEqual(events, [.uploading, .uploaded, .complete])
     }
 
     func testInvalidPhotosStopBeforeCompletionIsPrepared() async {
