@@ -14586,6 +14586,21 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneCapturePersistenceServiceFactoryEnvironmentKey: EnvironmentKey {
+    static let defaultValue: (AppState) -> any FastLaneCapturePersisting = {
+        FastLaneCapturePersistenceService(
+            backend: AppStateFastLaneCapturePersistenceBackend(appState: $0)
+        )
+    }
+}
+
+private extension EnvironmentValues {
+    var fastLaneCapturePersistenceServiceFactory: (AppState) -> any FastLaneCapturePersisting {
+        get { self[FastLaneCapturePersistenceServiceFactoryEnvironmentKey.self] }
+        set { self[FastLaneCapturePersistenceServiceFactoryEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14633,6 +14648,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneSessionActionPlanner) private var sessionActionPlanner
     @Environment(\.fastLaneDraftExitServiceFactory) private var draftExitServiceFactory
     @Environment(\.fastLaneCompletionServiceFactory) private var completionServiceFactory
+    @Environment(\.fastLaneCapturePersistenceServiceFactory) private var capturePersistenceServiceFactory
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -16685,6 +16701,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let shutterCaptureMode = camera.effectiveHDEnabled ? "hd" : "normal"
         let shutterLens = camera.selectedZoomId
         let shutterPropertyAddress = appState.properties.first(where: { $0.id == context.propertyID })?.address
+        let capturePersistenceService = capturePersistenceServiceFactory(appState)
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             captureFlashVisible = false
@@ -16729,24 +16746,20 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                             retakeIssueID: fastLaneRetakeIssueID
                         )
                     }
-                    let saveResult = await appState.saveFastRuntimePrototypeCapture(
+                    let persisted = await capturePersistenceService.saveAndProject(
                         data: data,
                         context: context,
                         capturedAt: imageCapturedAt,
-                        storageRootOverride: fastStorageRoot,
-                        metadataContext: capturePreparation.metadata
+                        storageRoot: fastStorageRoot,
+                        metadata: capturePreparation.metadata,
+                        guidedID: capturePreparation.intent.guidedID
                     )
-                    let draftSavedAt = Date()
-                    var projectionTimings: AppState.FastRuntimeCaptureProjectionTimings?
-                    var projectionFinishedAt: Date?
+                    let saveResult = persisted.saveResult
+                    let draftSavedAt = persisted.draftSavedAt
+                    let projectionTimings = persisted.projectionTimings
+                    let projectionFinishedAt = persisted.projectionFinishedAt
                     var pruningFinishedAt: Date?
                     if saveResult.success, let savedShot = saveResult.shot {
-                        projectionTimings = appState.projectFastRuntimeCaptureToLocalCameraState(
-                            context: context,
-                            shot: savedShot,
-                            guidedID: capturePreparation.intent.guidedID
-                        )
-                        projectionFinishedAt = Date()
                         if let retakeIssueID = capturePreparation.retakeIssueID {
                             await pruneFastLaneRetakenIssueRecords(
                                 issueID: retakeIssueID,
@@ -16763,7 +16776,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                         }
                         pruningFinishedAt = Date()
                         Task(priority: .utility) {
-                            await appState.uploadFastRuntimeOriginalIfNeeded(
+                            await capturePersistenceService.uploadOriginal(
                                 context: context,
                                 shot: savedShot
                             )
