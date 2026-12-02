@@ -36172,6 +36172,7 @@ final class AppState: ObservableObject {
     enum LegacyMigrationStep2AError: LocalizedError {
         case missingSupabaseClient
         case missingStep2ARepositories
+        case missingStep2BShotRepositories
         case missingActiveOrganization
         case missingLedger
         case unsupportedLedgerSchema(Int)
@@ -36189,6 +36190,8 @@ final class AppState: ObservableObject {
                 return "Supabase must be configured before running this migration step."
             case .missingStep2ARepositories:
                 return "Organization, property, and session repositories must be configured before running Step 2A."
+            case .missingStep2BShotRepositories:
+                return "Organization access and shot read/write repositories must be configured before migrating shot rows."
             case .missingActiveOrganization:
                 return "An active organization must be selected before running Step 2A."
             case .missingLedger:
@@ -37013,8 +37016,10 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2BSlice1() async throws -> LegacyMigrationStep2BSlice1Result {
-        guard supabaseClient != nil else {
-            throw LegacyMigrationStep2AError.missingSupabaseClient
+        guard organizationAccessRepository != nil,
+              shotReadRepository != nil,
+              shotWriteRepository != nil else {
+            throw LegacyMigrationStep2AError.missingStep2BShotRepositories
         }
         guard let activeOrganizationID else {
             throw LegacyMigrationStep2AError.missingActiveOrganization
@@ -38145,7 +38150,10 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         activeOrganizationID: UUID
     ) async throws -> Bool {
-        guard let row = try await shotReadRepository!.identity(
+        guard let shotReadRepository else {
+            throw LegacyMigrationStep2AError.missingStep2BShotRepositories
+        }
+        guard let row = try await shotReadRepository.identity(
             shotID: shotID,
             sessionID: sessionID,
             organizationID: activeOrganizationID
@@ -38525,6 +38533,8 @@ final class AppState: ObservableObject {
                 return "missing_supabase_client"
             case .missingStep2ARepositories:
                 return "missing_step2a_repositories"
+            case .missingStep2BShotRepositories:
+                return "missing_step2b_shot_repositories"
             case .missingActiveOrganization:
                 return "missing_active_org"
             }
