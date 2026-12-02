@@ -6231,6 +6231,10 @@ final class AppState: ObservableObject {
         sessionFileLocator.sessionsFolderURL(propertyID: propertyID)
     }
 
+    func cameraObservations(propertyID: UUID) -> [Observation] {
+        (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
+    }
+
     var activeOrganization: ActiveOrganizationMembership? {
         organizationAccessProjector.decision(
             for: activeOrganizationID,

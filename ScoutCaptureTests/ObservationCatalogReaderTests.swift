@@ -48,6 +48,7 @@ final class ObservationCatalogReaderTests: XCTestCase {
         let counts = app.propertyDataCounts(for: property.id)
 
         XCTAssertEqual(counts.observations, 1)
+        XCTAssertEqual(app.cameraObservations(propertyID: property.id).map(\.id), [observation.id])
         XCTAssertTrue(reader.reads.contains(property.id))
         XCTAssertTrue(try localStore.fetchObservations(propertyID: property.id).isEmpty)
     }
