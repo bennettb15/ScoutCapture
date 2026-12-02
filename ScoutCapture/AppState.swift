@@ -33814,7 +33814,12 @@ final class AppState: ObservableObject {
             if sessionValues.isEmpty {
                 sessionRecords = []
             } else {
-                sessionRecords = try await sessionReadRepository!.canonical(ids: sessionValues.compactMap(UUID.init(uuidString:)))
+                guard let sessionReadRepository else {
+                    return nil
+                }
+                sessionRecords = try await sessionReadRepository.canonical(
+                    ids: sessionValues.compactMap(UUID.init(uuidString:))
+                )
             }
             let sessionsByID = Dictionary(uniqueKeysWithValues: sessionRecords.map { ($0.id, $0) })
             return observationRecords.map { record in
