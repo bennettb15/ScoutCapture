@@ -38241,12 +38241,23 @@ final class AppState: ObservableObject {
         )
     }
 
+    enum ShotFinalizeReadError: LocalizedError, Equatable {
+        case missingShotReader
+
+        var errorDescription: String? {
+            "Shot reader is unavailable for remote media verification."
+        }
+    }
+
     private func fetchShotFinalizeReadinessRecord(
         shotID: UUID,
         sessionID: UUID,
         activeOrganizationID: UUID
     ) async throws -> ShotFinalizeReadinessRecord? {
-        return try await shotReadRepository!.finalizeReadiness(
+        guard let shotReadRepository else {
+            throw ShotFinalizeReadError.missingShotReader
+        }
+        return try await shotReadRepository.finalizeReadiness(
             shotID: shotID,
             sessionID: sessionID,
             organizationID: activeOrganizationID
@@ -38270,7 +38281,10 @@ final class AppState: ObservableObject {
         storagePath: String,
         activeOrganizationID: UUID
     ) async throws -> ShotFinalizeReadinessRecord? {
-        return try await shotReadRepository!.finalizeReadiness(
+        guard let shotReadRepository else {
+            throw ShotFinalizeReadError.missingShotReader
+        }
+        return try await shotReadRepository.finalizeReadiness(
             storageBucket: storageBucket,
             storagePath: storagePath,
             organizationID: activeOrganizationID
@@ -58832,6 +58846,28 @@ final class AppState: ObservableObject {
         includeSessions: Bool
     ) -> Bool {
         captureProfileBackfillPathAvailable(for: orgID, includeSessions: includeSessions)
+    }
+
+    func _debugFetchShotFinalizeReadinessForTests(
+        shotID: UUID,
+        sessionID: UUID,
+        orgID: UUID
+    ) async throws -> ShotFinalizeReadinessRecord? {
+        try await fetchShotFinalizeReadinessRecord(
+            shotID: shotID, sessionID: sessionID, activeOrganizationID: orgID
+        )
+    }
+
+    func _debugFetchShotFinalizeReadinessByPathForTests(
+        storageBucket: String,
+        storagePath: String,
+        orgID: UUID
+    ) async throws -> ShotFinalizeReadinessRecord? {
+        try await fetchShotFinalizeReadinessRecordByStoragePath(
+            storageBucket: storageBucket,
+            storagePath: storagePath,
+            activeOrganizationID: orgID
+        )
     }
 
     func _debugFetchCaptureProfileBackfillStateForTests(
