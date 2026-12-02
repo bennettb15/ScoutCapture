@@ -14601,6 +14601,19 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneCurrentGalleryReaderFactoryEnvironmentKey: EnvironmentKey {
+    static let defaultValue: (AppState) -> any FastLaneCurrentGalleryReading = {
+        LocalFastLaneCurrentGalleryReader(localStore: $0.sharedLocalStore)
+    }
+}
+
+private extension EnvironmentValues {
+    var fastLaneCurrentGalleryReaderFactory: (AppState) -> any FastLaneCurrentGalleryReading {
+        get { self[FastLaneCurrentGalleryReaderFactoryEnvironmentKey.self] }
+        set { self[FastLaneCurrentGalleryReaderFactoryEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14649,6 +14662,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneDraftExitServiceFactory) private var draftExitServiceFactory
     @Environment(\.fastLaneCompletionServiceFactory) private var completionServiceFactory
     @Environment(\.fastLaneCapturePersistenceServiceFactory) private var capturePersistenceServiceFactory
+    @Environment(\.fastLaneCurrentGalleryReaderFactory) private var currentGalleryReaderFactory
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -19390,9 +19404,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             return
         }
 
-        let metadataURL = root
-            .appendingPathComponent("Metadata", isDirectory: true)
-            .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
+        let currentGalleryReader = currentGalleryReaderFactory(appState)
         let previousSession = fastLanePreviousGallerySession()
         let activeGuidedRows = fastLaneSideControlPayload.guidedShots
             .filter { !$0.isRetired && $0.status != .retired }
@@ -19403,49 +19415,20 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     partial[observation.id] = observation
                 }
             let projectedObservations = Array(observationByIssueID.values)
-            let gallery: (
-                assets: [ReportAsset],
-                metadata: [String: FastLaneGalleryMetadata],
-                shots: [AppState.FastRuntimePrototypeShotRecord]
-            ) = {
-                guard let data = try? Data(contentsOf: metadataURL) else { return ([], [:], []) }
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                guard let shots = try? decoder.decode([AppState.FastRuntimePrototypeShotRecord].self, from: data) else {
-                    return ([], [:], [])
-                }
-
-                var metadataByID: [String: FastLaneGalleryMetadata] = [:]
-                let scopedShots = shots
-                    .filter { $0.sessionID == context.sessionID && $0.propertyID == context.propertyID }
-                    .filter { context.sessionType != .punchlistVisit || $0.metadataContext?.issueID != nil }
-                    .sorted {
-                        if $0.capturedAt != $1.capturedAt { return $0.capturedAt < $1.capturedAt }
-                        return $0.id.uuidString < $1.id.uuidString
-                    }
-                let assets = scopedShots
-                    .compactMap { shot -> ReportAsset? in
-                        guard let resolvedPath = fastLaneResolvedLocalPath(for: shot),
-                              FileManager.default.fileExists(atPath: resolvedPath) else {
-                            return nil
-                        }
-                        let url = URL(fileURLWithPath: resolvedPath, isDirectory: false)
-                        metadataByID[url.path] = FastLaneGalleryMetadata(
-                            propertyName: propertyName,
-                            metadataContext: shot.metadataContext,
-                            observation: shot.metadataContext?.issueID.flatMap { observationByIssueID[$0] }
-                        )
-                        return ReportAsset(
-                            localIdentifier: url.path,
-                            fileURL: url,
-                            creationDate: shot.capturedAt,
-                            pixelWidth: 0,
-                            pixelHeight: 0,
-                            originalFilename: url.lastPathComponent
-                        )
-                    }
-                return (assets, metadataByID, scopedShots)
-            }()
+            let currentGallery = currentGalleryReader.load(context: context, storageRoot: root)
+            var currentMetadataByID: [String: FastLaneGalleryMetadata] = [:]
+            for item in currentGallery.items {
+                currentMetadataByID[item.asset.localIdentifier] = FastLaneGalleryMetadata(
+                    propertyName: propertyName,
+                    metadataContext: item.shot.metadataContext,
+                    observation: item.shot.metadataContext?.issueID.flatMap { observationByIssueID[$0] }
+                )
+            }
+            let gallery = (
+                assets: currentGallery.items.map(\.asset),
+                metadata: currentMetadataByID,
+                shots: currentGallery.shots
+            )
             DispatchQueue.main.async {
                 guard generation == fastLaneGalleryLoadGeneration else { return }
                 fastLaneGalleryAssets = gallery.assets
