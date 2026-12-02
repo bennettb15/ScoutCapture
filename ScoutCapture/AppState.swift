@@ -5904,6 +5904,7 @@ final class AppState: ObservableObject {
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
+    private let downloadedMediaFileStore: any DownloadedMediaFileStoring
     private var mediaRecoveryLocalFileResolver: any MediaRecoveryLocalFileResolving {
         mediaRecoveryLocalFileResolverOverride ?? LocalMediaRecoveryFileResolver(store: localStore)
     }
@@ -6266,6 +6267,7 @@ final class AppState: ObservableObject {
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
+        downloadedMediaFileStore: (any DownloadedMediaFileStoring)? = nil,
         backupManager: (any BackupManaging)? = nil,
         connectivityMonitor: (any ConnectivityMonitoring)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -6342,6 +6344,7 @@ final class AppState: ObservableObject {
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
+        self.downloadedMediaFileStore = downloadedMediaFileStore ?? LocalDownloadedMediaFileStore()
         self.originalUploadProgressStore = originalUploadProgressStore
             ?? UserDefaultsOriginalUploadProgressStore(userDefaults: userDefaults)
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
@@ -9526,13 +9529,13 @@ final class AppState: ObservableObject {
         let localShot = (try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID))?
             .shots.first(where: { $0.shotID == shotID })
         let filename = localShot?.originalFilename ?? relativePathOverride ?? ""
-        let destination = StorageRoot.galleryMediaCacheURL(
+        let destination = downloadedMediaFileStore.galleryCacheURL(
             propertyID: propertyID,
             sessionID: sessionID,
             shotID: shotID,
             filename: filename
         )
-        if ((try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber)?.int64Value ?? 0) > 0 {
+        if downloadedMediaFileStore.hasBytes(at: destination) {
             return true
         }
 
@@ -9548,8 +9551,7 @@ final class AppState: ObservableObject {
             relativePathOverride: relativePathOverride,
             destinationURLOverride: destination
         )
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber)?.int64Value ?? 0
-        return bytes > 0
+        return downloadedMediaFileStore.hasBytes(at: destination)
     }
 
     private func ensureFlaggedHistoricalMediaAvailableIfNeeded(
@@ -32366,7 +32368,7 @@ final class AppState: ObservableObject {
         let destinationURL = destinationURLOverride ?? localStore
             .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
             .appendingPathComponent(relativePath, isDirectory: false)
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
+        if downloadedMediaFileStore.exists(at: destinationURL) {
             return
         }
 
@@ -32385,11 +32387,7 @@ final class AppState: ObservableObject {
                 return
             }
 
-            try FileManager.default.createDirectory(
-                at: destinationURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try data.write(to: destinationURL, options: [.atomic])
+            try downloadedMediaFileStore.save(data, to: destinationURL)
 
             try? localStore.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
                 shot.byteSize = data.count
@@ -55678,15 +55676,15 @@ final class AppState: ObservableObject {
         for shot in shots where shot.propertyID == propertyID && shot.sessionID == sessionID {
             let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !relativePath.isEmpty else { continue }
-            let cachedURL = StorageRoot.galleryMediaCacheURL(
+            let cachedURL = downloadedMediaFileStore.galleryCacheURL(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 shotID: shot.id,
                 filename: relativePath
             )
-            if FileManager.default.fileExists(atPath: cachedURL.path) { continue }
+            if downloadedMediaFileStore.exists(at: cachedURL) { continue }
             if let resolved = fastRuntimeOriginalFileHandler.resolve(shot),
-               FileManager.default.fileExists(atPath: resolved) {
+               downloadedMediaFileStore.exists(at: URL(fileURLWithPath: resolved)) {
                 continue
             }
             requests.insert(OperationalMediaHydrationRequest(
