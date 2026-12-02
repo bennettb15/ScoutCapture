@@ -14614,6 +14614,19 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLanePreviousGalleryReaderFactoryEnvironmentKey: EnvironmentKey {
+    static let defaultValue: (AppState) -> any FastLanePreviousGalleryReading = {
+        LocalFastLanePreviousGalleryReader(localStore: $0.sharedLocalStore)
+    }
+}
+
+private extension EnvironmentValues {
+    var fastLanePreviousGalleryReaderFactory: (AppState) -> any FastLanePreviousGalleryReading {
+        get { self[FastLanePreviousGalleryReaderFactoryEnvironmentKey.self] }
+        set { self[FastLanePreviousGalleryReaderFactoryEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14663,6 +14676,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneCompletionServiceFactory) private var completionServiceFactory
     @Environment(\.fastLaneCapturePersistenceServiceFactory) private var capturePersistenceServiceFactory
     @Environment(\.fastLaneCurrentGalleryReaderFactory) private var currentGalleryReaderFactory
+    @Environment(\.fastLanePreviousGalleryReaderFactory) private var previousGalleryReaderFactory
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -19405,6 +19419,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         }
 
         let currentGalleryReader = currentGalleryReaderFactory(appState)
+        let previousGalleryReader = previousGalleryReaderFactory(appState)
         let previousSession = fastLanePreviousGallerySession()
         let activeGuidedRows = fastLaneSideControlPayload.guidedShots
             .filter { !$0.isRetired && $0.status != .retired }
@@ -19437,10 +19452,31 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 refreshFastLaneGalleryThumbnail(from: gallery.assets)
                 scheduleFastLaneGalleryMediaHydrationIfNeeded(localShots: gallery.shots)
             }
-            let previousGallery = fastLanePreviousGallerySnapshot(
+            let previousGalleryRead = previousGalleryReader.load(
+                context: context,
                 session: previousSession,
-                observationByIssueID: observationByIssueID,
+                observations: projectedObservations,
                 activeGuidedShotIDs: activeGuidedShotIDs
+            )
+            var previousMetadataByID: [String: FastLaneGalleryMetadata] = [:]
+            for item in previousGalleryRead.items {
+                previousMetadataByID[item.asset.localIdentifier] = FastLaneGalleryMetadata(
+                    propertyName: propertyName,
+                    shot: item.shot,
+                    observation: item.shot.issueID.flatMap { observationByIssueID[$0] }
+                )
+            }
+            let previousGallery = (
+                assets: previousGalleryRead.items.map(\.asset),
+                metadata: previousMetadataByID,
+                requests: previousGalleryRead.hydrationRequests.map { request in
+                    AppState.OperationalMediaHydrationRequest(
+                        propertyID: request.propertyID,
+                        sessionID: request.sessionID,
+                        shotID: request.shotID,
+                        relativePathOverride: request.relativePath
+                    )
+                }
             )
             let projectedPreviousGallery = fastLaneProjectedPreviousGallerySnapshot(
                 guidedShots: activeGuidedRows,
@@ -19464,122 +19500,11 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLanePreviousGallerySession() -> Session? {
-        let completedSessions = appState.sessions(for: context.propertyID)
-            .filter {
-                $0.id != context.sessionID &&
-                $0.status == .completed &&
-                $0.deletedAt == nil
-            }
-            .sorted { lhs, rhs in
-                let l = lhs.endedAt ?? lhs.startedAt
-                let r = rhs.endedAt ?? rhs.startedAt
-                return l > r
-            }
-        if let lastExportedSessionID = appState.propertyStatusRecord(for: context.propertyID)?.lastExportedSessionID {
-            // A cross-device export can update property status before its
-            // session and image metadata arrive. Keep Previous on the server's
-            // latest session instead of briefly showing an older local one.
-            return completedSessions.first { $0.id == lastExportedSessionID }
-        }
-        return completedSessions.first
-    }
-
-    private func fastLanePreviousGallerySnapshot(
-        session: Session?,
-        observationByIssueID: [UUID: Observation],
-        activeGuidedShotIDs: Set<UUID>
-    ) -> (
-        assets: [ReportAsset],
-        metadata: [String: FastLaneGalleryMetadata],
-        requests: [AppState.OperationalMediaHydrationRequest]
-    ) {
-        guard let session,
-              let metadata = try? appState.sharedLocalStore.loadSessionMetadata(
-                propertyID: context.propertyID,
-                sessionID: session.id
-              ) else {
-            return ([], [:], [])
-        }
-
-        var metadataByID: [String: FastLaneGalleryMetadata] = [:]
-        var requests: [AppState.OperationalMediaHydrationRequest] = []
-        let sessionRoot = appState.sharedLocalStore.sessionFolderURL(
-            propertyID: context.propertyID,
-            sessionID: session.id
+        previousGalleryReaderFactory(appState).selectSession(
+            context: context,
+            sessions: appState.sessions(for: context.propertyID),
+            lastExportedSessionID: appState.propertyStatusRecord(for: context.propertyID)?.lastExportedSessionID
         )
-
-        let issueStatusByID = metadata.issues.reduce(into: [UUID: Observation.Status]()) { partial, issue in
-            partial[issue.issueID] = Observation.Status.status(from: issue.issueStatus)
-        }
-
-        let assets = metadata.shots
-            .filter { $0.shouldAppearInDefaultGallery }
-            .filter { $0.sessionID == session.id }
-            .filter { context.sessionType != .punchlistVisit || $0.isFlagged || $0.issueID != nil }
-            .filter {
-                fastLanePreviousGalleryShotIsRelevant(
-                    $0,
-                    issueStatusByID: issueStatusByID,
-                    observationByIssueID: observationByIssueID,
-                    activeGuidedShotIDs: activeGuidedShotIDs
-                )
-            }
-            .sorted {
-                if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
-                return $0.shotID.uuidString < $1.shotID.uuidString
-            }
-            .compactMap { shot -> ReportAsset? in
-                let candidates = fastLaneGalleryRelativePathCandidates(for: shot)
-                guard let primaryRelative = candidates.first else { return nil }
-                let galleryCacheURL = StorageRoot.galleryMediaCacheURL(
-                    propertyID: context.propertyID,
-                    sessionID: session.id,
-                    shotID: shot.shotID,
-                    filename: shot.originalFilename
-                )
-                let existingURL = candidates
-                    .compactMap { relative -> URL? in
-                        if let resolved = appState.sharedLocalStore.resolveSessionRelativeFileURL(
-                            propertyID: context.propertyID,
-                            sessionID: session.id,
-                            relativePath: relative
-                        ), fastLaneGalleryImageIsLocallyReadable(resolved) {
-                            return resolved
-                        }
-                        let candidate = sessionRoot.appendingPathComponent(relative, isDirectory: false)
-                        return fastLaneGalleryImageIsLocallyReadable(candidate) ? candidate : nil
-                    }
-                    .first ?? (fastLaneGalleryImageIsLocallyReadable(galleryCacheURL) ? galleryCacheURL : nil)
-
-                if existingURL == nil {
-                    requests.append(AppState.OperationalMediaHydrationRequest(
-                        propertyID: context.propertyID,
-                        sessionID: session.id,
-                        shotID: shot.shotID,
-                        relativePathOverride: primaryRelative
-                    ))
-                }
-                let url = existingURL ?? galleryCacheURL
-
-                metadataByID[url.path] = FastLaneGalleryMetadata(
-                    propertyName: propertyName,
-                    shot: shot,
-                    observation: shot.issueID.flatMap { observationByIssueID[$0] }
-                )
-                let filename = shot.originalFilename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? url.lastPathComponent
-                    : shot.originalFilename
-                return ReportAsset(
-                    localIdentifier: url.path,
-                    fileURL: url,
-                    creationDate: shot.createdAt,
-                    pixelWidth: 0,
-                    pixelHeight: 0,
-                    originalFilename: filename
-                )
-            }
-
-        return (assets, metadataByID, Array(Set(requests)))
     }
 
     private func fastLaneProjectedPreviousGallerySnapshot(
@@ -19662,27 +19587,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             return $0.localIdentifier < $1.localIdentifier
         }
         return (assets, metadataByPath, [])
-    }
-
-    private func fastLanePreviousGalleryShotIsRelevant(
-        _ shot: ShotMetadata,
-        issueStatusByID: [UUID: Observation.Status],
-        observationByIssueID: [UUID: Observation],
-        activeGuidedShotIDs: Set<UUID>
-    ) -> Bool {
-        if shot.isFlagged || shot.issueID != nil {
-            let shotStatus = Observation.Status.status(from: shot.issueStatus)
-            let issueStatus = shot.issueID.flatMap { issueStatusByID[$0] }
-            let observationStatus = shot.issueID.flatMap { observationByIssueID[$0]?.status }
-            let status = issueStatus ?? observationStatus ?? shotStatus
-            let captureKind = (shot.captureKind ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: "-", with: "_")
-                .lowercased()
-            return status == .active && captureKind != "resolved_capture"
-        }
-
-        return shot.isGuided && activeGuidedShotIDs.contains(shot.shotID)
     }
 
     private func fastLanePathBelongsToCurrentSession(_ path: String) -> Bool {
