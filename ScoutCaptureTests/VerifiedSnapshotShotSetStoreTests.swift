@@ -15,6 +15,20 @@ private final class FakeVerifiedSnapshotShotSetStore: VerifiedSnapshotShotSetSto
     func save(_ shotSet: VerifiedSnapshotShotSet, sessionID: UUID) {}
 }
 
+private final class RecordingRestoredShotWriter: CapturedShotMetadataWriting {
+    private(set) var appendedShotIDs: [UUID] = []
+
+    func upsertShotMetadata(_ shot: ShotMetadata) throws {}
+
+    func appendRestoredShot(_ shot: ShotMetadata, propertyID: UUID, sessionID: UUID) throws {
+        XCTAssertEqual(shot.propertyID, propertyID)
+        XCTAssertEqual(shot.sessionID, sessionID)
+        appendedShotIDs.append(shot.shotID)
+    }
+
+    func syncGuidedShotsToSessionMetadata(propertyID: UUID, sessionID: UUID, guidedShots: [GuidedShot]) throws {}
+}
+
 @MainActor
 final class VerifiedSnapshotShotSetStoreTests: XCTestCase {
     func testLegacySavedSetLoadsAndPreservesSnapshotBoundary() throws {
@@ -41,6 +55,35 @@ final class VerifiedSnapshotShotSetStoreTests: XCTestCase {
         store.save(loaded, sessionID: sessionID)
         XCTAssertEqual(store.load(sessionID: sessionID), legacyPayload)
         XCTAssertNotNil(defaults.data(forKey: "verified_snapshot_shot_set_\(sessionID.uuidString)"))
+    }
+
+    func testRemoteShotRestoreUsesInjectedMetadataWriter() throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("RestoredShotWriter-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "RestoredShotWriter-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let propertyID = UUID()
+        let sessionID = UUID()
+        let shotID = UUID()
+        let writer = RecordingRestoredShotWriter()
+        let store = LocalStore(testStorageRootURL: root)
+        let app = AppState(
+            localStore: store, userDefaults: defaults,
+            capturedShotMetadataWriter: writer, environment: [:], disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        let row = """
+        [{"id":"\(shotID.uuidString)","property_id":"\(propertyID.uuidString)",
+          "session_id":"\(sessionID.uuidString)","created_at":"2001-01-01T00:00:00Z",
+          "is_guided":false,"is_flagged":false}]
+        """
+        XCTAssertEqual(app._debugApplyRemoteShotMetadataJSONForTests(
+            row, propertyID: propertyID, sessionID: sessionID
+        ), 1)
+        XCTAssertEqual(writer.appendedShotIDs, [shotID])
+        XCTAssertTrue(try store.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID).shots.isEmpty)
     }
 
     func testInjectedStoreBlocksHistoricalRemoteShot() throws {

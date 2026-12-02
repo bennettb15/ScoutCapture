@@ -15,6 +15,10 @@ private final class RecordingCapturedShotMetadataWriter: CapturedShotMetadataWri
         try store.upsertShotMetadata(shot)
     }
 
+    func appendRestoredShot(_ shot: ShotMetadata, propertyID: UUID, sessionID: UUID) throws {
+        try store.upsertShot(propertyID: propertyID, sessionID: sessionID, shot: shot, matchMode: .append)
+    }
+
     func syncGuidedShotsToSessionMetadata(propertyID: UUID, sessionID: UUID, guidedShots: [GuidedShot]) throws {
         syncedGuidedShotCounts.append(guidedShots.count)
         try store.syncGuidedShotsToSessionMetadata(

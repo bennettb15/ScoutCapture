@@ -57474,7 +57474,7 @@ final class AppState: ObservableObject {
             let existing = existingShots[row.id]
             let local = existing ?? Self.makeLocalShotMetadataShell(from: row, propertyID: propertyID, sessionID: sessionID)
             let merged = row.merged(withLocal: local)
-            try? localStore.upsertShot(propertyID: propertyID, sessionID: sessionID, shot: merged, matchMode: .append)
+            try? capturedShotMetadataWriter.appendRestoredShot(merged, propertyID: propertyID, sessionID: sessionID)
             guard merged.isFlagged, let issueID = merged.issueID else { continue }
             var issue = issueByID[issueID] ?? IssueMetadata(
                 issueID: issueID,
