@@ -5859,6 +5859,10 @@ final class AppState: ObservableObject {
     private let organizationAccessProjector: any OrganizationAccessProjecting
     private let draftMoveEligibility: any DraftMoveEligibilityChecking
     private let verifiedDraftCheckpointSelector: any VerifiedDraftCheckpointSelecting
+    private let pendingExportDataPreparerOverride: (any PendingExportDataPreparing)?
+    private var pendingExportDataPreparer: any PendingExportDataPreparing {
+        pendingExportDataPreparerOverride ?? localRepositoryComposition.pendingExportDataPreparer
+    }
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6209,6 +6213,10 @@ final class AppState: ObservableObject {
         localStore
     }
 
+    func makePendingExportDataPreparer() -> any PendingExportDataPreparing {
+        pendingExportDataPreparer
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6429,6 +6437,7 @@ final class AppState: ObservableObject {
         issueHistoryExportMapper: any IssueHistoryExportMapping = IssueHistoryExportMapper(),
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
+        pendingExportDataPreparer: (any PendingExportDataPreparing)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
         organizationCatalogStore: (any OrganizationCatalogStoring)? = nil,
@@ -6542,6 +6551,7 @@ final class AppState: ObservableObject {
         self.issueHistoryExportMapper = issueHistoryExportMapper
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
+        self.pendingExportDataPreparerOverride = pendingExportDataPreparer
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter
         self.organizationCatalogStoreOverride = organizationCatalogStore

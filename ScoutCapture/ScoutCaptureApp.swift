@@ -893,7 +893,9 @@ struct SessionHubView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     let initialPropertyListTimedOut: Bool
-    private var localStore: LocalStore { appState.sharedLocalStore }
+    private var pendingExportDataPreparer: any PendingExportDataPreparing {
+        appState.makePendingExportDataPreparer()
+    }
     @State private var path: [HubRoute] = []
     @State private var showAddProperty: Bool = false
     @AppStorage("scoutcapture.showArchivedProperties") private var showArchivedProperties: Bool = false
@@ -4998,8 +5000,8 @@ struct SessionHubView: View {
         session: Session,
         progress: ((ExportChecklistStep) -> Void)? = nil
     ) throws -> URL {
-        let validationArtifacts = try localStore.validatedSessionExportArtifacts(for: session)
-        let propertyFolderName = try localStore.exportPropertyFolderName(propertyID: property.id)
+        let validationArtifacts = try pendingExportDataPreparer.validatedSessionExportArtifacts(for: session)
+        let propertyFolderName = try pendingExportDataPreparer.exportPropertyFolderName(propertyID: property.id)
         let exportRoot = try StorageRoot.makeSessionExportRootFolder(
             propertyFolderName: propertyFolderName,
             sessionID: session.id
@@ -5016,7 +5018,7 @@ struct SessionHubView: View {
             "guided_rows.csv",
             "Originals/"
         ])
-        let sessionMetadata = try localStore.loadSessionMetadata(propertyID: property.id, sessionID: session.id)
+        let sessionMetadata = try pendingExportDataPreparer.loadSessionMetadata(propertyID: property.id, sessionID: session.id)
 #if DEBUG
         print("Pending export sessionStartedAt: \(sessionMetadata.startedAt)")
         print("Pending export sessionStartedAtLocal: \(sessionMetadata.sessionStartedAtLocal)")
@@ -5045,7 +5047,7 @@ struct SessionHubView: View {
         progress?(.originals)
         try validationArtifacts.sessionData.write(to: exportRoot.appendingPathComponent("session.json"), options: .atomic)
         try validationArtifacts.validationData.write(to: exportRoot.appendingPathComponent("validation.txt"), options: .atomic)
-        for csvFile in localStore.exportCSVFiles(for: validationArtifacts.metadata) {
+        for csvFile in pendingExportDataPreparer.exportCSVFiles(for: validationArtifacts.metadata) {
             try csvFile.data.write(to: exportRoot.appendingPathComponent(csvFile.filename), options: .atomic)
         }
         if !validationArtifacts.prewritePassed || !validationArtifacts.postwritePassed {

@@ -413,19 +413,8 @@ final class LocalStore {
         let reportText: String
     }
 
-    struct ValidatedSessionExportArtifacts {
-        let metadata: SessionMetadata
-        let sessionData: Data
-        let validationData: Data
-        let originalFiles: [ExportOriginalFile]
-        let prewritePassed: Bool
-        let postwritePassed: Bool
-    }
-
-    struct ExportOriginalFile {
-        let filename: String
-        let sourceURL: URL
-    }
+    typealias ValidatedSessionExportArtifacts = PreparedSessionExportArtifacts
+    typealias ExportOriginalFile = SessionExportOriginalFile
 
     typealias SessionArchiveSummary = SessionArchiveSummaryRecord
     typealias MissingOriginalArchiveProvenance = MissingOriginalArchiveProvenanceRecord

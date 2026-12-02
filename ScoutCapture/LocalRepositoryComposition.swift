@@ -26,6 +26,7 @@ struct LocalRepositoryComposition {
     var localDataLifecycle: any LocalDataLifecycleManaging { LocalStoreDataLifecycleManager(store: store) }
     var sessionMediaMaintenance: any SessionMediaMaintaining { LocalSessionMediaMaintenance(store: store) }
     var sessionExportValidator: any SessionExportValidating { LocalSessionExportValidator(store: store) }
+    var pendingExportDataPreparer: any PendingExportDataPreparing { LocalPendingExportDataPreparer(store: store) }
     var sessionMetadataReader: any SessionMetadataReading { LocalSessionMetadataReader(store: store) }
     var capturedShotMetadataWriter: any CapturedShotMetadataWriting { LocalCapturedShotMetadataWriter(store: store) }
     var shotStorageMetadataWriter: any ShotStorageMetadataWriting { LocalShotStorageMetadataWriter(store: store) }
