@@ -5893,6 +5893,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeDraftIndexStore: any FastRuntimeDraftIndexStoring
     private let fastRuntimeCaptureContextStore: any FastRuntimeCaptureContextStoring
     private let fastRuntimeDraftResumeReader: any FastRuntimeDraftResumeReading
+    private let fastRuntimeDraftStorageCleaner: any FastRuntimeDraftStorageCleaning
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -6258,6 +6259,7 @@ final class AppState: ObservableObject {
         fastRuntimeDraftIndexStore: (any FastRuntimeDraftIndexStoring)? = nil,
         fastRuntimeCaptureContextStore: (any FastRuntimeCaptureContextStoring)? = nil,
         fastRuntimeDraftResumeReader: (any FastRuntimeDraftResumeReading)? = nil,
+        fastRuntimeDraftStorageCleaner: (any FastRuntimeDraftStorageCleaning)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6354,6 +6356,8 @@ final class AppState: ObservableObject {
             ?? FileFastRuntimeCaptureContextStore()
         self.fastRuntimeDraftResumeReader = fastRuntimeDraftResumeReader
             ?? FileFastRuntimeDraftResumeReader()
+        self.fastRuntimeDraftStorageCleaner = fastRuntimeDraftStorageCleaner
+            ?? FileFastRuntimeDraftStorageCleaner()
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -44091,10 +44095,12 @@ final class AppState: ObservableObject {
         let tempStorageRoot = Self.fastRuntimePrototypeTempRootURL()
             .appendingPathComponent(context.propertyID.uuidString, isDirectory: true)
             .appendingPathComponent(context.sessionID.uuidString, isDirectory: true)
-        let removedLocalCaptureStores = Self.removeFastRuntimeCompletionStorageRoots(
+        let removedLocalCaptureStores = fastRuntimeDraftStorageCleaner.removeCompletionRoots(
             storageRoot: tempStorageRoot,
             summary: completedDraftSummary,
-            context: context
+            context: context,
+            draftsRoot: try? Self.fastRuntimeDraftsRootURL(),
+            tempRoot: Self.fastRuntimePrototypeTempRootURL()
         )
         if removedLocalCaptureStores > 0 {
             print("[FastRuntimeReportHandoff] local_capture_storage_pruned=\(removedLocalCaptureStores)")
@@ -47050,119 +47056,6 @@ final class AppState: ObservableObject {
     private static func removeFastRuntimePrototypeStorage(at root: URL) throws {
         guard FileManager.default.fileExists(atPath: root.path) else { return }
         try FileManager.default.removeItem(at: root)
-    }
-
-    private static func removeFastRuntimeCompletionStorageRoots(
-        storageRoot: URL?,
-        summary: FastRuntimeDraftSummary?,
-        context: ActiveCaptureContext
-    ) -> Int {
-        let candidates = [
-            storageRoot,
-            summary.map { URL(fileURLWithPath: $0.draftRootPath, isDirectory: true) },
-            try? stableFastRuntimeDraftRoot(propertyID: context.propertyID, sessionID: context.sessionID)
-        ]
-        var removed = 0
-        var seenPaths: Set<String> = []
-        for candidate in candidates.compactMap({ $0 }) {
-            let standardized = candidate.standardizedFileURL
-            guard seenPaths.insert(standardized.path).inserted,
-                  isOwnedFastRuntimeStorageRoot(
-                    standardized,
-                    propertyID: context.propertyID,
-                    sessionID: context.sessionID
-                  ),
-                  FileManager.default.fileExists(atPath: standardized.path) else {
-                continue
-            }
-            if (try? FileManager.default.removeItem(at: standardized)) != nil {
-                removed += 1
-            }
-        }
-        return removed
-    }
-
-    private static func isOwnedFastRuntimeStorageRoot(
-        _ url: URL,
-        propertyID: UUID,
-        sessionID: UUID
-    ) -> Bool {
-        let path = url.standardizedFileURL.path
-        let property = propertyID.uuidString
-        let session = sessionID.uuidString
-
-        if let draftsRoot = try? fastRuntimeDraftsRootURL().standardizedFileURL.path {
-            let expectedDraft = "\(draftsRoot)/Drafts/\(property)/\(session)"
-            if path == expectedDraft {
-                return true
-            }
-        }
-
-        let tempRoot = fastRuntimePrototypeTempRootURL().standardizedFileURL.path
-        let expectedTemp = "\(tempRoot)/\(property)/\(session)"
-        return path == expectedTemp
-    }
-
-    private static func pruneStaleFastRuntimePrototypeTempStorage(
-        now: Date,
-        excludingSessionID: UUID?,
-        olderThan: TimeInterval
-    ) -> Int {
-        let fileManager = FileManager.default
-        let root = fastRuntimePrototypeTempRootURL()
-        guard let propertyFolders = try? fileManager.contentsOfDirectory(
-            at: root,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return 0
-        }
-
-        var removed = 0
-        for propertyFolder in propertyFolders {
-            guard (try? propertyFolder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
-                  let sessionFolders = try? fileManager.contentsOfDirectory(
-                    at: propertyFolder,
-                    includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey, .creationDateKey],
-                    options: [.skipsHiddenFiles]
-                  ) else {
-                continue
-            }
-
-            for sessionFolder in sessionFolders {
-                guard (try? sessionFolder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
-                    continue
-                }
-                if sessionFolder.lastPathComponent.caseInsensitiveCompare(excludingSessionID?.uuidString ?? "") == .orderedSame {
-                    continue
-                }
-                // A completion marker means the user asked to upload these
-                // photos. Keep them until report handoff confirms success.
-                let completionMarker = sessionFolder
-                    .appendingPathComponent("Metadata", isDirectory: true)
-                    .appendingPathComponent("complete-requested-at.json", isDirectory: false)
-                if fileManager.fileExists(atPath: completionMarker.path) {
-                    continue
-                }
-                let values = try? sessionFolder.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
-                let ageDate = values?.contentModificationDate ?? values?.creationDate ?? .distantPast
-                guard now.timeIntervalSince(ageDate) >= olderThan else {
-                    continue
-                }
-                if (try? fileManager.removeItem(at: sessionFolder)) != nil {
-                    removed += 1
-                }
-            }
-
-            if let remaining = try? fileManager.contentsOfDirectory(
-                at: propertyFolder,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            ), remaining.isEmpty {
-                try? fileManager.removeItem(at: propertyFolder)
-            }
-        }
-        return removed
     }
 
     private static func stableFastRuntimeDraftRoot(context: ActiveCaptureContext) throws -> URL {
@@ -60717,10 +60610,9 @@ final class AppState: ObservableObject {
         var prunedUploadedBytes: Int64 = 0
         var skippedCooldown = 0
         var skippedRecentActivation = 0
-        let prunedFastRuntimeTempFolders = Self.pruneStaleFastRuntimePrototypeTempStorage(
-            now: now,
-            excludingSessionID: excludingSessionID,
-            olderThan: 24 * 60 * 60
+        let prunedFastRuntimeTempFolders = fastRuntimeDraftStorageCleaner.pruneStaleTempRoots(
+            at: Self.fastRuntimePrototypeTempRootURL(),
+            now: now, excludingSessionID: excludingSessionID, olderThan: 24 * 60 * 60
         )
 
         let allProperties = (try? localStore.fetchProperties()) ?? []
