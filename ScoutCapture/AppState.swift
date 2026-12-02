@@ -721,6 +721,7 @@ final class AppState: ObservableObject {
     enum SessionSnapshotUploadError: LocalizedError, Equatable {
         case disabled
         case missingSupabaseClient
+        case missingSessionReader
         case missingOrgID
         case notPreviewable(String)
         case remoteUnavailable(String)
@@ -731,6 +732,8 @@ final class AppState: ObservableObject {
                 return "Session snapshot shadow-write is disabled."
             case .missingSupabaseClient:
                 return "Supabase client is unavailable for session snapshot upload."
+            case .missingSessionReader:
+                return "Session reader is unavailable for session snapshot preflight."
             case .missingOrgID:
                 return "Session snapshot upload requires an org_id."
             case .notPreviewable(let reason):
@@ -13830,8 +13833,11 @@ final class AppState: ObservableObject {
             throw SessionSnapshotUploadError.missingSupabaseClient
         }
 
+        guard let sessionReadRepository else {
+            throw SessionSnapshotUploadError.missingSessionReader
+        }
         let property = try await propertySupportReadRepository.activeParent(propertyID: propertyID)
-        let session = try await sessionReadRepository!.activeParent(sessionID: sessionID)
+        let session = try await sessionReadRepository.activeParent(sessionID: sessionID)
 
         let sessionPropertyIDMatches = session?.propertyID == propertyID
         return SessionSnapshotAuthPreflightRemoteParentStatus(
@@ -18802,7 +18808,7 @@ final class AppState: ObservableObject {
     private func isSessionSnapshotRemoteUnavailable(_ error: Error) -> Bool {
         if let snapshotError = error as? SessionSnapshotUploadError {
             switch snapshotError {
-            case .remoteUnavailable, .missingSupabaseClient:
+            case .remoteUnavailable, .missingSupabaseClient, .missingSessionReader:
                 return true
             case .disabled, .missingOrgID, .notPreviewable:
                 return false
@@ -59691,6 +59697,17 @@ final class AppState: ObservableObject {
                 )
             },
             orgID: orgID
+        )
+    }
+
+    @MainActor
+    func _debugSessionSnapshotRemoteParentPreflightForTests(
+        orgID: UUID,
+        propertyID: UUID,
+        sessionID: UUID
+    ) async throws {
+        _ = try await sessionSnapshotRemoteParentPreflightStatus(
+            orgID: orgID, propertyID: propertyID, sessionID: sessionID
         )
     }
 

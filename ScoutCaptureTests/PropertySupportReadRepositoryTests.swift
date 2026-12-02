@@ -75,6 +75,40 @@ final class PropertySupportReadRepositoryTests: XCTestCase {
         }
     }
 
+    func testSnapshotPreflightRequiresSessionReaderBeforeFetchingProperty() async throws {
+        let propertyID = UUID(), organizationID = UUID(), sessionID = UUID()
+        let reader = FakePropertySupportReadRepository(
+            propertyID: propertyID,
+            organizationID: organizationID,
+            record: RemotePropertyFreshnessRecord(
+                id: propertyID, orgID: organizationID, updatedAt: Date(),
+                revision: 1, deletedAt: nil, isArchived: false, captureProfile: nil
+            )
+        )
+        let suite = "PropertySupportReadRepositoryTests-snapshot-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "supabase_enabled")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: defaults,
+            environment: [:], bundle: EmptyPropertyReaderTestBundle(),
+            propertySupportReadRepository: reader,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+
+        do {
+            try await app._debugSessionSnapshotRemoteParentPreflightForTests(
+                orgID: organizationID, propertyID: propertyID, sessionID: sessionID
+            )
+            XCTFail("Expected a missing session reader error")
+        } catch let error as AppState.SessionSnapshotUploadError {
+            XCTAssertEqual(error, .missingSessionReader)
+        }
+    }
+
     func testInjectedReaderSuppliesPropertyFreshnessWithoutSupabase() async throws {
         let propertyID = UUID(), organizationID = UUID()
         let updatedAt = Date(timeIntervalSince1970: 1_700_000_000)
