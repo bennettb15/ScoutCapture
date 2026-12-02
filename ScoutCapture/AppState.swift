@@ -2,7 +2,6 @@ import Foundation
 import Combine
 import CryptoKit
 import Functions
-import Network
 import Supabase
 #if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
@@ -5941,8 +5940,7 @@ final class AppState: ObservableObject {
     private let supabaseMediaOperationQueue = DispatchQueue(label: "ScoutCapture.AppState.supabaseMediaOperations")
     private let offlineReplayStateQueue = DispatchQueue(label: "ScoutCapture.AppState.offlineReplay")
     private let sessionSnapshotUploadRetryStateQueue = DispatchQueue(label: "ScoutCapture.AppState.sessionSnapshotUploadRetry")
-    private let networkMonitor = NWPathMonitor()
-    private let networkMonitorQueue = DispatchQueue(label: "ScoutCapture.AppState.networkMonitor")
+    private let connectivityMonitor: any ConnectivityMonitoring
     private var uploadNetworkWaiters: [CheckedContinuation<Void, Never>] = []
     private let launchOfflineReplaySettlingDelay: TimeInterval = 20
     private let automaticLaunchOfflineReplayAttemptLimit = 5
@@ -6259,6 +6257,7 @@ final class AppState: ObservableObject {
         userDefaults: UserDefaults = .standard,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         backupManager: (any BackupManaging)? = nil,
+        connectivityMonitor: (any ConnectivityMonitoring)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundle: Bundle = .main,
         repositorySetOverride: AppRepositorySet? = nil,
@@ -6330,6 +6329,7 @@ final class AppState: ObservableObject {
         self.backendBootstrapPlanner = backendBootstrapPlanner
         self.authenticationDiagnosticReader = authenticationDiagnosticReader
         self.userDefaults = userDefaults
+        self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.originalUploadProgressStore = originalUploadProgressStore
             ?? UserDefaultsOriginalUploadProgressStore(userDefaults: userDefaults)
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
@@ -6498,15 +6498,14 @@ final class AppState: ObservableObject {
 
     deinit {
         print("[AppStateDiag] deinit_enter")
-        networkMonitor.cancel()
+        connectivityMonitor.cancel()
     }
 
     private func startNetworkMonitoring() {
-        networkMonitor.pathUpdateHandler = { [weak self] path in
+        connectivityMonitor.start { [weak self] isAvailable in
             DispatchQueue.main.async {
                 guard let self else { return }
                 let wasAvailable = self.isNetworkAvailable
-                let isAvailable = path.status == .satisfied
                 self.isNetworkAvailable = isAvailable
                 if isAvailable {
                     let waiters = self.uploadNetworkWaiters
@@ -6519,7 +6518,6 @@ final class AppState: ObservableObject {
                 }
             }
         }
-        networkMonitor.start(queue: networkMonitorQueue)
     }
 
     @MainActor
