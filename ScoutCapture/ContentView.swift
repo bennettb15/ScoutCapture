@@ -11586,7 +11586,7 @@ extension ContentView {
             let recovered = Self.guidedShotsRecoveredFromCurrentSessionMetadata(
                 metadata,
                 session: session,
-                sessionFolderURL: localStore.sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
+                sessionFolderURL: appState.cameraSessionFolderURL(propertyID: propertyID, sessionID: sessionID)
             )
             if !recovered.isEmpty {
                 let normalized = Self.normalizedGuidedShotsWithStableAngles(recovered)
@@ -11627,7 +11627,7 @@ extension ContentView {
             return []
         }
 
-        let baselineSessionFolder = localStore.sessionFolderURL(propertyID: propertyID, sessionID: baselineSessionID)
+        let baselineSessionFolder = appState.cameraSessionFolderURL(propertyID: propertyID, sessionID: baselineSessionID)
         var seeded: [GuidedShot] = []
         seeded.reserveCapacity(baselineMetadata.shots.count)
 
@@ -13003,7 +13003,7 @@ extension ContentView {
             guard shot.sessionID == sessionID else { return nil }
             let originalRelative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !originalRelative.isEmpty else { return nil }
-            guard localStore.resolveSessionRelativeFileURL(
+            guard appState.cameraSessionRelativeFileURL(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 relativePath: originalRelative
@@ -13114,7 +13114,7 @@ extension ContentView {
             guard shot.sessionID == sessionID else { return nil }
             let relative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !relative.isEmpty else { return nil }
-            guard localStore.resolveSessionRelativeFileURL(
+            guard appState.cameraSessionRelativeFileURL(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 relativePath: relative
@@ -13131,10 +13131,10 @@ extension ContentView {
         sessionID: UUID,
         suppressAutoHydration: Bool = false
     ) -> (absolutePath: String?, source: String, relativePath: String, exists: Bool) {
-        let sessionFolder = localStore.sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
+        let sessionFolder = appState.cameraSessionFolderURL(propertyID: propertyID, sessionID: sessionID)
         let originalRelative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !originalRelative.isEmpty {
-            if let originalURL = localStore.resolveSessionRelativeFileURL(
+            if let originalURL = appState.cameraSessionRelativeFileURL(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 relativePath: originalRelative
@@ -13680,7 +13680,7 @@ extension ContentView {
                 fileManager: fileManager
             )
             let metadataRelative = metadata.shots[index].stampedRelativePath ?? "nil"
-            let sessionFolder = localStore.sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
+            let sessionFolder = appState.cameraSessionFolderURL(propertyID: propertyID, sessionID: sessionID)
             let metadataURL = sessionFolder.appendingPathComponent(metadataRelative)
             let metadataPathExists = fileManager.fileExists(atPath: metadataURL.path)
             print("[Stamp] wrote stamped destination=\(stampedURL.path)")
