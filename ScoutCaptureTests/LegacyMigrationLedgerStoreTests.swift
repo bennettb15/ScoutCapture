@@ -25,6 +25,7 @@ final class LegacyMigrationLedgerStoreTests: XCTestCase {
             ledger: ledger, reportText: "Preflight test report"
         )
         XCTAssertEqual(artifacts.ledgerURL, store.legacyMigrationLedgerURL())
+        XCTAssertEqual(artifacts.reportURL, store.legacyMigrationSummaryReportURL())
         XCTAssertEqual(try String(contentsOf: artifacts.reportURL, encoding: .utf8), "Preflight test report")
         XCTAssertEqual(try store.loadLegacyMigrationLedger().activeOrganizationID, organizationID)
 

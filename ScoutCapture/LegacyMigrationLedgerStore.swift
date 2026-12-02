@@ -3,6 +3,7 @@ import Foundation
 /// Persists the manually run legacy migration ledger and preflight report.
 protocol LegacyMigrationLedgerStoring {
     func legacyMigrationLedgerURL() -> URL
+    func legacyMigrationSummaryReportURL() -> URL
     func loadLegacyMigrationLedger() throws -> LegacyMigrationPreflightLedger
     func writeLegacyMigrationLedger(_ ledger: LegacyMigrationPreflightLedger) throws
     func writeLegacyMigrationPreflightArtifacts(
@@ -16,6 +17,10 @@ struct LocalLegacyMigrationLedgerStore: LegacyMigrationLedgerStoring {
 
     func legacyMigrationLedgerURL() -> URL {
         store.legacyMigrationLedgerURL()
+    }
+
+    func legacyMigrationSummaryReportURL() -> URL {
+        store.legacyMigrationSummaryReportURL()
     }
 
     func loadLegacyMigrationLedger() throws -> LegacyMigrationPreflightLedger {

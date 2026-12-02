@@ -23732,7 +23732,6 @@ private struct DebugToolsView: View {
     let onShowMigrationExport: () -> Void
     let onShowMigrationImport: () -> Void
 
-    private let localStore = LocalStore()
     @State private var showNuclearConfirm: Bool = false
     @State private var showClearCacheConfirm: Bool = false
     @State private var isRunningMigrationPreflight: Bool = false
@@ -24091,9 +24090,7 @@ private struct DebugToolsView: View {
                             role: .normal,
                             buttonTitle: "Open Last Preflight Report"
                         ) {
-                            let reportURL = localStore
-                                .legacyMigrationPreflightDirectoryURL()
-                                .appendingPathComponent("summary-report.txt", isDirectory: false)
+                            let reportURL = appState.debugLegacyMigrationSummaryReportURL()
 
                             guard FileManager.default.fileExists(atPath: reportURL.path) else {
                                 migrationPreflightErrorMessage = "Preflight report not found at: \(reportURL.path)"
@@ -24212,7 +24209,7 @@ private struct DebugToolsView: View {
                             role: .normal,
                             buttonTitle: "Print Metadata Schema"
                         ) {
-                            localStore.printSessionSchema()
+                            SessionSchemaPrinter.printSchema()
                         }
 
                         debugActionCard(

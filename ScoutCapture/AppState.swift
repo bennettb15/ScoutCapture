@@ -6225,6 +6225,10 @@ final class AppState: ObservableObject {
         localRepositoryComposition.fastLanePreviousGalleryReader
     }
 
+    func debugLegacyMigrationSummaryReportURL() -> URL {
+        legacyMigrationLedgerStore.legacyMigrationSummaryReportURL()
+    }
+
     func debugSessionJSONURL(propertyID: UUID, sessionID: UUID) -> URL {
         sessionFileLocator.sessionJSONURL(propertyID: propertyID, sessionID: sessionID)
     }
