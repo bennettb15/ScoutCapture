@@ -33267,11 +33267,25 @@ final class AppState: ObservableObject {
         return row
     }
 
+    enum RemoteWriteAdapterError: LocalizedError, Equatable {
+        case missingPropertyWriter
+        case missingSessionWriter
+
+        var errorDescription: String? {
+            switch self {
+            case .missingPropertyWriter:
+                return "Property writer is unavailable for remote upsert."
+            case .missingSessionWriter:
+                return "Session writer is unavailable for remote upsert."
+            }
+        }
+    }
+
     private func upsertPropertyRowToSupabase(_ payload: SupabasePropertyPayload) async throws {
         guard let repository = propertyWriteRepository else {
             let diagnosticParts = [
                 "[PropertyUpsertDiag] event=upsert_skipped ",
-                "reason=missing_client ",
+                "reason=missing_property_writer ",
                 "propertyID=\(payload.id.uuidString) ",
                 "payloadOrgID=\(payload.orgID.uuidString) ",
                 "payloadUpdatedBy=\(payload.updatedBy?.uuidString ?? "nil") ",
@@ -33287,7 +33301,7 @@ final class AppState: ObservableObject {
                 "upsertConflictTarget=id"
             ]
             print(diagnosticParts.joined())
-            return
+            throw RemoteWriteAdapterError.missingPropertyWriter
         }
 
         let clientAuth = await authenticationDiagnosticReader.identity(repository: authenticationRepository)
@@ -33422,7 +33436,9 @@ final class AppState: ObservableObject {
     }
 
     private func upsertSessionRowToSupabase(_ payload: SupabaseSessionPayload) async throws {
-        guard let repository = sessionWriteRepository else { return }
+        guard let repository = sessionWriteRepository else {
+            throw RemoteWriteAdapterError.missingSessionWriter
+        }
         try await repository.upsert(payload.sessionWriteRecord)
     }
 
