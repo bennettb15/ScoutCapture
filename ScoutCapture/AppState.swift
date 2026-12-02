@@ -32026,6 +32026,13 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func queuedSessionWritePathAvailable(for orgID: UUID) -> Bool {
+        sessionShadowWriteOverride != nil ||
+        (sessionWriteRepositoryOverride != nil && propertyWriteRepository != nil) ||
+        (remoteMutationContextAvailable(for: orgID) &&
+            propertyWriteRepository != nil && sessionWriteRepository != nil)
+    }
+
     private func schedulePhaseBSessionShadowWrite(for session: Session) {
         guard isPhaseBMetadataShadowWriteEnabled else { return }
         guard let property = allProperties.first(where: { $0.id == session.propertyID }) ??
@@ -32067,9 +32074,7 @@ final class AppState: ObservableObject {
                 return
             }
 
-            let canAttemptRemoteWrite =
-                self.remoteMutationPathAvailable(for: orgID) ||
-                (self.sessionWriteRepositoryOverride != nil && self.propertyWriteRepository != nil)
+            let canAttemptRemoteWrite = self.queuedSessionWritePathAvailable(for: orgID)
             guard canAttemptRemoteWrite else {
                 self.enqueueOfflineMutation(queuedMutation, reason: "remote_unavailable")
                 return
@@ -58798,6 +58803,10 @@ final class AppState: ObservableObject {
             session: session
         )
         return try Self.debugJSONObject(payload)
+    }
+
+    func _debugQueuedSessionWritePathAvailableForTests(orgID: UUID) -> Bool {
+        queuedSessionWritePathAvailable(for: orgID)
     }
 
     func _debugQueuedPropertyWritePathAvailableForTests(orgID: UUID) -> Bool {
