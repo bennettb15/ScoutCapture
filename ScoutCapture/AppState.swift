@@ -5902,6 +5902,10 @@ final class AppState: ObservableObject {
     }
     private let userDefaults: UserDefaults
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
+    private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
+    private var fastRuntimeOriginalFileHandler: any FastRuntimeOriginalFileHandling {
+        fastRuntimeOriginalFileHandlerOverride ?? LocalFastRuntimeOriginalFileHandler(store: localStore)
+    }
     private let cachedDeviceIdentifier: String
     private let backupManager: (any BackupManaging)?
     private let propertyShadowWriteOverride: PropertyShadowWriteOverride?
@@ -6256,6 +6260,7 @@ final class AppState: ObservableObject {
         localStore: LocalStore? = nil,
         userDefaults: UserDefaults = .standard,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
+        fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         backupManager: (any BackupManaging)? = nil,
         connectivityMonitor: (any ConnectivityMonitoring)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -6330,6 +6335,7 @@ final class AppState: ObservableObject {
         self.authenticationDiagnosticReader = authenticationDiagnosticReader
         self.userDefaults = userDefaults
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
+        self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.originalUploadProgressStore = originalUploadProgressStore
             ?? UserDefaultsOriginalUploadProgressStore(userDefaults: userDefaults)
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
@@ -8883,7 +8889,7 @@ final class AppState: ObservableObject {
             propertyID: context.propertyID,
             sessionID: context.sessionID
         ).appendingPathComponent(originalName, isDirectory: false)
-        guard let sourcePath = fastRuntimeResolvedLocalPath(for: record) else { return }
+        guard let sourcePath = fastRuntimeOriginalFileHandler.resolve(record) else { return }
         do {
             try await FastRuntimeOriginalMetadata.prepareForUpload(
                 [record],
@@ -41404,8 +41410,8 @@ final class AppState: ObservableObject {
             record.metadataContext,
             fallbackLocationMode: record.captureLocationMode
         )
-        let localPath = fastRuntimeDurableProjectionPath(for: record) ??
-            fastRuntimeResolvedLocalPath(for: record)
+        let localPath = fastRuntimeOriginalFileHandler.ensureDurableProjection(record) ??
+            fastRuntimeOriginalFileHandler.resolve(record)
         if let localPath {
             FastRuntimeOriginalMetadata.scheduleDurableCopy(
                 record, to: URL(fileURLWithPath: localPath)
@@ -41717,74 +41723,6 @@ final class AppState: ObservableObject {
             }
         } catch {
             print("[FastLaneProjection] observation_projection_failed propertyID=\(propertyID.uuidString) shotID=\(shot.id.uuidString) issueID=\(issueID.uuidString) error=\(error.localizedDescription)")
-        }
-    }
-
-    private func fastRuntimeResolvedLocalPath(for shot: FastRuntimePrototypeShotRecord) -> String? {
-        let direct = shot.localFilePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !direct.isEmpty, FileManager.default.fileExists(atPath: direct) {
-            return direct
-        }
-        let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let resolved = localStore.resolveSessionRelativeFileURL(
-            propertyID: shot.propertyID,
-            sessionID: shot.sessionID,
-            relativePath: relativePath
-        ) {
-            return resolved.path
-        }
-        let filename = URL(fileURLWithPath: relativePath.isEmpty ? direct : relativePath).lastPathComponent
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if !filename.isEmpty {
-            let originalsFallback = localStore
-                .originalsFolderURL(propertyID: shot.propertyID, sessionID: shot.sessionID)
-                .appendingPathComponent(filename, isDirectory: false)
-            if FileManager.default.fileExists(atPath: originalsFallback.path) {
-                return originalsFallback.path
-            }
-        }
-        return direct.isEmpty ? nil : direct
-    }
-
-    private func fastRuntimeDurableProjectionPath(for shot: FastRuntimePrototypeShotRecord) -> String? {
-        let sourcePath = fastRuntimeResolvedLocalPath(for: shot)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !sourcePath.isEmpty,
-              FileManager.default.fileExists(atPath: sourcePath) else {
-            return nil
-        }
-
-        let sourceURL = URL(fileURLWithPath: sourcePath, isDirectory: false)
-        let filename: String = {
-            let relativeLeaf = URL(fileURLWithPath: shot.originalRelativePath).lastPathComponent
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !relativeLeaf.isEmpty {
-                return relativeLeaf
-            }
-            let sourceLeaf = sourceURL.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !sourceLeaf.isEmpty {
-                return sourceLeaf
-            }
-            return "\(shot.id.uuidString).jpg"
-        }()
-
-        do {
-            try localStore.ensureSessionFileStorage(propertyID: shot.propertyID, sessionID: shot.sessionID)
-            let originalsRoot = localStore.originalsFolderURL(
-                propertyID: shot.propertyID,
-                sessionID: shot.sessionID
-            )
-            let destinationURL = originalsRoot.appendingPathComponent(filename, isDirectory: false)
-            if destinationURL.standardizedFileURL.path == sourceURL.standardizedFileURL.path {
-                return destinationURL.path
-            }
-            if !FileManager.default.fileExists(atPath: destinationURL.path) {
-                try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
-            }
-            return destinationURL.path
-        } catch {
-            print("[FastLaneProjection] durable_projection_copy_failed propertyID=\(shot.propertyID.uuidString) sessionID=\(shot.sessionID.uuidString) shotID=\(shot.id.uuidString) error=\(error.localizedDescription)")
-            return sourcePath
         }
     }
 
@@ -55806,7 +55744,7 @@ final class AppState: ObservableObject {
                 filename: relativePath
             )
             if FileManager.default.fileExists(atPath: cachedURL.path) { continue }
-            if let resolved = fastRuntimeResolvedLocalPath(for: shot),
+            if let resolved = fastRuntimeOriginalFileHandler.resolve(shot),
                FileManager.default.fileExists(atPath: resolved) {
                 continue
             }
