@@ -4,11 +4,11 @@ import XCTest
 
 @MainActor
 private final class FakeOriginalUploadProgressStore: OriginalUploadProgressStoring {
-    var saved: [UUID: Data] = [:]
+    var saved: [UUID: OriginalUploadProgressRecord] = [:]
 
-    func data(for propertyID: UUID) -> Data? { saved[propertyID] }
+    func progress(for propertyID: UUID) -> OriginalUploadProgressRecord? { saved[propertyID] }
     func propertyIDs() -> [UUID] { Array(saved.keys) }
-    func save(_ data: Data, for propertyID: UUID) { saved[propertyID] = data }
+    func save(_ progress: OriginalUploadProgressRecord) { saved[progress.propertyID] = progress }
     func remove(for propertyID: UUID) { saved.removeValue(forKey: propertyID) }
 }
 
@@ -20,16 +20,21 @@ final class FastRuntimeUploadProgressTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let propertyID = UUID()
         let key = "scoutcapture.fast-original-upload-progress.\(propertyID.uuidString.lowercased())"
-        let data = Data([1, 2, 3])
+        let progress = OriginalUploadProgressRecord(
+            organizationID: UUID(), ownerUserID: UUID(), propertyID: propertyID,
+            sessionID: UUID(), totalCount: 2, confirmedShotIDs: [UUID()], phase: .uploading
+        )
+        let data = try JSONEncoder().encode(progress)
         defaults.set(data, forKey: key)
 
         let store = UserDefaultsOriginalUploadProgressStore(userDefaults: defaults)
-        XCTAssertEqual(store.data(for: propertyID), data)
+        XCTAssertEqual(store.progress(for: propertyID), progress)
         XCTAssertEqual(store.propertyIDs(), [propertyID])
         store.remove(for: propertyID)
         XCTAssertNil(defaults.data(forKey: key))
-        store.save(data, for: propertyID)
-        XCTAssertEqual(defaults.data(forKey: key), data)
+        store.save(progress)
+        XCTAssertEqual(store.progress(for: propertyID), progress)
+        XCTAssertNotNil(defaults.data(forKey: key))
     }
 
     func testAppStateReadsProgressFromInjectedStoreWithoutClient() throws {
@@ -42,7 +47,7 @@ final class FastRuntimeUploadProgressTests: XCTestCase {
             propertyID: propertyID, sessionID: UUID(), totalCount: 2,
             confirmedShotIDs: [UUID()], phase: .uploading
         )
-        store.save(try JSONEncoder().encode(progress), for: propertyID)
+        store.save(progress)
         let suite = "InjectedOriginalUploadProgress-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -63,7 +68,7 @@ final class FastRuntimeUploadProgressTests: XCTestCase {
         XCTAssertFalse(app.hasReportProcessingOnThisDevice())
         var processing = progress
         processing.phase = .processingReports
-        store.save(try JSONEncoder().encode(processing), for: propertyID)
+        store.save(processing)
         XCTAssertTrue(app.hasReportProcessingOnThisDevice())
     }
     func testSavedProgressKeepsPhotoCountAcrossRelaunch() throws {

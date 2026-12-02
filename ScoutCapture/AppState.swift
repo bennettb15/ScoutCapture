@@ -4162,34 +4162,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    struct FastRuntimeOriginalUploadProgress: Codable, Equatable {
-        enum Phase: String, Codable {
-            case uploading
-            case processingReports
-            case failed
-        }
-
-        let organizationID: UUID
-        let ownerUserID: UUID
-        let propertyID: UUID
-        let sessionID: UUID
-        let totalCount: Int
-        var confirmedShotIDs: Set<UUID>
-        var phase: Phase
-        var preparedUploads: [FastRuntimePreparedOriginalUpload]? = nil
-
-        var confirmedCount: Int { min(confirmedShotIDs.count, totalCount) }
-    }
-
-    struct FastRuntimePreparedOriginalUpload: Codable, Equatable, Sendable {
-        let shotID: UUID
-        let localPath: String
-        let fileURL: URL
-        let storagePath: String
-        let checksumSHA256: String
-        let byteSize: Int
-        let contentType: String
-    }
+    typealias FastRuntimeOriginalUploadProgress = OriginalUploadProgressRecord
+    typealias FastRuntimePreparedOriginalUpload = PreparedOriginalUploadRecord
 
     struct FastRuntimeCompleteUploadShotResult: Equatable, Identifiable {
         let id: UUID
@@ -43755,12 +43729,8 @@ final class AppState: ObservableObject {
 
     @MainActor
     private func originalUploadProgress(propertyID: UUID) -> FastRuntimeOriginalUploadProgress? {
-        let progress = fastRuntimeOriginalUploadProgressByPropertyID[propertyID] ?? {
-            guard let data = originalUploadProgressStore.data(for: propertyID) else {
-                return nil
-            }
-            return try? JSONDecoder().decode(FastRuntimeOriginalUploadProgress.self, from: data)
-        }()
+        let progress = fastRuntimeOriginalUploadProgressByPropertyID[propertyID]
+            ?? originalUploadProgressStore.progress(for: propertyID)
         guard progress?.organizationID == activeOrganizationID,
               progress?.ownerUserID == authenticatedSupabaseUser?.id else { return nil }
         return progress
@@ -43803,9 +43773,7 @@ final class AppState: ObservableObject {
 
     @MainActor
     private func saveOriginalUploadProgress(_ progress: FastRuntimeOriginalUploadProgress) {
-        if let data = try? JSONEncoder().encode(progress) {
-            originalUploadProgressStore.save(data, for: progress.propertyID)
-        }
+        originalUploadProgressStore.save(progress)
         fastRuntimeOriginalUploadProgressByPropertyID[progress.propertyID] = progress
     }
 

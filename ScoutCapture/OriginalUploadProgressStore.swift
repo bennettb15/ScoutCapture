@@ -2,9 +2,9 @@ import Foundation
 
 @MainActor
 protocol OriginalUploadProgressStoring {
-    func data(for propertyID: UUID) -> Data?
+    func progress(for propertyID: UUID) -> OriginalUploadProgressRecord?
     func propertyIDs() -> [UUID]
-    func save(_ data: Data, for propertyID: UUID)
+    func save(_ progress: OriginalUploadProgressRecord)
     func remove(for propertyID: UUID)
 }
 
@@ -18,8 +18,9 @@ struct UserDefaultsOriginalUploadProgressStore: OriginalUploadProgressStoring {
         Self.keyPrefix + propertyID.uuidString.lowercased()
     }
 
-    func data(for propertyID: UUID) -> Data? {
-        userDefaults.data(forKey: key(for: propertyID))
+    func progress(for propertyID: UUID) -> OriginalUploadProgressRecord? {
+        guard let data = userDefaults.data(forKey: key(for: propertyID)) else { return nil }
+        return try? JSONDecoder().decode(OriginalUploadProgressRecord.self, from: data)
     }
 
     func propertyIDs() -> [UUID] {
@@ -29,8 +30,9 @@ struct UserDefaultsOriginalUploadProgressStore: OriginalUploadProgressStoring {
         }
     }
 
-    func save(_ data: Data, for propertyID: UUID) {
-        userDefaults.set(data, forKey: key(for: propertyID))
+    func save(_ progress: OriginalUploadProgressRecord) {
+        guard let data = try? JSONEncoder().encode(progress) else { return }
+        userDefaults.set(data, forKey: key(for: progress.propertyID))
     }
 
     func remove(for propertyID: UUID) {
