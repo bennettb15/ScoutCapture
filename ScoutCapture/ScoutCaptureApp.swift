@@ -25653,7 +25653,7 @@ private struct DebugToolsView: View {
             return
         }
 
-        let url = localStore.sessionJSONURL(propertyID: propertyID, sessionID: sessionID)
+        let url = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
         let fm = FileManager.default
         let exists = fm.fileExists(atPath: url.path)
         let sizeBytes: Int = {
@@ -25677,7 +25677,7 @@ private struct DebugToolsView: View {
         print("Raw contains \"\\\"originalRelativePath\\\"\": \(raw.contains("\"originalRelativePath\"") ? "YES" : "NO")")
 
         do {
-            let metadata = try localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
+            let metadata = try appState.debugSessionMetadata(propertyID: propertyID, sessionID: sessionID)
             print("schemaVersion: \(metadata.schemaVersion)")
             print("shots count: \(metadata.shots.count)")
             if let first = metadata.shots.first {
@@ -25696,7 +25696,7 @@ private struct DebugToolsView: View {
             return
         }
 
-        let url = localStore.sessionJSONURL(propertyID: propertyID, sessionID: sessionID)
+        let url = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
         let fm = FileManager.default
         let exists = fm.fileExists(atPath: url.path)
         let sizeBytes: Int = {
@@ -25719,7 +25719,7 @@ private struct DebugToolsView: View {
         print("Export raw contains \"originalRelativePath\": \(raw.contains("\"originalRelativePath\"") ? "YES" : "NO")")
 
         do {
-            let metadata = try localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
+            let metadata = try appState.debugSessionMetadata(propertyID: propertyID, sessionID: sessionID)
             if let first = metadata.shots.first {
                 print("Export first shot shotKey: \(first.shotKey)")
                 print("Export first shot originalRelativePath: \(first.originalRelativePath)")

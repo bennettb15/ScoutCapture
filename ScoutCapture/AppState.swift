@@ -6217,6 +6217,14 @@ final class AppState: ObservableObject {
         localRepositoryComposition.fastLanePreviousGalleryReader
     }
 
+    func debugSessionJSONURL(propertyID: UUID, sessionID: UUID) -> URL {
+        sessionFileLocator.sessionJSONURL(propertyID: propertyID, sessionID: sessionID)
+    }
+
+    func debugSessionMetadata(propertyID: UUID, sessionID: UUID) throws -> SessionMetadata {
+        try sessionMetadataReader.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
+    }
+
     func cameraSessionRelativeFileURL(propertyID: UUID, sessionID: UUID, relativePath: String) -> URL? {
         sessionFileLocator.resolveSessionRelativeFileURL(
             propertyID: propertyID, sessionID: sessionID, relativePath: relativePath
