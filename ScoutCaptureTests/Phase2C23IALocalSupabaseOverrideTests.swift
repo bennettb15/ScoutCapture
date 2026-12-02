@@ -14,6 +14,18 @@ private final class Phase2C23ITestBundle: Bundle {
     }
 }
 
+private struct InjectedSupabaseConfigurationLoader: SupabaseConfigurationLoading {
+    func load(bundle: Bundle, environment: [String: String], debugOverrideAllowed: Bool) -> SupabaseRuntimeConfiguration {
+        SupabaseRuntimeConfiguration(
+            url: nil, anonKey: nil, source: .invalidEnvironmentOverride,
+            overrideURLRawValue: "injected-invalid-target",
+            overrideAnonKeyPresent: false,
+            productionSnapshotValidationAllowed: false,
+            productionSnapshotHydrationAllowed: false
+        )
+    }
+}
+
 @MainActor
 final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
     private func makeDefaults(flagEnabled: Bool = false) -> UserDefaults {
@@ -220,6 +232,21 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
 
         XCTAssertFalse(disabled.manualSessionSnapshotUploadAvailability.isAvailable)
         XCTAssertTrue(disabled.manualSessionSnapshotUploadAvailability.reason.contains("disabled"))
+    }
+
+    func testAppStateAcceptsReplacementBackendConfigurationLoader() {
+        let appState = AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)),
+            userDefaults: makeEmptyDefaults(), environment: [:],
+            bundle: Phase2C23ITestBundle(values: [:]),
+            supabaseConfigurationLoader: InjectedSupabaseConfigurationLoader(),
+            disableCloudBackupForTests: true
+        )
+        defer { appState.shutdown() }
+        XCTAssertEqual(appState.supabaseConfiguration.source, .invalidEnvironmentOverride)
+        XCTAssertEqual(appState.supabaseConfiguration.overrideURLRawValue, "injected-invalid-target")
+        XCTAssertFalse(appState.supabaseConfiguration.isConfigured)
     }
 
     func testDiagnosticsRedactAnonKey() {

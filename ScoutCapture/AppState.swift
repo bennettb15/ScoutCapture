@@ -6260,6 +6260,7 @@ final class AppState: ObservableObject {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundle: Bundle = .main,
         repositorySetOverride: AppRepositorySet? = nil,
+        supabaseConfigurationLoader: any SupabaseConfigurationLoading = SupabaseConfigurationLoader(),
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
@@ -6387,7 +6388,10 @@ final class AppState: ObservableObject {
         self.captureProfileRemotePropertyIDsFetchOverride = captureProfileRemotePropertyIDsFetchOverride
         self.captureProfileBackfillEnsureOverride = captureProfileBackfillEnsureOverride
         self.captureProfileBackfillWriteOverride = captureProfileBackfillWriteOverride
-        let supabaseConfiguration = AppState.loadSupabaseConfiguration(bundle: bundle, environment: environment)
+        let supabaseConfiguration = supabaseConfigurationLoader.load(
+            bundle: bundle, environment: environment,
+            debugOverrideAllowed: AppStateTestEnvironment.isRunningUnderXCTest
+        )
         self.supabaseConfiguration = supabaseConfiguration
         self.canonicalReadCandidateConfiguration = AppState.loadCanonicalReadCandidateConfiguration(
             userDefaults: userDefaults,
@@ -6559,51 +6563,9 @@ final class AppState: ObservableObject {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         debugOverrideAllowed: Bool = AppStateTestEnvironment.isRunningUnderXCTest
     ) -> SupabaseRuntimeConfiguration {
-        let productionSnapshotValidationAllowed = Self.boolEnvironmentValue(
-            for: SupabaseRuntimeConfiguration.productionSnapshotValidationEnvKey,
-            environment: environment
-        )
-        let productionSnapshotHydrationAllowed = Self.boolEnvironmentValue(
-            for: SupabaseRuntimeConfiguration.productionSnapshotHydrationEnvKey,
-            environment: environment
-        )
-        #if DEBUG
-        let overrideAllowed = true
-        #else
-        let overrideAllowed = debugOverrideAllowed
-        #endif
-        if overrideAllowed {
-            let rawOverrideURL = environment["SCOUTCAPTURE_SUPABASE_URL"]?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let rawOverrideAnonKey = environment["SCOUTCAPTURE_SUPABASE_ANON_KEY"]?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if rawOverrideURL?.isEmpty == false || rawOverrideAnonKey?.isEmpty == false {
-                let overrideURL = rawOverrideURL.flatMap(Self.validSupabaseURL(from:))
-                let overrideAnonKey = rawOverrideAnonKey?.isEmpty == false ? rawOverrideAnonKey : nil
-                let isValid = overrideURL != nil && overrideAnonKey != nil
-                return SupabaseRuntimeConfiguration(
-                    url: isValid ? overrideURL : nil,
-                    anonKey: isValid ? overrideAnonKey : nil,
-                    source: isValid ? .environmentOverride : .invalidEnvironmentOverride,
-                    overrideURLRawValue: rawOverrideURL,
-                    overrideAnonKeyPresent: rawOverrideAnonKey?.isEmpty == false,
-                    productionSnapshotValidationAllowed: productionSnapshotValidationAllowed,
-                    productionSnapshotHydrationAllowed: productionSnapshotHydrationAllowed
-                )
-            }
-        }
-
-        let rawURL = (bundle.object(forInfoDictionaryKey: "SUPABASE_URL") as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawAnonKey = (bundle.object(forInfoDictionaryKey: "SUPABASE_ANON_KEY") as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return SupabaseRuntimeConfiguration(
-            url: rawURL.flatMap(Self.validSupabaseURL(from:)),
-            anonKey: rawAnonKey,
-            source: .infoPlist,
-            productionSnapshotValidationAllowed: productionSnapshotValidationAllowed,
-            productionSnapshotHydrationAllowed: productionSnapshotHydrationAllowed
+        SupabaseConfigurationLoader().load(
+            bundle: bundle, environment: environment,
+            debugOverrideAllowed: debugOverrideAllowed
         )
     }
 
@@ -6689,16 +6651,6 @@ final class AppState: ObservableObject {
                     .map(String.init)
             }
         return Set(rawValues.compactMap { UUID(uuidString: $0.trimmingCharacters(in: .whitespacesAndNewlines)) })
-    }
-
-    private nonisolated static func validSupabaseURL(from rawValue: String) -> URL? {
-        guard let url = URL(string: rawValue),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              url.host?.isEmpty == false else {
-            return nil
-        }
-        return url
     }
 
     static func cutoverConfigurationWarnings(for flags: BackendFeatureFlags) -> [String] {
