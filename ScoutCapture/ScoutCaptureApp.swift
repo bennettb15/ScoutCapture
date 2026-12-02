@@ -14627,6 +14627,18 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneProjectedReferenceGalleryProjectorEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLaneProjectedReferenceGalleryProjecting =
+        FastLaneProjectedReferenceGalleryProjector()
+}
+
+private extension EnvironmentValues {
+    var fastLaneProjectedReferenceGalleryProjector: any FastLaneProjectedReferenceGalleryProjecting {
+        get { self[FastLaneProjectedReferenceGalleryProjectorEnvironmentKey.self] }
+        set { self[FastLaneProjectedReferenceGalleryProjectorEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14677,6 +14689,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneCapturePersistenceServiceFactory) private var capturePersistenceServiceFactory
     @Environment(\.fastLaneCurrentGalleryReaderFactory) private var currentGalleryReaderFactory
     @Environment(\.fastLanePreviousGalleryReaderFactory) private var previousGalleryReaderFactory
+    @Environment(\.fastLaneProjectedReferenceGalleryProjector) private var projectedReferenceGalleryProjector
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -19515,78 +19528,48 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         metadata: [String: FastLaneGalleryMetadata],
         requests: [AppState.OperationalMediaHydrationRequest]
     ) {
-        var assetsByPath: [String: ReportAsset] = [:]
+        let items = projectedReferenceGalleryProjector.project(
+            sessionType: context.sessionType,
+            guidedShots: guidedShots,
+            observations: observations,
+            guidedReferencePath: { guidedShot in
+                fastLaneGuidedReferencePathByID[guidedShot.id] ??
+                    fastLaneGuidedReferencePathByKey[fastLaneGuidedComparisonKey(guidedShot)] ??
+                    fastLaneHistoricalGuidedReferenceDisplayImagePath(for: guidedShot) ??
+                    fastLaneGuidedReferenceDisplayImagePath(for: guidedShot)
+            },
+            issueReferencePath: fastLaneObservationReferenceDisplayImagePath(for:),
+            existingLocalPath: fastLaneExistingLocalPath(_:),
+            belongsToCurrentSession: fastLanePathBelongsToCurrentSession(_:)
+        )
         var metadataByPath: [String: FastLaneGalleryMetadata] = [:]
-
-        func addAsset(
-            path: String?,
-            creationDate: Date,
-            metadata: FastLaneGalleryMetadata
-        ) {
-            guard let existingPath = fastLaneExistingLocalPath(path) else { return }
-            guard fastLaneGalleryImageIsLocallyReadable(URL(fileURLWithPath: existingPath)) else { return }
-            guard !fastLanePathBelongsToCurrentSession(existingPath) else { return }
-            guard assetsByPath[existingPath] == nil else { return }
-            let url = URL(fileURLWithPath: existingPath)
-            assetsByPath[existingPath] = ReportAsset(
-                localIdentifier: existingPath,
-                fileURL: url,
-                creationDate: creationDate,
-                pixelWidth: 0,
-                pixelHeight: 0,
-                originalFilename: url.lastPathComponent
-            )
-            metadataByPath[existingPath] = metadata
-        }
-
-        for guidedShot in guidedShots where context.sessionType != .punchlistVisit {
-            let date = guidedShot.shot?.capturedAt ?? guidedShot.labelEditedAt ?? guidedShot.reassignedAt ?? Date.distantPast
-            let metadata = FastLaneGalleryMetadata(
-                propertyName: propertyName,
-                building: guidedShot.building,
-                elevation: guidedShot.targetElevation,
-                detail: guidedShot.detailType,
-                angleIndex: guidedShot.angleIndex,
-                flaggedNote: ""
-            )
-            let displayPath = fastLaneGuidedReferencePathByID[guidedShot.id] ??
-                fastLaneGuidedReferencePathByKey[fastLaneGuidedComparisonKey(guidedShot)] ??
-                fastLaneHistoricalGuidedReferenceDisplayImagePath(for: guidedShot) ??
-                fastLaneGuidedReferenceDisplayImagePath(for: guidedShot)
-            addAsset(path: displayPath, creationDate: date, metadata: metadata)
-        }
-
-        for observation in observations {
-            guard observation.status == .active else { continue }
-            let reason = Observation.inferredCurrentReason(
-                note: observation.currentReason ?? observation.note,
-                statement: observation.statement
-            ) ?? ""
-            let metadata = FastLaneGalleryMetadata(
-                propertyName: propertyName,
-                building: observation.building,
-                elevation: observation.targetElevation,
-                detail: observation.detailType,
-                angleIndex: observation.guidedShots.first?.angleIndex,
-                flaggedNote: reason
-            )
-            if let referencePath = fastLaneObservationReferenceDisplayImagePath(for: observation) {
-                addAsset(path: referencePath, creationDate: observation.updatedAt, metadata: metadata)
-            } else if let latestShot = observation.shots.sorted(by: { lhs, rhs in
-                if lhs.capturedAt != rhs.capturedAt { return lhs.capturedAt > rhs.capturedAt }
-                return lhs.id.uuidString < rhs.id.uuidString
-            }).first(where: { fastLaneExistingLocalPath($0.imageLocalIdentifier) != nil }) {
-                addAsset(path: latestShot.imageLocalIdentifier, creationDate: latestShot.capturedAt, metadata: metadata)
+        for item in items {
+            switch item.source {
+            case .guided(let shot):
+                metadataByPath[item.asset.localIdentifier] = FastLaneGalleryMetadata(
+                    propertyName: propertyName,
+                    building: shot.building,
+                    elevation: shot.targetElevation,
+                    detail: shot.detailType,
+                    angleIndex: shot.angleIndex,
+                    flaggedNote: ""
+                )
+            case .issue(let observation):
+                let reason = Observation.inferredCurrentReason(
+                    note: observation.currentReason ?? observation.note,
+                    statement: observation.statement
+                ) ?? ""
+                metadataByPath[item.asset.localIdentifier] = FastLaneGalleryMetadata(
+                    propertyName: propertyName,
+                    building: observation.building,
+                    elevation: observation.targetElevation,
+                    detail: observation.detailType,
+                    angleIndex: observation.guidedShots.first?.angleIndex,
+                    flaggedNote: reason
+                )
             }
         }
-
-        let assets = assetsByPath.values.sorted {
-            let lhsDate = $0.creationDate ?? .distantPast
-            let rhsDate = $1.creationDate ?? .distantPast
-            if lhsDate != rhsDate { return lhsDate < rhsDate }
-            return $0.localIdentifier < $1.localIdentifier
-        }
-        return (assets, metadataByPath, [])
+        return (items.map(\.asset), metadataByPath, [])
     }
 
     private func fastLanePathBelongsToCurrentSession(_ path: String) -> Bool {
