@@ -57633,7 +57633,7 @@ final class AppState: ObservableObject {
                 allProperties.first(where: { $0.id == propertyID }),
               let orgID = property.orgId,
               canAccessOrganization(orgID),
-              let client = supabaseClient else {
+              let shotReadRepository else {
             print(
                 "[ReferenceMetadataRefresh] propertyID=\(propertyID.uuidString) " +
                 "result=skipped reason=prereq_failed elapsedMs=\(Int(Date().timeIntervalSince(startedAt) * 1000))"
@@ -57651,7 +57651,7 @@ final class AppState: ObservableObject {
 
         for session in targetSessions {
             do {
-                let rows = try await shotReadRepository!.metadata(
+                let rows = try await shotReadRepository.metadata(
                     organizationID: orgID,
                     propertyID: propertyID,
                     sessionID: session.id
