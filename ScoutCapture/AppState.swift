@@ -5890,6 +5890,10 @@ final class AppState: ObservableObject {
     private var sessionCatalogWriter: any SessionCatalogWriting {
         sessionCatalogWriterOverride ?? LocalSessionCatalogWriter(store: localStore)
     }
+    private let observationCatalogWriterOverride: (any ObservationCatalogWriting)?
+    private var observationCatalogWriter: any ObservationCatalogWriting {
+        observationCatalogWriterOverride ?? LocalObservationCatalogWriter(store: localStore)
+    }
     private let observationCatalogReaderOverride: (any ObservationCatalogReading)?
     private var observationCatalogReader: any ObservationCatalogReading {
         observationCatalogReaderOverride ?? LocalObservationCatalogReader(store: localStore)
@@ -6287,6 +6291,7 @@ final class AppState: ObservableObject {
         sessionArchiveReader: (any SessionArchiveReading)? = nil,
         sessionCatalogReader: (any SessionCatalogReading)? = nil,
         observationCatalogReader: (any ObservationCatalogReading)? = nil,
+        observationCatalogWriter: (any ObservationCatalogWriting)? = nil,
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
@@ -6382,6 +6387,7 @@ final class AppState: ObservableObject {
         self.sessionArchiveReaderOverride = sessionArchiveReader
         self.sessionCatalogReaderOverride = sessionCatalogReader
         self.observationCatalogReaderOverride = observationCatalogReader
+        self.observationCatalogWriterOverride = observationCatalogWriter
         self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
@@ -41676,7 +41682,7 @@ final class AppState: ObservableObject {
                     existing.historyEvents.append(capturedEvent)
                     existing.historyEvents.sort { $0.timestamp < $1.timestamp }
                 }
-                _ = try localStore.updateObservation(existing)
+                _ = try observationCatalogWriter.updateObservation(existing)
             } else {
                 var historyEvents = [
                     ObservationHistoryEvent(
@@ -41720,7 +41726,7 @@ final class AppState: ObservableObject {
                         )
                     ]
                 )
-                _ = try localStore.createObservation(observation)
+                _ = try observationCatalogWriter.createObservation(observation)
             }
         } catch {
             print("[FastLaneProjection] observation_projection_failed propertyID=\(propertyID.uuidString) shotID=\(shot.id.uuidString) issueID=\(issueID.uuidString) error=\(error.localizedDescription)")
@@ -42214,7 +42220,7 @@ final class AppState: ObservableObject {
             observations[index].status = .active
             observations[index].resolutionPhotoRef = nil
             observations[index].resolutionStatement = nil
-            _ = try localStore.updateObservation(observations[index])
+            _ = try observationCatalogWriter.updateObservation(observations[index])
             return true
         } catch {
             print("[FastLanePanel] observation_reopen_failed propertyID=\(propertyID.uuidString) observationID=\(observationID.uuidString) error=\(error.localizedDescription)")
@@ -42244,7 +42250,7 @@ final class AppState: ObservableObject {
                 sessionID: sessionID,
                 shotID: shotID
             )
-            let persisted = try localStore.updateObservation(observation)
+            let persisted = try observationCatalogWriter.updateObservation(observation)
             _ = try? localStore.syncFlaggedObservationUpdateToSessionMetadata(
                 propertyID: propertyID,
                 sessionID: sessionID,
@@ -42268,7 +42274,7 @@ final class AppState: ObservableObject {
             guard var observation = try observationCatalogReader.fetchObservations(propertyID: propertyID)
                 .first(where: { $0.id == observationID }) else { return false }
             if observation.updateCurrentReason(reason, sessionID: sessionID) {
-                _ = try localStore.updateObservation(observation)
+                _ = try observationCatalogWriter.updateObservation(observation)
             }
             return true
         } catch {
@@ -42298,7 +42304,7 @@ final class AppState: ObservableObject {
             observation.trade = trimmedTrade.isEmpty ? nil : trimmedTrade
             observation.updatedAt = Date()
             observation.updatedInSessionID = sessionID
-            _ = try localStore.updateObservation(observation)
+            _ = try observationCatalogWriter.updateObservation(observation)
             return true
         } catch {
             print("[FlagDetails] update_failed issueID=\(observationID) error=\(error.localizedDescription)")
@@ -42402,7 +42408,7 @@ final class AppState: ObservableObject {
             ))
 
             observation.historyEvents.sort { $0.timestamp < $1.timestamp }
-            _ = try localStore.updateObservation(observation)
+            _ = try observationCatalogWriter.updateObservation(observation)
             return true
         } catch {
             print("[FastLanePanel] observation_update_failed propertyID=\(propertyID.uuidString) observationID=\(observationID.uuidString) error=\(error.localizedDescription)")
