@@ -17863,7 +17863,7 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         snapshotID: UUID
     ) -> URL {
-        localStore
+        sessionFileLocator
             .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
             .appendingPathComponent("RecoveredMedia", isDirectory: true)
             .appendingPathComponent("SnapshotMedia", isDirectory: true)
@@ -29077,7 +29077,7 @@ final class AppState: ObservableObject {
         sessionID: UUID,
         candidateID: UUID
     ) -> URL {
-        localStore
+        sessionFileLocator
             .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
             .appendingPathComponent("RecoveredMedia", isDirectory: true)
             .appendingPathComponent("PackageCandidate", isDirectory: true)
@@ -32225,7 +32225,7 @@ final class AppState: ObservableObject {
         ) {
             localFileURL = resolved
         } else {
-            localFileURL = localStore
+            localFileURL = sessionFileLocator
                 .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
                 .appendingPathComponent(shot.originalRelativePath, isDirectory: false)
         }
@@ -32470,7 +32470,7 @@ final class AppState: ObservableObject {
 
         guard !bucket.isEmpty, !path.isEmpty else { return }
 
-        let destinationURL = destinationURLOverride ?? localStore
+        let destinationURL = destinationURLOverride ?? sessionFileLocator
             .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
             .appendingPathComponent(relativePath, isDirectory: false)
         if downloadedMediaFileStore.exists(at: destinationURL) {
@@ -38323,7 +38323,7 @@ final class AppState: ObservableObject {
             return resolved
         }
 
-        let fallbackURL = localStore
+        let fallbackURL = sessionFileLocator
             .sessionFolderURL(propertyID: mediaEntry.propertyID, sessionID: mediaEntry.sessionID)
             .appendingPathComponent(mediaEntry.originalRelativePath, isDirectory: false)
         if FileManager.default.fileExists(atPath: fallbackURL.path) {
@@ -51576,7 +51576,7 @@ final class AppState: ObservableObject {
                 storagePath: row.storagePath,
                 shotID: row.id
             )
-            let path = localStore
+            let path = sessionFileLocator
                 .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
                 .appendingPathComponent(relativePath, isDirectory: false)
                 .path
@@ -55199,7 +55199,7 @@ final class AppState: ObservableObject {
                    ) {
                     resolvedPath = url.path
                 } else if !relativePath.isEmpty {
-                    resolvedPath = localStore
+                    resolvedPath = sessionFileLocator
                         .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
                         .appendingPathComponent(relativePath, isDirectory: false)
                         .path
