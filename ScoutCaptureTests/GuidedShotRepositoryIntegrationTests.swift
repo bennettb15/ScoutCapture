@@ -115,6 +115,10 @@ final class GuidedShotRepositoryIntegrationTests: XCTestCase {
         )
 
         XCTAssertEqual(app.propertyDataCounts(for: property.id).guided, 1)
+        XCTAssertEqual(try app.cameraGuidedShots(propertyID: property.id).map(\.id), [row.id])
+        let cameraSaveCount = repository.saveCount
+        try app.cameraSaveGuidedShots([row], propertyID: property.id)
+        XCTAssertEqual(repository.saveCount, cameraSaveCount + 1)
         let fastRow = GuidedShot(title: "Fast capture row")
         repository.fastShots = [fastRow]
         let fastPayload = app.fastRuntimePreviewSideControlPayloadFromCurrentRows(
@@ -135,6 +139,7 @@ final class GuidedShotRepositoryIntegrationTests: XCTestCase {
         XCTAssertTrue(app.fastRuntimePropertyHasRetiredGuidedRows(propertyID: property.id))
         XCTAssertEqual(repository.predecessorReads, 1)
         XCTAssertEqual(repository.retiredReads, 1)
+        let skipSaveCount = repository.saveCount
         XCTAssertTrue(app.fastRuntimeSetGuidedSkip(
             propertyID: property.id,
             sessionID: UUID(),
@@ -143,7 +148,7 @@ final class GuidedShotRepositoryIntegrationTests: XCTestCase {
             otherNote: nil
         ))
         XCTAssertEqual(repository.shots.first?.skipReason, .obstructed)
-        XCTAssertEqual(repository.saveCount, 1)
+        XCTAssertEqual(repository.saveCount, skipSaveCount + 1)
         XCTAssertGreaterThan(repository.fetchCount, 0)
         XCTAssertTrue(try localStore.fetchGuidedShots(propertyID: property.id).isEmpty)
     }

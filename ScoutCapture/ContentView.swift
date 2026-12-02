@@ -11544,7 +11544,7 @@ extension ContentView {
         activeFlaggedObservations: [Observation]? = nil,
         suppressionEvidence: LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence? = nil
     ) -> [GuidedShot] {
-        if let existing = try? localStore.fetchGuidedShots(propertyID: propertyID), !existing.isEmpty {
+        if let existing = try? appState.cameraGuidedShots(propertyID: propertyID), !existing.isEmpty {
             let normalized = Self.normalizedGuidedShotsWithStableAngles(existing)
             let observations = activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
             let evidence = suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
@@ -11557,7 +11557,7 @@ extension ContentView {
                 suppressionEvidence: evidence
             )
             if persisted != existing {
-                try? localStore.saveGuidedShots(persisted, propertyID: propertyID)
+                try? appState.cameraSaveGuidedShots(persisted, propertyID: propertyID)
             }
             let scoped = guidedShotsScopedToCurrentSession(
                 persisted,
@@ -11600,7 +11600,7 @@ extension ContentView {
                     activeFlaggedObservations: observations,
                     suppressionEvidence: evidence
                 )
-                try? localStore.saveGuidedShots(
+                try? appState.cameraSaveGuidedShots(
                     persistableGuidedShotsAfterActiveFlaggedSuppression(
                         normalized,
                         activeFlaggedObservations: observations,
@@ -11688,7 +11688,7 @@ extension ContentView {
                 activeFlaggedObservations: observations,
                 suppressionEvidence: evidence
             )
-            try? localStore.saveGuidedShots(
+            try? appState.cameraSaveGuidedShots(
                 persistableGuidedShotsAfterActiveFlaggedSuppression(
                     normalizedSeeded,
                     activeFlaggedObservations: observations,
@@ -11924,7 +11924,7 @@ extension ContentView {
         guard !isGuidedShotCapturedInCurrentSession(guidedShot.shot) else { return }
 
         do {
-            var allGuidedShots = try localStore.fetchGuidedShots(propertyID: propertyID)
+            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
 
             allGuidedShots[idx].skipReason = reason
@@ -11955,7 +11955,7 @@ extension ContentView {
     private func undoGuidedShotSkip(_ guidedShot: GuidedShot) {
         guard let propertyID = appState.selectedPropertyID else { return }
         do {
-            var allGuidedShots = try localStore.fetchGuidedShots(propertyID: propertyID)
+            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
             allGuidedShots[idx].skipReason = nil
             allGuidedShots[idx].skipReasonNote = nil
@@ -12052,7 +12052,7 @@ extension ContentView {
         guard !normalizedBuilding.isEmpty, !normalizedElevation.isEmpty, !normalizedDetailType.isEmpty else { return }
 
         do {
-            var allGuidedShots = try localStore.fetchGuidedShots(propertyID: propertyID)
+            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
 
             let assignedAngle = nextAvailableGuidedAngleIndex(
@@ -12107,7 +12107,7 @@ extension ContentView {
         let normalizedElevation = Self.normalizeGuidedPart(CanonicalElevation.normalize(elevation) ?? elevation)
         let normalizedDetailType = Self.normalizeGuidedPart(detailType)
 
-        let guidedShots = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+        let guidedShots = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
         let usedAngles = Set(
             guidedShots.compactMap { item -> Int? in
                 guard item.id != excludingGuidedShotID else { return nil }
@@ -12322,7 +12322,7 @@ extension ContentView {
         guard source.id != targetID else { return }
 
         do {
-            var allGuidedShots = try localStore.fetchGuidedShots(propertyID: propertyID)
+            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             guard let sourceIndex = allGuidedShots.firstIndex(where: { $0.id == source.id }),
                   let targetIndex = allGuidedShots.firstIndex(where: { $0.id == targetID }) else { return }
 
@@ -12380,7 +12380,7 @@ extension ContentView {
         guard !trimmed.isEmpty else { return }
 
         do {
-            var allGuidedShots = try localStore.fetchGuidedShots(propertyID: propertyID)
+            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
             allGuidedShots[idx].detailType = trimmed
             let recomputed = Self.conciseContextLabel(
@@ -12417,7 +12417,7 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
 
         do {
-            var allGuidedShots = try localStore.fetchGuidedShots(propertyID: propertyID)
+            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             guard let idx = allGuidedShots.firstIndex(where: { $0.id == armedID }) else {
                 armedGuidedShotID = nil
                 armedGuidedRetakeShotID = nil
@@ -12511,7 +12511,7 @@ extension ContentView {
         guard !building.isEmpty, !elevationValue.isEmpty, !detailTypeValue.isEmpty else { return }
 
         do {
-            var allGuidedShots = try localStore.fetchGuidedShots(propertyID: propertyID)
+            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
 
             let matching = allGuidedShots.filter {
                 Self.normalizeGuidedPart($0.building) == Self.normalizeGuidedPart(building) &&
@@ -12700,13 +12700,13 @@ extension ContentView {
     }
 
     private func retiredGuidedShotsForProperty(_ propertyID: UUID) -> [GuidedShot] {
-        let allGuidedShots = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+        let allGuidedShots = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
         return restorableRetiredGuidedShots(from: allGuidedShots, propertyID: propertyID)
     }
 
     private func saveNormalizedGuidedShots(_ guidedShots: [GuidedShot], propertyID: UUID) throws -> [GuidedShot] {
         let normalized = Self.normalizedGuidedShotsWithStableAngles(guidedShots)
-        try localStore.saveGuidedShots(normalized, propertyID: propertyID)
+        try appState.cameraSaveGuidedShots(normalized, propertyID: propertyID)
         syncGuidedShotsToCurrentSessionMetadataIfPersisted(
             propertyID: propertyID,
             sessionID: appState.activeCaptureTarget()?.sessionID,
@@ -12982,7 +12982,7 @@ extension ContentView {
 
     private func persistedGuidedSummary(propertyID: UUID, sessionID: UUID) -> (remaining: Int, metadataShotCount: Int) {
         guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
-            let fallbackGuided = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+            let fallbackGuided = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
             let activeFlaggedObservations = activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
             let suppressionEvidence = activeFlaggedGuidedSuppressionEvidence(
                 propertyID: propertyID,
@@ -13011,7 +13011,7 @@ extension ContentView {
             return shot.shotKey
         })
 
-        let allGuided = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+        let allGuided = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
         let activeFlaggedObservations = activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
         let suppressionEvidence = activeFlaggedGuidedSuppressionEvidence(
             propertyID: propertyID,
@@ -13395,7 +13395,7 @@ extension ContentView {
 
     private func ensureGuidedReferencePaths(propertyID: UUID) {
         do {
-            var allGuidedShots = try localStore.fetchGuidedShots(propertyID: propertyID)
+            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             var didChange = false
 
             for index in allGuidedShots.indices {
@@ -13441,7 +13441,7 @@ extension ContentView {
         _ = reportLibrary.assets.count
         guard let propertyID = appState.selectedPropertyID else { return }
         _ = (try? appState.cameraObservations(propertyID: propertyID)) ?? []
-        _ = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+        _ = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
     }
 
     private enum ExportChecklistStep {
@@ -16883,7 +16883,7 @@ extension ContentView {
             let baselineGuidedKeys = baselineGuidedTemplateKeys(propertyID: propertyID)
             let baselineFlaggedKeys = baselineFlaggedTemplateKeys(propertyID: propertyID)
 
-            if var guided = try? localStore.fetchGuidedShots(propertyID: propertyID) {
+            if var guided = try? appState.cameraGuidedShots(propertyID: propertyID) {
                 var didChangeGuided = false
                 if isBaselineSession {
                     let before = guided.count
@@ -16924,7 +16924,7 @@ extension ContentView {
                 }
                 if didChangeGuided {
                     let normalizedGuided = normalizedGuidedShotsWithStableAngles(guided)
-                    try? localStore.saveGuidedShots(normalizedGuided, propertyID: propertyID)
+                    try? appState.cameraSaveGuidedShots(normalizedGuided, propertyID: propertyID)
                 }
             }
 
@@ -17039,7 +17039,7 @@ extension ContentView {
             let baselineSession = sessions.first(where: { $0.id == baselineSessionID })
             let start = baselineSession?.startedAt ?? .distantPast
             let end = baselineSession?.endedAt ?? .distantFuture
-            let guided = (try? localStore.fetchGuidedShots(propertyID: propertyID)) ?? []
+            let guided = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
             var keys = Set<String>()
             for item in guided {
                 guard let key = checklistKey(

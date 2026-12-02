@@ -6294,6 +6294,14 @@ final class AppState: ObservableObject {
         try observationCatalogReader.fetchObservations(propertyID: propertyID)
     }
 
+    func cameraGuidedShots(propertyID: UUID) throws -> [GuidedShot] {
+        try guidedShotRepository.fetch(propertyID: propertyID)
+    }
+
+    func cameraSaveGuidedShots(_ shots: [GuidedShot], propertyID: UUID) throws {
+        try guidedShotRepository.save(shots, propertyID: propertyID)
+    }
+
     func photoViewerShotMetadata(propertyID: UUID, sessionID: UUID) -> [ShotMetadata] {
         ((try? sessionMetadataReader.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID))?.shots) ?? []
     }
