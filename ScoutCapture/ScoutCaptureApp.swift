@@ -14639,6 +14639,17 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneLocalImagePathResolverEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLaneLocalImagePathResolving = LocalFastLaneImagePathResolver()
+}
+
+private extension EnvironmentValues {
+    var fastLaneLocalImagePathResolver: any FastLaneLocalImagePathResolving {
+        get { self[FastLaneLocalImagePathResolverEnvironmentKey.self] }
+        set { self[FastLaneLocalImagePathResolverEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct FastLaneSessionActionPlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any FastLaneSessionActionPlanning = FastLaneSessionActionPlanner()
 }
@@ -14690,6 +14701,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneCurrentGalleryReaderFactory) private var currentGalleryReaderFactory
     @Environment(\.fastLanePreviousGalleryReaderFactory) private var previousGalleryReaderFactory
     @Environment(\.fastLaneProjectedReferenceGalleryProjector) private var projectedReferenceGalleryProjector
+    @Environment(\.fastLaneLocalImagePathResolver) private var localImagePathResolver
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -18698,100 +18710,13 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneExistingLocalPath(_ candidate: String?) -> String? {
-        guard let trimmed = fastLaneTrimmedNonEmpty(candidate),
-              !trimmed.isEmpty else {
-            return nil
-        }
-        if fastLaneGalleryImageIsLocallyReadable(URL(fileURLWithPath: trimmed)) {
-            return trimmed
-        }
-        if !trimmed.hasPrefix("/"),
-           let resolved = appState.sharedLocalStore.resolveSessionRelativeFileURL(
+        localImagePathResolver.resolve(
+            candidate,
             propertyID: context.propertyID,
-            sessionID: context.sessionID,
-            relativePath: trimmed
-           ), fastLaneGalleryImageIsLocallyReadable(resolved) {
-            return resolved.path
-        }
-        return fastLaneRepairedPanelImagePath(fromStoredPath: trimmed)
-    }
-
-    private func fastLaneRepairedPanelImagePath(fromStoredPath storedPath: String) -> String? {
-        let filename = URL(fileURLWithPath: storedPath).lastPathComponent
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !filename.isEmpty else {
-            return nil
-        }
-
-        let storedSessionID: UUID? = {
-            let components = URL(fileURLWithPath: storedPath).pathComponents
-            for (index, component) in components.enumerated() where component == "Sessions" {
-                let nextIndex = components.index(after: index)
-                guard components.indices.contains(nextIndex),
-                      let sessionID = UUID(uuidString: components[nextIndex]) else {
-                    continue
-                }
-                return sessionID
-            }
-            return nil
-        }()
-        let sessionIDs = storedSessionID.map { [$0] } ??
-            (((try? appState.sharedLocalStore.fetchSessions(propertyID: context.propertyID)) ?? [])
-                .sorted { $0.startedAt > $1.startedAt }
-                .map(\.id))
-
-        for sessionID in sessionIDs {
-            let candidate = appState.sharedLocalStore
-                .originalsFolderURL(propertyID: context.propertyID, sessionID: sessionID)
-                .appendingPathComponent(filename, isDirectory: false)
-            if fastLaneGalleryImageIsLocallyReadable(candidate) {
-                return candidate.path
-            }
-
-            let fastRuntimeCandidate = FileManager.default.temporaryDirectory
-                .appendingPathComponent("ScoutCaptureFastRuntimePrototype", isDirectory: true)
-                .appendingPathComponent(context.propertyID.uuidString, isDirectory: true)
-                .appendingPathComponent(sessionID.uuidString, isDirectory: true)
-                .appendingPathComponent("Originals", isDirectory: true)
-                .appendingPathComponent(filename, isDirectory: false)
-            if fastLaneGalleryImageIsLocallyReadable(fastRuntimeCandidate) {
-                return fastRuntimeCandidate.path
-            }
-
-            if let shotID = UUID(uuidString: URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent) {
-                let cached = StorageRoot.galleryMediaCacheURL(
-                    propertyID: context.propertyID,
-                    sessionID: sessionID,
-                    shotID: shotID,
-                    filename: filename
-                )
-                if fastLaneGalleryImageIsLocallyReadable(cached) {
-                    return cached.path
-                }
-            }
-        }
-        // Check the stored session first; the one-pass property index below also
-        // covers older records whose originals moved to a different session folder.
-        if storedSessionID == nil,
-           let shotID = UUID(uuidString: URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent) {
-            let cachedSessionIDs = [context.sessionID] + sessionIDs
-            for sessionID in Set(cachedSessionIDs) {
-                let cached = StorageRoot.galleryMediaCacheURL(
-                    propertyID: context.propertyID,
-                    sessionID: sessionID,
-                    shotID: shotID,
-                    filename: filename
-                )
-                if fastLaneGalleryImageIsLocallyReadable(cached) {
-                    return cached.path
-                }
-            }
-        }
-        if let indexedPath = fastLaneLocalImageIndex.path(for: filename),
-           fastLaneGalleryImageIsLocallyReadable(URL(fileURLWithPath: indexedPath)) {
-            return indexedPath
-        }
-        return nil
+            currentSessionID: context.sessionID,
+            localStore: appState.sharedLocalStore,
+            indexedPathForFilename: { fastLaneLocalImageIndex.path(for: $0) }
+        )
     }
 
     private func fastLaneReportAsset(forLocalPath path: String, creationDate: Date?) -> ReportAsset? {
