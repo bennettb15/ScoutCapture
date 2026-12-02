@@ -1,5 +1,8 @@
 import XCTest
+import Supabase
 @testable import ScoutCapture
+
+private typealias Session = ScoutCapture.Session
 
 @MainActor
 final class Phase2C10BSessionCoordinationTests: XCTestCase {
@@ -142,12 +145,25 @@ final class Phase2C10BSessionCoordinationTests: XCTestCase {
         )
         try Data([0x01, 0x02, 0x03]).write(to: originalURL)
 
+        let backendURL = URL(string: "https://example.supabase.co")!
+        let repositories = SupabaseRepositoryComposition.make(
+            client: SupabaseClient(supabaseURL: backendURL, supabaseKey: "debug-anon-key"),
+            configuration: SupabaseRuntimeConfiguration(
+                url: backendURL, anonKey: "debug-anon-key"
+            ),
+            authenticationOverride: nil,
+            userProfileReadOverride: nil
+        )
         let appState = AppState(
             localStore: localStore,
             userDefaults: defaultsFixture.defaults,
+            repositorySetOverride: repositories,
             sessionShadowWriteOverride: sessionOverride,
             disableCloudBackupForTests: true
         )
+        // Coordination tests supply their own remote lock and occupancy records.
+        // Keep property-status transitions in that same isolated test boundary.
+        appState._debugSetPropertyStatusShadowWriteOverrideForTests { _, _, _ in true }
         appState._debugSetOrganizationContextForTests(
             memberships: [
                 ActiveOrganizationMembership(id: organizationID, name: "Test Org", role: "owner")
@@ -302,6 +318,29 @@ final class Phase2C10BSessionCoordinationTests: XCTestCase {
         XCTAssertNotNil(state.lockedAt)
     }
 
+    func testEntryClaimsThroughRepositoriesWithoutConcreteClient() async throws {
+        let fixture = try makeFixture()
+        defer { tearDownFixture(fixture) }
+        fixture.appState._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: fixture.organizationID,
+            clientConfigured: false,
+            authenticatedUserID: fixture.userID
+        )
+        fixture.appState._debugSetSessionCoordinationFetchResultForTests(nil)
+
+        let result = await fixture.appState.evaluateSessionEntryCoordination(
+            propertyID: fixture.property.id,
+            sessionID: fixture.session.id
+        )
+
+        XCTAssertEqual(result, .allowed)
+        let state = fixture.appState._debugReadSessionCoordinationStateForTests(
+            sessionID: fixture.session.id
+        )
+        XCTAssertEqual(state.lockedByUserID, fixture.userID)
+        XCTAssertNotNil(state.lockedByDeviceID)
+    }
+
     func testUntouchedLocalSessionOccupancyClaimWritesRemoteMarker() async throws {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
@@ -321,7 +360,7 @@ final class Phase2C10BSessionCoordinationTests: XCTestCase {
         XCTAssertNotNil(remoteOccupancy.occupiedAt)
     }
 
-    func testUntouchedLocalSessionOccupancyClaimBlocksPropertyDeletePreflight() async throws {
+    func testUntouchedLocalSessionOccupancyAllowsDeleteAfterOwnedClaimRelease() async throws {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
         try makeSessionUntouched(fixture)
@@ -331,6 +370,9 @@ final class Phase2C10BSessionCoordinationTests: XCTestCase {
             sessionID: fixture.session.id
         )
         XCTAssertEqual(entryResult, .allowed)
+        // Leave the camera without releasing the synthetic remote occupancy.
+        // Deletion should then be blocked by the occupancy preflight itself.
+        fixture.appState.currentSession = nil
 
         var rpcCallCount = 0
         fixture.appState._debugSetPropertySoftDeleteOverridesForTests(
@@ -340,11 +382,11 @@ final class Phase2C10BSessionCoordinationTests: XCTestCase {
 
         let deleteResult = await fixture.appState.remoteSoftDeleteProperty(id: fixture.property.id)
 
-        XCTAssertFalse(deleteResult)
-        XCTAssertEqual(rpcCallCount, 0)
+        XCTAssertTrue(deleteResult)
+        XCTAssertEqual(rpcCallCount, 1)
         XCTAssertEqual(
             fixture.appState.hubTransientStatusMessage,
-            "This property is currently in use and cannot be deleted."
+            "Property moved to Recently Deleted."
         )
     }
 

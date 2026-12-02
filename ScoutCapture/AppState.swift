@@ -4822,6 +4822,23 @@ final class AppState: ObservableObject {
             case isArchived = "is_archived"
             case updatedBy = "updated_by"
         }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            id = try values.decode(UUID.self, forKey: .id)
+            orgID = try values.decode(UUID.self, forKey: .orgID)
+            captureProfile = try values.decodeIfPresent(String.self, forKey: .captureProfile)
+            clientName = try values.decodeIfPresent(String.self, forKey: .clientName)
+            clientEmail = try values.decodeIfPresent(String.self, forKey: .clientEmail)
+            clientPhone = try values.decodeIfPresent(String.self, forKey: .clientPhone)
+            name = try values.decode(String.self, forKey: .name)
+            addressLine1 = try values.decodeIfPresent(String.self, forKey: .addressLine1)
+            city = try values.decodeIfPresent(String.self, forKey: .city)
+            state = try values.decodeIfPresent(String.self, forKey: .state)
+            postalCode = try values.decodeIfPresent(String.self, forKey: .postalCode)
+            isArchived = try values.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+            updatedBy = try values.decodeIfPresent(UUID.self, forKey: .updatedBy)
+        }
     }
 
 
@@ -35316,7 +35333,9 @@ final class AppState: ObservableObject {
             "sessionFound=\(session != nil) " +
             "metadataLoaded=\(metadata != nil) " +
             "authenticated=\(authenticatedSupabaseUser != nil) " +
-            "clientAvailable=\(supabaseClient != nil)"
+            "sessionReaderAvailable=\(sessionReadRepository != nil) " +
+            "sessionWriterAvailable=\(sessionWriteRepository != nil) " +
+            "propertyStatusAvailable=\(propertyStatusRepository != nil)"
         )
     guard backendFeatureFlags.sessionCoordinationEnabled,
           backendFeatureFlags.supabaseEnabled,
@@ -35329,7 +35348,9 @@ final class AppState: ObservableObject {
     }
 
         guard authenticatedSupabaseUser != nil,
-              supabaseClient != nil else {
+              sessionReadRepository != nil,
+              sessionWriteRepository != nil,
+              propertyStatusRepository != nil else {
             locallyLockedPropertyIDs.remove(propertyID)
             print("[SessionCoordinationEval] event=early_return result=allowed reason=coordination_unavailable")
             return .allowed
