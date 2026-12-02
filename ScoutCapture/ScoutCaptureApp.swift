@@ -18060,7 +18060,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         if fastLaneGalleryImageIsLocallyReadable(galleryCacheURL) {
             return galleryCacheURL.path
         }
-        if let resolved = appState.sharedLocalStore.resolveSessionRelativeFileURL(
+        if let resolved = appState.cameraSessionRelativeFileURL(
             propertyID: shot.propertyID,
             sessionID: shot.sessionID,
             relativePath: relativePath
@@ -18077,8 +18077,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let filename = URL(fileURLWithPath: relativePath.isEmpty ? direct : relativePath).lastPathComponent
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !filename.isEmpty {
-            let originalsFallback = appState.sharedLocalStore
-                .originalsFolderURL(propertyID: shot.propertyID, sessionID: shot.sessionID)
+            let originalsFallback = appState.cameraOriginalsFolderURL(propertyID: shot.propertyID, sessionID: shot.sessionID)
                 .appendingPathComponent(filename, isDirectory: false)
             if FileManager.default.fileExists(atPath: originalsFallback.path) {
                 return originalsFallback.path
@@ -18449,7 +18448,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let propertyID = context.propertyID
         let requestID = fastLaneMediaMapRequestID
         let index = fastLaneLocalImageIndex
-        let sessionsURL = appState.sharedLocalStore.sessionsFolderURL(propertyID: propertyID)
+        let sessionsURL = appState.cameraSessionsFolderURL(propertyID: propertyID)
         let cacheURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ScoutCaptureGallery", isDirectory: true)
             .appendingPathComponent(propertyID.uuidString, isDirectory: true)

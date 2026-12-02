@@ -2,6 +2,7 @@ import Foundation
 
 /// Resolves local session JSON and original-media paths, including legacy root fallback.
 protocol SessionFileLocating {
+    func sessionsFolderURL(propertyID: UUID) -> URL
     func sessionFolderURL(propertyID: UUID, sessionID: UUID) -> URL
     func sessionJSONURL(propertyID: UUID, sessionID: UUID) -> URL
     func originalsFolderURL(propertyID: UUID, sessionID: UUID) -> URL
@@ -10,6 +11,10 @@ protocol SessionFileLocating {
 
 struct LocalSessionFileLocator: SessionFileLocating {
     let store: LocalStore
+
+    func sessionsFolderURL(propertyID: UUID) -> URL {
+        store.sessionsFolderURL(propertyID: propertyID)
+    }
 
     func sessionFolderURL(propertyID: UUID, sessionID: UUID) -> URL {
         store.sessionFolderURL(propertyID: propertyID, sessionID: sessionID)

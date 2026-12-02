@@ -6217,6 +6217,20 @@ final class AppState: ObservableObject {
         localRepositoryComposition.fastLanePreviousGalleryReader
     }
 
+    func cameraSessionRelativeFileURL(propertyID: UUID, sessionID: UUID, relativePath: String) -> URL? {
+        sessionFileLocator.resolveSessionRelativeFileURL(
+            propertyID: propertyID, sessionID: sessionID, relativePath: relativePath
+        )
+    }
+
+    func cameraOriginalsFolderURL(propertyID: UUID, sessionID: UUID) -> URL {
+        sessionFileLocator.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
+    }
+
+    func cameraSessionsFolderURL(propertyID: UUID) -> URL {
+        sessionFileLocator.sessionsFolderURL(propertyID: propertyID)
+    }
+
     var activeOrganization: ActiveOrganizationMembership? {
         organizationAccessProjector.decision(
             for: activeOrganizationID,

@@ -11,6 +11,10 @@ private final class RecordingSessionFileLocator: SessionFileLocating {
         self.folderURL = folderURL
     }
 
+    func sessionsFolderURL(propertyID: UUID) -> URL {
+        folderURL.deletingLastPathComponent()
+    }
+
     func sessionFolderURL(propertyID: UUID, sessionID: UUID) -> URL {
         requestedSessionIDs.append(sessionID)
         return folderURL
@@ -21,13 +25,11 @@ private final class RecordingSessionFileLocator: SessionFileLocating {
     }
 
     func originalsFolderURL(propertyID: UUID, sessionID: UUID) -> URL {
-        store.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
+        folderURL.appendingPathComponent("Originals", isDirectory: true)
     }
 
     func resolveSessionRelativeFileURL(propertyID: UUID, sessionID: UUID, relativePath: String) -> URL? {
-        store.resolveSessionRelativeFileURL(
-            propertyID: propertyID, sessionID: sessionID, relativePath: relativePath
-        )
+        folderURL.appendingPathComponent(relativePath)
     }
 }
 
@@ -74,6 +76,12 @@ final class SessionFileLocatorTests: XCTestCase {
             propertyID: propertyID, sessionID: sessionID, snapshotID: snapshotID
         )
         XCTAssertEqual(locator.requestedSessionIDs, [sessionID])
+        XCTAssertEqual(app.cameraSessionsFolderURL(propertyID: propertyID), customFolder.deletingLastPathComponent())
+        XCTAssertEqual(app.cameraOriginalsFolderURL(propertyID: propertyID, sessionID: sessionID),
+                       customFolder.appendingPathComponent("Originals", isDirectory: true))
+        XCTAssertEqual(app.cameraSessionRelativeFileURL(
+            propertyID: propertyID, sessionID: sessionID, relativePath: "Originals/photo.jpg"
+        ), customFolder.appendingPathComponent("Originals/photo.jpg"))
         XCTAssertEqual(recovered, customFolder
             .appendingPathComponent("RecoveredMedia/SnapshotMedia/\(snapshotID.uuidString.lowercased())", isDirectory: true))
     }
