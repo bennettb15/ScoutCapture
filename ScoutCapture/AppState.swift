@@ -5866,6 +5866,10 @@ final class AppState: ObservableObject {
     private var propertyCatalogWriter: any PropertyCatalogWriting {
         propertyCatalogWriterOverride ?? LocalPropertyCatalogWriter(store: localStore)
     }
+    private let organizationCatalogStoreOverride: (any OrganizationCatalogStoring)?
+    private var organizationCatalogStore: any OrganizationCatalogStoring {
+        organizationCatalogStoreOverride ?? LocalOrganizationCatalogStore(store: localStore)
+    }
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -6324,6 +6328,7 @@ final class AppState: ObservableObject {
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
+        organizationCatalogStore: (any OrganizationCatalogStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6427,6 +6432,7 @@ final class AppState: ObservableObject {
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter
+        self.organizationCatalogStoreOverride = organizationCatalogStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -8793,7 +8799,7 @@ final class AppState: ObservableObject {
             throw PropertyCreationError.missingOrganization
         }
 
-        _ = try localStore.createOrganization(
+        _ = try organizationCatalogStore.createOrganization(
             Organization(id: organization.id, name: organization.name, contacts: organization.contacts)
         )
         allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
@@ -50481,7 +50487,7 @@ final class AppState: ObservableObject {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }
         do {
-            let created = try localStore.createOrganization(Organization(name: trimmedName))
+            let created = try organizationCatalogStore.createOrganization(Organization(name: trimmedName))
             allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             applyTenantScopedState()
             return created
@@ -50497,7 +50503,7 @@ final class AppState: ObservableObject {
             return contacts
         }
         let organizationName = organizationSelectionOptions.first(where: { $0.id == organizationID })?.name
-        return (try? localStore.organizationContacts(
+        return (try? organizationCatalogStore.organizationContacts(
             organizationID: organizationID,
             organizationName: organizationName
         )) ?? []
@@ -50507,7 +50513,7 @@ final class AppState: ObservableObject {
     func updateOrganizationContact(organizationID: UUID, contact: OrganizationContact) -> Bool {
         guard canAccessOrganization(organizationID) else { return false }
         do {
-            _ = try localStore.updateOrganizationContact(organizationID: organizationID, contact: contact)
+            _ = try organizationCatalogStore.updateOrganizationContact(organizationID: organizationID, contact: contact)
             allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             applyTenantScopedState()
             return true
@@ -50520,7 +50526,7 @@ final class AppState: ObservableObject {
     func deleteOrganizationContact(organizationID: UUID, contactID: UUID) -> Bool {
         guard canAccessOrganization(organizationID) else { return false }
         do {
-            _ = try localStore.deleteOrganizationContact(organizationID: organizationID, contactID: contactID)
+            _ = try organizationCatalogStore.deleteOrganizationContact(organizationID: organizationID, contactID: contactID)
             allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             applyTenantScopedState()
             return true
