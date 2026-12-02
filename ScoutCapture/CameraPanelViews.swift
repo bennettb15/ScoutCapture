@@ -2355,11 +2355,11 @@ struct ActiveIssuesSheet: View {
     }
 
     private func canRetakeObservation(_ observation: Observation) -> Bool {
-        guard let currentSessionID else { return false }
-        let hasCurrentSessionCapture = observation.updatedInSessionID == currentSessionID || observation.resolvedInSessionID == currentSessionID
-        guard hasCurrentSessionCapture else { return false }
-        guard let linkedID = observation.linkedShotID else { return false }
-        return sessionShotIDs.contains(linkedID)
+        LocalConflictRules.issueLinkedShotIsCurrentSessionCapture(
+            linkedShotID: observation.linkedShotID,
+            currentSessionID: currentSessionID,
+            currentSessionShotIDs: sessionShotIDs
+        )
     }
 
     private func showIssueImagePreview(_ observation: Observation, isCaptured: Bool) {

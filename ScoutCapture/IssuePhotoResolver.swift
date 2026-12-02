@@ -55,8 +55,6 @@ struct LocalIssuePhotoResolver: IssuePhotoResolving {
             guard let linkedID = observation.linkedShotID,
                   LocalConflictRules.issueLinkedShotIsCurrentSessionCapture(
                     linkedShotID: linkedID,
-                    updatedInSessionID: observation.updatedInSessionID,
-                    resolvedInSessionID: observation.resolvedInSessionID,
                     currentSessionID: context.currentSessionID,
                     currentSessionShotIDs: context.sessionShotIDs
                   ) else { return nil }
@@ -81,9 +79,9 @@ struct LocalIssuePhotoResolver: IssuePhotoResolving {
         let metadataSessionID: UUID?
         switch target {
         case .captured:
-            metadataSessionID = observation.updatedInSessionID
+            metadataSessionID = context.currentSessionID
+                ?? observation.updatedInSessionID
                 ?? observation.resolvedInSessionID
-                ?? context.currentSessionID
                 ?? observation.sessionID
         case .reference:
             metadataSessionID = observation.sessionID

@@ -174,15 +174,12 @@ final class Phase2C11LocalConflictRulesTests: XCTestCase {
 
     func testIssueCaptureIndicatorRequiresCurrentSessionLinkedShot() {
         let currentSessionID = UUID()
-        let previousSessionID = UUID()
         let currentShotID = UUID()
         let priorShotID = UUID()
 
         XCTAssertTrue(
             LocalConflictRules.issueLinkedShotIsCurrentSessionCapture(
                 linkedShotID: currentShotID,
-                updatedInSessionID: currentSessionID,
-                resolvedInSessionID: nil,
                 currentSessionID: currentSessionID,
                 currentSessionShotIDs: [currentShotID]
             )
@@ -190,18 +187,14 @@ final class Phase2C11LocalConflictRulesTests: XCTestCase {
         XCTAssertFalse(
             LocalConflictRules.issueLinkedShotIsCurrentSessionCapture(
                 linkedShotID: priorShotID,
-                updatedInSessionID: previousSessionID,
-                resolvedInSessionID: nil,
                 currentSessionID: currentSessionID,
                 currentSessionShotIDs: [currentShotID]
             )
         )
         XCTAssertFalse(
             LocalConflictRules.issueLinkedShotIsCurrentSessionCapture(
-                linkedShotID: priorShotID,
-                updatedInSessionID: currentSessionID,
-                resolvedInSessionID: nil,
-                currentSessionID: currentSessionID,
+                linkedShotID: currentShotID,
+                currentSessionID: nil,
                 currentSessionShotIDs: [currentShotID]
             )
         )

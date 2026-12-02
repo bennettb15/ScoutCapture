@@ -35,7 +35,7 @@ final class IssuePhotoResolverTests: XCTestCase {
         let shot = Shot(id: UUID(), capturedAt: Date(), imageLocalIdentifier: currentFile.path)
         let issue = Observation(
             propertyID: UUID(), sessionID: UUID(), statement: "Crack",
-            linkedShotID: shot.id, updatedInSessionID: sessionID,
+            linkedShotID: shot.id, updatedInSessionID: UUID(),
             building: "B1", targetElevation: "North", detailType: "Overview",
             shots: [shot]
         )

@@ -217,17 +217,13 @@ enum LocalConflictRules {
 
     static func issueLinkedShotIsCurrentSessionCapture(
         linkedShotID: UUID?,
-        updatedInSessionID: UUID?,
-        resolvedInSessionID: UUID?,
         currentSessionID: UUID?,
         currentSessionShotIDs: Set<UUID>
     ) -> Bool {
-        guard let currentSessionID,
-              let linkedShotID,
-              currentSessionShotIDs.contains(linkedShotID) else {
-            return false
-        }
-        return updatedInSessionID == currentSessionID || resolvedInSessionID == currentSessionID
+        // The current session's shot index is stronger evidence than the
+        // issue's last-updated session, which can lag behind a saved photo.
+        guard currentSessionID != nil, let linkedShotID else { return false }
+        return currentSessionShotIDs.contains(linkedShotID)
     }
 
     static func activeFlaggedGuidedSuppressionEvidence(
