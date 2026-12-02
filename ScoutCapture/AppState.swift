@@ -5903,6 +5903,7 @@ final class AppState: ObservableObject {
     private let userDefaults: UserDefaults
     private let selectionPreferenceStore: any SelectionPreferenceStoring
     private let localActivityFeedStore: any LocalActivityFeedStoring
+    private let syncCursorStore: any SyncCursorStoring
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -6265,6 +6266,7 @@ final class AppState: ObservableObject {
         userDefaults: UserDefaults = .standard,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
+        syncCursorStore: (any SyncCursorStoring)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6346,6 +6348,7 @@ final class AppState: ObservableObject {
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
         self.localActivityFeedStore = localActivityFeedStore
             ?? UserDefaultsLocalActivityFeedStore(userDefaults: userDefaults)
+        self.syncCursorStore = syncCursorStore ?? UserDefaultsSyncCursorStore(userDefaults: userDefaults)
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -9582,24 +9585,16 @@ final class AppState: ObservableObject {
         activeOrganizationID == orgID
     }
 
-    private func syncCursorDefaultsKey(entity: String, orgID: UUID) -> String {
-        "scoutcapture.syncCursor.\(entity).\(orgID.uuidString.lowercased())"
-    }
-
     private func readSyncCursor(entity: String, orgID: UUID) -> Date? {
-        let key = syncCursorDefaultsKey(entity: entity, orgID: orgID)
-        guard userDefaults.object(forKey: key) != nil else { return nil }
-        return Date(timeIntervalSinceReferenceDate: userDefaults.double(forKey: key))
+        syncCursorStore.read(entity: entity, orgID: orgID)
     }
 
     private func writeSyncCursor(entity: String, orgID: UUID, date: Date) {
-        let key = syncCursorDefaultsKey(entity: entity, orgID: orgID)
-        userDefaults.set(date.timeIntervalSinceReferenceDate, forKey: key)
+        syncCursorStore.write(entity: entity, orgID: orgID, date: date)
     }
 
     private func clearSyncCursors(orgID: UUID) {
-        userDefaults.removeObject(forKey: syncCursorDefaultsKey(entity: "properties", orgID: orgID))
-        userDefaults.removeObject(forKey: syncCursorDefaultsKey(entity: "sessions", orgID: orgID))
+        syncCursorStore.clear(orgID: orgID)
     }
 
     private func advanceSyncCursor(entity: String, orgID: UUID, updatedAts: [Date]) {
