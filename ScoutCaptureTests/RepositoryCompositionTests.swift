@@ -64,6 +64,27 @@ private struct ForcedUnavailableBootstrapPlanner: BackendBootstrapPlanning {
 
 @MainActor
 final class RepositoryCompositionTests: XCTestCase {
+    func testLegacyMigrationPreflightReportsMissingReaders() async throws {
+        let suite = "LegacyMigrationReaders-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suite)),
+            userDefaults: defaults, environment: [:],
+            backendBootstrapPlanner: ForcedUnavailableBootstrapPlanner(),
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+
+        do {
+            _ = try await app.runLegacyMigrationPreflight()
+            XCTFail("Expected missing migration readers")
+        } catch AppState.LegacyMigrationPreflightError.missingReadRepositories {
+            // An unavailable backend is reported before any migration work begins.
+        }
+    }
+
     func testAppBootstrapUsesInjectedDecisionBeforeBuildingClient() throws {
         let builder = RecordingBackendRuntimeBuilder()
         let suite = "RepositoryBootstrapTests-\(UUID().uuidString)"

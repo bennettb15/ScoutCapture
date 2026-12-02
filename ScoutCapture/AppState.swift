@@ -36156,13 +36156,13 @@ final class AppState: ObservableObject {
     }
 
     enum LegacyMigrationPreflightError: LocalizedError {
-        case missingSupabaseClient
+        case missingReadRepositories
         case missingActiveOrganization
 
         var errorDescription: String? {
             switch self {
-            case .missingSupabaseClient:
-                return "Supabase must be configured before running the migration preflight."
+            case .missingReadRepositories:
+                return "Property, session, and shot readers must be configured before running the migration preflight."
             case .missingActiveOrganization:
                 return "An active organization must be selected before running the migration preflight."
             }
@@ -36211,8 +36211,10 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationPreflight() async throws -> LegacyMigrationPreflightResult {
-        guard let client = supabaseClient else {
-            throw LegacyMigrationPreflightError.missingSupabaseClient
+        guard propertySupportReadRepository != nil,
+              sessionReadRepository != nil,
+              shotReadRepository != nil else {
+            throw LegacyMigrationPreflightError.missingReadRepositories
         }
         guard let activeOrganizationID else {
             throw LegacyMigrationPreflightError.missingActiveOrganization
@@ -36220,7 +36222,6 @@ final class AppState: ObservableObject {
 
         let generatedAt = Date()
         let remoteSnapshot = try await fetchLegacyMigrationRemoteSnapshot(
-            client: client,
             activeOrganizationID: activeOrganizationID
         )
         let remotePropertiesByID = Dictionary(uniqueKeysWithValues: remoteSnapshot.properties.map { ($0.id, $0) })
@@ -36530,16 +36531,20 @@ final class AppState: ObservableObject {
     }
 
     private func fetchLegacyMigrationRemoteSnapshot(
-        client: SupabaseClient,
         activeOrganizationID: UUID
     ) async throws -> RemoteLegacyMigrationSnapshot {
-        let properties = try await propertySupportReadRepository!.identities(
+        guard let propertySupportReadRepository,
+              let sessionReadRepository,
+              let shotReadRepository else {
+            throw LegacyMigrationPreflightError.missingReadRepositories
+        }
+        let properties = try await propertySupportReadRepository.identities(
             organizationID: activeOrganizationID
         )
 
-        let sessions = try await sessionReadRepository!.identities(organizationID: activeOrganizationID)
+        let sessions = try await sessionReadRepository.identities(organizationID: activeOrganizationID)
 
-        let shots = try await shotReadRepository!.identities(organizationID: activeOrganizationID, sessionID: nil)
+        let shots = try await shotReadRepository.identities(organizationID: activeOrganizationID, sessionID: nil)
 
         return RemoteLegacyMigrationSnapshot(
             properties: properties,
