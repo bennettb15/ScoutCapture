@@ -179,6 +179,47 @@ final class DraftCheckpointRepositoryTests: XCTestCase {
         ))
     }
 
+    func testSavedDraftMovePolicyRequiresVerifiedSavedOwnership() {
+        let policy = SavedDraftMoveEligibility()
+        let actorID = UUID()
+        let organizationID = UUID()
+        let sessionID = UUID()
+        func record(
+            organization: UUID = UUID(),
+            phase: PropertyStatusPhase = .draft,
+            draftID: UUID? = nil,
+            ownerID: UUID? = nil,
+            deviceID: String? = "ipad-installation",
+            updatedBy: UUID? = nil
+        ) -> PropertyStatusSnapshot {
+            PropertyStatusSnapshot(
+                propertyID: UUID(), orgID: organization, status: phase,
+                activeSessionID: draftID, draftSessionID: draftID,
+                pendingExportSessionID: nil, lastExportedSessionID: nil,
+                ownerUserID: ownerID, ownerDeviceID: deviceID,
+                heartbeatAt: Date(), updatedAt: Date(), updatedBy: updatedBy,
+                statusReason: "saved_draft", revision: 1
+            )
+        }
+        func eligible(_ status: PropertyStatusSnapshot) -> Bool {
+            policy.canMove(record: status, organizationID: organizationID,
+                           actorID: actorID, deviceID: "iphone-installation")
+        }
+        XCTAssertTrue(eligible(record(organization: organizationID, draftID: sessionID,
+                                      ownerID: actorID)))
+        XCTAssertTrue(eligible(record(organization: organizationID, draftID: sessionID,
+                                      updatedBy: actorID)))
+        XCTAssertFalse(eligible(record(organization: UUID(), draftID: sessionID,
+                                       ownerID: actorID)))
+        XCTAssertFalse(eligible(record(organization: organizationID, phase: .pendingExport,
+                                       draftID: sessionID, ownerID: actorID)))
+        XCTAssertFalse(eligible(record(organization: organizationID, ownerID: actorID)))
+        XCTAssertFalse(eligible(record(organization: organizationID, draftID: sessionID,
+                                       ownerID: actorID, deviceID: "  ")))
+        XCTAssertFalse(eligible(record(organization: organizationID, draftID: sessionID,
+                                       ownerID: UUID(), updatedBy: actorID)))
+    }
+
     func testSnapshotLookupUsesInjectedRepositoryWithoutSupabaseClient() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("DraftCheckpointRepositoryTests-\(UUID().uuidString)")

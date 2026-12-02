@@ -6453,6 +6453,7 @@ final class AppState: ObservableObject {
     private let propertyRefreshChangeDetector: any PropertyRefreshChangeDetecting
     private let tenantHubProjector: any TenantHubProjecting
     private let organizationAccessProjector: any OrganizationAccessProjecting
+    private let draftMoveEligibility: any DraftMoveEligibilityChecking
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -6847,6 +6848,7 @@ final class AppState: ObservableObject {
         propertyRefreshChangeDetector: any PropertyRefreshChangeDetecting = PropertyRefreshChangeDetector(),
         tenantHubProjector: any TenantHubProjecting = TenantHubProjector(),
         organizationAccessProjector: any OrganizationAccessProjecting = OrganizationAccessProjector(),
+        draftMoveEligibility: any DraftMoveEligibilityChecking = SavedDraftMoveEligibility(),
         propertyDeltaLocalRepository: (any PropertyDeltaLocalRepository)? = nil,
         guidedSkipEditor: (any GuidedSkipEditing)? = nil,
         guidedLifecycleEditor: (any GuidedLifecycleEditing)? = nil,
@@ -6918,6 +6920,7 @@ final class AppState: ObservableObject {
         self.propertyRefreshChangeDetector = propertyRefreshChangeDetector
         self.tenantHubProjector = tenantHubProjector
         self.organizationAccessProjector = organizationAccessProjector
+        self.draftMoveEligibility = draftMoveEligibility
         self.propertyDeltaLocalRepositoryOverride = propertyDeltaLocalRepository
         self.guidedSkipEditorOverride = guidedSkipEditor
         self.guidedLifecycleEditorOverride = guidedLifecycleEditor
@@ -17018,12 +17021,9 @@ final class AppState: ObservableObject {
         actorID: UUID,
         deviceID: String
     ) -> Bool {
-        guard let ownerDeviceID = record.ownerDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !ownerDeviceID.isEmpty else { return false }
-        return record.orgID == organizationID && record.status == .draft &&
-            record.draftSessionID != nil &&
-            (record.ownerUserID ?? record.updatedBy) == actorID &&
-            ownerDeviceID != deviceID
+        SavedDraftMoveEligibility().canMove(
+            record: record, organizationID: organizationID, actorID: actorID, deviceID: deviceID
+        )
     }
 
     @MainActor
@@ -17033,7 +17033,7 @@ final class AppState: ObservableObject {
               let actorID = authenticatedSupabaseUser?.id,
               let record = propertyStatusByPropertyID[propertyID],
               let sessionID = record.draftSessionID,
-              Self.canAttemptVerifiedDraftMove(
+              draftMoveEligibility.canMove(
                   record: record, organizationID: organizationID,
                   actorID: actorID, deviceID: currentDeviceIdentifier()
               ),
@@ -39550,7 +39550,7 @@ final class AppState: ObservableObject {
               let actorID = authenticatedSupabaseUser?.id,
               let orgID = activeOrganizationID,
               isNetworkAvailable else { return false }
-        return Self.canAttemptVerifiedDraftMove(
+        return draftMoveEligibility.canMove(
             record: record, organizationID: orgID,
             actorID: actorID, deviceID: currentDeviceIdentifier()
         )
