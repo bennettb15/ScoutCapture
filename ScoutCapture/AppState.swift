@@ -50453,7 +50453,7 @@ final class AppState: ObservableObject {
             if let propertyCreationError = error as? PropertyCreationError {
                 throw propertyCreationError
             }
-            if case LocalStore.StoreError.noAvailableFolderID = error {
+            if case LocalStoreError.noAvailableFolderID = error {
                 throw PropertyCreationError.noAvailableFolderID
             }
             throw PropertyCreationError.persistenceFailed
@@ -50542,7 +50542,7 @@ final class AppState: ObservableObject {
             if let propertyCreationError = error as? PropertyCreationError {
                 throw propertyCreationError
             }
-            if case LocalStore.StoreError.noAvailableFolderID = error {
+            if case LocalStoreError.noAvailableFolderID = error {
                 throw PropertyCreationError.noAvailableFolderID
             }
             throw PropertyCreationError.persistenceFailed
@@ -56639,7 +56639,7 @@ final class AppState: ObservableObject {
     }
 
     private func handleDeletePropertyNotFound(id: UUID, error: Error) -> Bool {
-        guard case LocalStore.StoreError.propertyNotFound = error else {
+        guard case LocalStoreError.propertyNotFound = error else {
             return false
         }
 
@@ -58063,7 +58063,7 @@ final class AppState: ObservableObject {
             )
             return true
         } catch {
-            if case LocalStore.StoreError.sessionNotFound = error {
+            if case LocalStoreError.sessionNotFound = error {
                 do {
                     try sessionCatalogWriter.deleteSession(id: sessionID, propertyID: propertyID)
                 } catch {
