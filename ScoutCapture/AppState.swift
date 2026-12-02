@@ -41570,7 +41570,7 @@ final class AppState: ObservableObject {
         do {
             let isOrdinaryGuidedCapture = metadata.isFlagged != true
             var guidedRows = isOrdinaryGuidedCapture
-                ? try localStore.fetchGuidedShotsForFastCapture(propertyID: propertyID)
+                ? try guidedShotRepository.fetchForFastCapture(propertyID: propertyID)
                 : try guidedShotRepository.fetch(propertyID: propertyID)
             let targetIndex: Array<GuidedShot>.Index? = {
                 if let guidedID,
@@ -41623,7 +41623,7 @@ final class AppState: ObservableObject {
             }
 
             if isOrdinaryGuidedCapture {
-                try localStore.saveGuidedShotsForFastCapture(guidedRows, propertyID: propertyID)
+                try guidedShotRepository.saveForFastCapture(guidedRows, propertyID: propertyID)
             } else {
                 try guidedShotRepository.save(guidedRows, propertyID: propertyID)
             }
@@ -54832,7 +54832,7 @@ final class AppState: ObservableObject {
         let otherDraftShotIDs = currentSessionID.map {
             fastRuntimeShotIDsExclusiveToOtherDrafts(propertyID: propertyID, currentSessionID: $0)
         } ?? []
-        let rows = ((try? localStore.fetchGuidedShotsForFastCapture(propertyID: propertyID)) ?? [])
+        let rows = ((try? guidedShotRepository.fetchForFastCapture(propertyID: propertyID)) ?? [])
             .filter { guided in
                 guard let shotID = guided.shot?.id else { return true }
                 return !otherDraftShotIDs.contains(shotID)

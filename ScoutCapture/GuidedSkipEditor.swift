@@ -5,6 +5,18 @@ import Foundation
 protocol GuidedShotRepository {
     func fetch(propertyID: UUID) throws -> [GuidedShot]
     func save(_ shots: [GuidedShot], propertyID: UUID) throws
+    func fetchForFastCapture(propertyID: UUID) throws -> [GuidedShot]
+    func saveForFastCapture(_ shots: [GuidedShot], propertyID: UUID) throws
+}
+
+extension GuidedShotRepository {
+    func fetchForFastCapture(propertyID: UUID) throws -> [GuidedShot] {
+        try fetch(propertyID: propertyID)
+    }
+
+    func saveForFastCapture(_ shots: [GuidedShot], propertyID: UUID) throws {
+        try save(shots, propertyID: propertyID)
+    }
 }
 
 struct LocalStoreGuidedShotRepository: GuidedShotRepository {
@@ -16,6 +28,14 @@ struct LocalStoreGuidedShotRepository: GuidedShotRepository {
 
     func save(_ shots: [GuidedShot], propertyID: UUID) throws {
         try store.saveGuidedShots(shots, propertyID: propertyID)
+    }
+
+    func fetchForFastCapture(propertyID: UUID) throws -> [GuidedShot] {
+        try store.fetchGuidedShotsForFastCapture(propertyID: propertyID)
+    }
+
+    func saveForFastCapture(_ shots: [GuidedShot], propertyID: UUID) throws {
+        try store.saveGuidedShotsForFastCapture(shots, propertyID: propertyID)
     }
 }
 

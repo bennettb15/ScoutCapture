@@ -4,7 +4,9 @@ import XCTest
 private final class RecordingGuidedShotRepository: GuidedShotRepository {
     var shots: [GuidedShot]
     private(set) var fetchCount = 0
+    private(set) var fastFetchCount = 0
     private(set) var saveCount = 0
+    var fastShots: [GuidedShot]?
 
     init(shots: [GuidedShot]) { self.shots = shots }
 
@@ -16,6 +18,11 @@ private final class RecordingGuidedShotRepository: GuidedShotRepository {
     func save(_ shots: [GuidedShot], propertyID: UUID) throws {
         saveCount += 1
         self.shots = shots
+    }
+
+    func fetchForFastCapture(propertyID: UUID) throws -> [GuidedShot] {
+        fastFetchCount += 1
+        return fastShots ?? shots
     }
 }
 
@@ -52,6 +59,16 @@ final class GuidedShotRepositoryIntegrationTests: XCTestCase {
         )
 
         XCTAssertEqual(app.propertyDataCounts(for: property.id).guided, 1)
+        let fastRow = GuidedShot(title: "Fast capture row")
+        repository.fastShots = [fastRow]
+        let fastPayload = app.fastRuntimePreviewSideControlPayloadFromCurrentRows(
+            propertyID: property.id,
+            sessionType: .fullDocumentation,
+            currentSessionID: nil,
+            priorPayload: .empty
+        )
+        XCTAssertEqual(fastPayload.guidedShots.map(\.id), [fastRow.id])
+        XCTAssertEqual(repository.fastFetchCount, 1)
         XCTAssertTrue(app.fastRuntimeSetGuidedSkip(
             propertyID: property.id,
             sessionID: UUID(),
