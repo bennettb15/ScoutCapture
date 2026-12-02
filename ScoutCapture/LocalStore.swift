@@ -372,17 +372,8 @@ final class LocalStore {
         case replaceGuidedKey
     }
 
-    enum HubFetchSource: String {
-        case iCloudSmallManifest = "icloud-small"
-        case localSnapshot = "local-snapshot"
-        case fullFallback = "full-fallback"
-    }
-
-    struct HubFetchResult {
-        let properties: [Property]
-        let organizations: [Organization]
-        let source: HubFetchSource
-    }
+    typealias HubFetchSource = PropertyCacheSource
+    typealias HubFetchResult = PropertyCacheSnapshot
 
     private struct PropertyListCacheArtifactSnapshot {
         let url: URL

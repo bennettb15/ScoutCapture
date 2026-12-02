@@ -5409,7 +5409,7 @@ final class AppState: ObservableObject {
             allProperties.first(where: { $0.id == propertyID }) {
             return property.name
         }
-        if let property = (try? localStore.fetchProperties())?.first(where: { $0.id == propertyID }) {
+        if let property = (try? propertyCacheStore.fetchProperties())?.first(where: { $0.id == propertyID }) {
             return property.name
         }
         return "Property \(propertyID.uuidString)"
@@ -5858,6 +5858,10 @@ final class AppState: ObservableObject {
     private let organizationAccessProjector: any OrganizationAccessProjecting
     private let draftMoveEligibility: any DraftMoveEligibilityChecking
     private let verifiedDraftCheckpointSelector: any VerifiedDraftCheckpointSelecting
+    private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
+    private var propertyCacheStore: any PropertyCacheStoring {
+        propertyCacheStoreOverride ?? LocalPropertyCacheStore(store: localStore)
+    }
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
         propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
@@ -6269,6 +6273,7 @@ final class AppState: ObservableObject {
         snapshotUploadWorkStore: (any SnapshotUploadWorkStoring)? = nil,
         sessionArchiveSnapshotStore: (any SessionArchiveSnapshotStoring)? = nil,
         sessionArchiveReader: (any SessionArchiveReading)? = nil,
+        propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
@@ -6360,6 +6365,7 @@ final class AppState: ObservableObject {
         self.snapshotUploadWorkStoreOverride = snapshotUploadWorkStore
         self.sessionArchiveSnapshotStoreOverride = sessionArchiveSnapshotStore
         self.sessionArchiveReaderOverride = sessionArchiveReader
+        self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
@@ -8728,7 +8734,7 @@ final class AppState: ObservableObject {
         _ = try localStore.createOrganization(
             Organization(id: organization.id, name: organization.name, contacts: organization.contacts)
         )
-        allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+        allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
     }
 
     private func setAuthenticating(_ authenticating: Bool) {
@@ -9013,7 +9019,7 @@ final class AppState: ObservableObject {
             }
         }
         do {
-            if let persistedProperty = try localStore.fetchProperties().first(where: { $0.id == propertyID }),
+            if let persistedProperty = try propertyCacheStore.fetchProperties().first(where: { $0.id == propertyID }),
                persistedProperty.orgId != orgID {
                 _ = try localStore.repairPropertyOrgIDForSessionSnapshotValidation(
                     propertyID: propertyID,
@@ -9190,7 +9196,7 @@ final class AppState: ObservableObject {
 
     private func discoverPendingSupabaseMediaBackfillCandidates() -> (candidates: [PendingSupabaseMediaBackfillCandidate], excludedInFlightCount: Int) {
         let inFlightOperations = snapshotInFlightSupabaseMediaOperations()
-        let properties = ((try? localStore.fetchProperties()) ?? [])
+        let properties = ((try? propertyCacheStore.fetchProperties()) ?? [])
             .sorted { $0.id.uuidString < $1.id.uuidString }
 
         var candidates: [PendingSupabaseMediaBackfillCandidate] = []
@@ -10878,7 +10884,7 @@ final class AppState: ObservableObject {
     private func diagnosticsMediaItems(
         matching predicate: (ShotMetadata) -> Bool
     ) -> [MediaDiagnosticItem] {
-        let properties = (try? localStore.fetchProperties()) ?? []
+        let properties = (try? propertyCacheStore.fetchProperties()) ?? []
         var items: [MediaDiagnosticItem] = []
 
         for property in properties {
@@ -10957,7 +10963,7 @@ final class AppState: ObservableObject {
     }
 
     private func makeLocalDivergenceSnapshot() -> LocalDivergenceSnapshot {
-        let properties = (try? localStore.fetchProperties()) ?? []
+        let properties = (try? propertyCacheStore.fetchProperties()) ?? []
         var sessions: [Session] = []
         var shots: [LocalDivergenceShot] = []
 
@@ -13213,7 +13219,7 @@ final class AppState: ObservableObject {
         inspectedAt: Date = Date(),
         trigger: String = "preview"
     ) -> SessionSnapshotPreviewReport {
-        let properties = (try? localStore.fetchProperties()) ?? []
+        let properties = (try? propertyCacheStore.fetchProperties()) ?? []
         var rows: [SessionSnapshotPreviewRow] = []
         var checksumPassCount = 0
         var checksumFailCount = 0
@@ -13875,7 +13881,7 @@ final class AppState: ObservableObject {
     @MainActor
     @discardableResult
     func runLocalOrgDriftAudit(checkedAt: Date = Date(), sampleLimit: Int = 5) async -> LocalOrgDriftAuditResult {
-        let activeLocalProperties = ((try? localStore.fetchProperties()) ?? [])
+        let activeLocalProperties = ((try? propertyCacheStore.fetchProperties()) ?? [])
             .filter { $0.deletedAt == nil }
 
         var totalPropertiesChecked = 0
@@ -14056,8 +14062,8 @@ final class AppState: ObservableObject {
             }
         }
 
-        allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
-        allProperties = (try? localStore.fetchProperties()) ?? allProperties
+        allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
+        allProperties = (try? propertyCacheStore.fetchProperties()) ?? allProperties
         applyTenantScopedState()
 
         let result = LocalOrgDriftRepairResult(
@@ -14160,7 +14166,7 @@ final class AppState: ObservableObject {
                 metadata: repairedMetadata
             )
 
-            allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+            allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             if let index = allProperties.firstIndex(where: { $0.id == repairedProperty.id }) {
                 allProperties[index] = repairedProperty
             } else {
@@ -14697,7 +14703,7 @@ final class AppState: ObservableObject {
            let orgID = metadata.orgID {
             return orgID
         }
-        if let property = (try? localStore.fetchProperties())?.first(where: { $0.id == session.propertyID }),
+        if let property = (try? propertyCacheStore.fetchProperties())?.first(where: { $0.id == session.propertyID }),
            let orgID = property.orgId {
             return orgID
         }
@@ -15649,7 +15655,7 @@ final class AppState: ObservableObject {
         }
         guard let property = allProperties.first(where: { $0.id == item.propertyID }) ??
                 properties.first(where: { $0.id == item.propertyID }) ??
-                (try? localStore.fetchProperties().first(where: { $0.id == item.propertyID })) else {
+                (try? propertyCacheStore.fetchProperties().first(where: { $0.id == item.propertyID })) else {
             throw SessionSnapshotUploadError.remoteUnavailable("completed_session_property_missing")
         }
         guard let metadata = try? localStore.loadSessionMetadata(
@@ -19117,7 +19123,7 @@ final class AppState: ObservableObject {
     }
 
     private func makeCompletenessGatesReport(inspectedAt: Date = Date()) -> CompletenessGatesReport {
-        let properties = (try? localStore.fetchProperties()) ?? []
+        let properties = (try? propertyCacheStore.fetchProperties()) ?? []
         let duplicateShotSessionIDs = completenessDuplicateShotSessionIDs(properties: properties)
         var propertyStates: [CompletenessGateState] = []
         var sessionStates: [CompletenessGateState] = []
@@ -21880,7 +21886,7 @@ final class AppState: ObservableObject {
         sessionID: UUID?
     ) -> CanonicalReadLocalSnapshot {
         let property = propertyID.flatMap { targetID in
-            ((try? localStore.fetchProperties()) ?? allProperties).first { $0.id == targetID }
+            ((try? propertyCacheStore.fetchProperties()) ?? allProperties).first { $0.id == targetID }
         }
         let session = propertyID.flatMap { targetPropertyID in
             ((try? localStore.fetchSessionsForCacheBuild(propertyID: targetPropertyID)) ?? sessionIndexByProperty[targetPropertyID] ?? [])
@@ -36183,7 +36189,7 @@ final class AppState: ObservableObject {
         let remoteSessionsByProperty = Dictionary(grouping: remoteSnapshot.sessions, by: \.propertyID)
         let remoteShotsBySession = Dictionary(grouping: remoteSnapshot.shots, by: \.sessionID)
 
-        let localProperties = try localStore.fetchProperties()
+        let localProperties = try propertyCacheStore.fetchProperties()
             .sorted { $0.createdAt < $1.createdAt }
 
         var propertyEntries: [LegacyMigrationPreflightLedger.EntityEntry] = []
@@ -36681,7 +36687,7 @@ final class AppState: ObservableObject {
 
         let propertyIndexByID = Dictionary(uniqueKeysWithValues: ledger.properties.enumerated().map { ($0.element.localID, $0.offset) })
         let sessionIndexByID = Dictionary(uniqueKeysWithValues: ledger.sessions.enumerated().map { ($0.element.localID, $0.offset) })
-        let localProperties = try localStore.fetchProperties()
+        let localProperties = try propertyCacheStore.fetchProperties()
         let localPropertiesByID = Dictionary(uniqueKeysWithValues: localProperties.map { ($0.id, $0) })
 
         do {
@@ -38865,7 +38871,7 @@ final class AppState: ObservableObject {
         setLoadingState(allProperties.isEmpty)
 
         if allProperties.isEmpty,
-           let localState = try? localStore.fetchPropertyAndOrganizationStateFromLocalHubIndexCache(),
+           let localState = try? propertyCacheStore.fetchLocalHubIndex(),
            !localState.properties.isEmpty {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let self else { return }
@@ -38891,7 +38897,7 @@ final class AppState: ObservableObject {
 
         DispatchQueue.global(qos: .utility).async {
             let start = Date()
-            let fetchedResult = (try? self.localStore.fetchPropertyAndOrganizationStateFromHubIndex(downloadTimeout: self.startupHubIndexTimeout))
+            let fetchedResult = (try? self.propertyCacheStore.fetchHubIndex(downloadTimeout: self.startupHubIndexTimeout))
                 .map { state in
                     (state: state, caches: self.makeHubCaches(for: state.properties, includeSessionDetails: false))
                 }
@@ -48387,7 +48393,7 @@ final class AppState: ObservableObject {
         return [
             orgID.uuidString.lowercased(),
             propertyPart,
-            localStore.propertiesLedgerFingerprint(),
+            propertyCacheStore.fingerprint(),
             statusPart,
             derivedPart
         ].joined(separator: "#")
@@ -49494,7 +49500,7 @@ final class AppState: ObservableObject {
                    now.timeIntervalSince(lastRefresh) < 6.0 {
                     return
                 }
-                let fingerprint = self.localStore.propertiesLedgerFingerprint()
+                let fingerprint = self.propertyCacheStore.fingerprint()
                 if fingerprint != self.lastLiveSyncFingerprint {
                     self.lastLiveSyncRefreshAt = now
                     self.refreshPropertiesInBackground()
@@ -49811,7 +49817,7 @@ final class AppState: ObservableObject {
                 with: payload
             )
             do {
-                try localStore.replacePropertyListCacheAtomically(
+                try propertyCacheStore.replace(
                     properties: mergedPayload.properties,
                     organizations: mergedPayload.organizations
                 )
@@ -49847,7 +49853,7 @@ final class AppState: ObservableObject {
                     reason: "foreground_refresh"
                 )
             }
-            lastLiveSyncFingerprint = localStore.propertiesLedgerFingerprint()
+            lastLiveSyncFingerprint = propertyCacheStore.fingerprint()
             logRemotePropertyFetchResult(
                 outcome: "foreground_success",
                 recordCount: mergedPayload.properties.count,
@@ -49957,7 +49963,7 @@ final class AppState: ObservableObject {
                 return
             }
             do {
-                try localStore.replacePropertyListCacheAtomically(
+                try propertyCacheStore.replace(
                     properties: mergedPayload.properties,
                     organizations: mergedPayload.organizations
                 )
@@ -49976,7 +49982,7 @@ final class AppState: ObservableObject {
             )
             lastBackgroundRemoteFingerprint = mergedPayload.fingerprint
             lastBackgroundRemoteAttemptCompletedAt = Date()
-            lastLiveSyncFingerprint = localStore.propertiesLedgerFingerprint()
+            lastLiveSyncFingerprint = propertyCacheStore.fingerprint()
             scheduleOffloadEligibleSessionMedia(excludingSessionID: currentSession?.id)
             logRemotePropertyFetchResult(
                 outcome: "background_success",
@@ -50024,10 +50030,10 @@ final class AppState: ObservableObject {
 
     private func makeRefreshPayload() throws -> PropertyRefreshPayload {
         let start = Date()
-        let fetchedProperties = try localStore.fetchProperties()
-        let fetchedOrganizations = (try? localStore.fetchOrganizations()) ?? []
+        let fetchedProperties = try propertyCacheStore.fetchProperties()
+        let fetchedOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? []
         let caches = makeHubCaches(for: fetchedProperties, includeSessionDetails: false)
-        let fingerprint = localStore.propertiesLedgerFingerprint()
+        let fingerprint = propertyCacheStore.fingerprint()
         let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
         logHubFetch(
             phase: "background",
@@ -50046,7 +50052,7 @@ final class AppState: ObservableObject {
 
     private func makeRefreshPayloadForHubIndexOnly() throws -> PropertyRefreshPayload {
         let start = Date()
-        guard let state = try localStore.fetchPropertyAndOrganizationStateFromHubIndex(downloadTimeout: 2.0) else {
+        guard let state = try propertyCacheStore.fetchHubIndex(downloadTimeout: 2.0) else {
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             logHubFetch(
                 phase: "background",
@@ -50066,7 +50072,7 @@ final class AppState: ObservableObject {
             elapsedMs: elapsedMs
         )
         let caches = makeHubCaches(for: state.properties, includeSessionDetails: false)
-        let fingerprint = localStore.propertiesLedgerFingerprint()
+        let fingerprint = propertyCacheStore.fingerprint()
         return PropertyRefreshPayload(
             properties: state.properties,
             organizations: state.organizations,
@@ -50380,7 +50386,7 @@ final class AppState: ObservableObject {
         try ensureLocalOrganizationExists(for: orgID)
         let created = try localStore.createProperty(property)
         allProperties.append(created)
-        allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+        allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
         allSessionIndexByProperty[created.id] = []
         allDraftSessionByProperty[created.id] = nil
         allPendingExportSessionByProperty[created.id] = nil
@@ -50399,7 +50405,7 @@ final class AppState: ObservableObject {
         guard !trimmedName.isEmpty else { return nil }
         do {
             let created = try localStore.createOrganization(Organization(name: trimmedName))
-            allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+            allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             applyTenantScopedState()
             return created
         } catch {
@@ -50425,7 +50431,7 @@ final class AppState: ObservableObject {
         guard canAccessOrganization(organizationID) else { return false }
         do {
             _ = try localStore.updateOrganizationContact(organizationID: organizationID, contact: contact)
-            allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+            allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             applyTenantScopedState()
             return true
         } catch {
@@ -50438,7 +50444,7 @@ final class AppState: ObservableObject {
         guard canAccessOrganization(organizationID) else { return false }
         do {
             _ = try localStore.deleteOrganizationContact(organizationID: organizationID, contactID: contactID)
-            allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+            allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             applyTenantScopedState()
             return true
         } catch {
@@ -53319,7 +53325,7 @@ final class AppState: ObservableObject {
                     canonicalOrgID: resolvedOrgID,
                     organizationName: organizationName
                 )
-                allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+                allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             } catch {
                 print(
                     "[CaptureProfileSync] event=property_local_org_repair_failed " +
@@ -53806,7 +53812,7 @@ final class AppState: ObservableObject {
 
         let localProperties: [Property]
         do {
-            localProperties = try localStore.fetchProperties()
+            localProperties = try propertyCacheStore.fetchProperties()
             result.localPropertiesFound = localProperties.count
         } catch {
             recordDiagnosticsError(error)
@@ -54673,7 +54679,7 @@ final class AppState: ObservableObject {
             if let rawIndex = allProperties.firstIndex(where: { $0.id == id }) {
                 allProperties[rawIndex] = persisted
             }
-            allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+            allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             let caches = makeHubCaches(for: allProperties)
             applyHubCachePayload(properties: allProperties, organizations: allOrganizations, caches: caches)
             schedulePhaseBPropertyShadowWrite(for: persisted)
@@ -55784,7 +55790,7 @@ final class AppState: ObservableObject {
 
         let caches = makeHubCaches(for: allProperties)
         do {
-            try localStore.replacePropertyListCacheAtomically(
+            try propertyCacheStore.replace(
                 properties: allProperties,
                 organizations: allOrganizations
             )
@@ -56886,7 +56892,7 @@ final class AppState: ObservableObject {
 
         let runtimeProperty = properties.first(where: { $0.id == propertyID }) ??
             allProperties.first(where: { $0.id == propertyID })
-        let persistedProperty = (try? localStore.fetchProperties().first { $0.id == propertyID }) ?? runtimeProperty
+        let persistedProperty = (try? propertyCacheStore.fetchProperties().first { $0.id == propertyID }) ?? runtimeProperty
         let persistedOrgID = persistedProperty?.orgId
         let runtimeOrgID = runtimeProperty?.orgId
         guard persistedOrgID != canonicalOrgID || runtimeOrgID != canonicalOrgID else {
@@ -56910,7 +56916,7 @@ final class AppState: ObservableObject {
                 canonicalOrgID: canonicalOrgID,
                 organizationName: organizationName
             )
-            allOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+            allOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
             if let index = allProperties.firstIndex(where: { $0.id == repaired.id }) {
                 allProperties[index] = repaired
             } else {
@@ -58111,7 +58117,7 @@ final class AppState: ObservableObject {
         }
         suppressPropertyRowAppearHydrationUntil = Date().addingTimeInterval(12.0)
         lastLiveSyncRefreshAt = Date()
-        lastLiveSyncFingerprint = localStore.propertiesLedgerFingerprint()
+        lastLiveSyncFingerprint = propertyCacheStore.fingerprint()
         scheduleForegroundBackupStatusRefresh(delay: 10.0)
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -58217,7 +58223,7 @@ final class AppState: ObservableObject {
     }
 
     private func mergeOrganizationContacts(into organizations: [Organization]) -> [Organization] {
-        let existingOrganizations = (try? localStore.fetchOrganizations()) ?? allOrganizations
+        let existingOrganizations = (try? propertyCacheStore.fetchOrganizations()) ?? allOrganizations
         return organizationContactPreserver.merge(
             incoming: organizations,
             existing: existingOrganizations
@@ -59708,7 +59714,7 @@ final class AppState: ObservableObject {
         includeSessionDetails: Bool = true
     ) -> HubCachePayload {
         let lookupOrganizations = allOrganizations.isEmpty
-            ? ((try? localStore.fetchOrganizations()) ?? [])
+            ? ((try? propertyCacheStore.fetchOrganizations()) ?? [])
             : allOrganizations
         let rows = properties.map { property in
             let sessions = includeSessionDetails
@@ -60659,7 +60665,7 @@ final class AppState: ObservableObject {
             now: now, excludingSessionID: excludingSessionID, olderThan: 24 * 60 * 60
         )
 
-        let allProperties = (try? localStore.fetchProperties()) ?? []
+        let allProperties = (try? propertyCacheStore.fetchProperties()) ?? []
         for property in allProperties {
             // Gallery recovery writes media into completed sessions. Do not prune those
             // files while this property is open, including during a background refresh.
