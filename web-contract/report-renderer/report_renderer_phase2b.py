@@ -2334,8 +2334,8 @@ def draw_cover(c: canvas.Canvas, plan: dict[str, Any], page: dict[str, Any], wor
     ]
     if plan.get("report_type") == "tenant_comparison":
         versions = plan.get("comparison_versions") or {}
-        details[2:4] = [("Earlier report:", display_datetime(versions.get("before_date")) or "Unknown"),
-                        ("Later report:", display_datetime(versions.get("after_date")) or "Unknown")]
+        details[2:4] = [("Baseline report:", display_datetime(versions.get("before_date")) or "Unknown"),
+                        ("Selected report:", display_datetime(versions.get("after_date")) or "Unknown")]
     if session.get("weather_summary"):
         details.insert(4, ("Weather at service start:", session["weather_summary"]))
         details.insert(5, (None, "Weather data provided by Open-Meteo."))
@@ -2621,7 +2621,7 @@ def draw_tenant_comparison_page(c: canvas.Canvas, plan: dict[str, Any], page: di
         entry = page.get(role) or {}
         x = 42 + index * 273
         width = 255
-        draw_text(c, "Earlier report" if role == "before" else "Later report", {"x": x, "y": 704, "width": width, "height": 18}, "Helvetica-Bold", 14, align="center")
+        draw_text(c, "Baseline documentation" if role == "before" else "Selected report version", {"x": x, "y": 704, "width": width, "height": 18}, "Helvetica-Bold", 14, align="center")
         version_date = display_datetime(versions.get(f"{role}_date")) or "Unknown"
         draw_text(c, f"Report dated: {version_date}", {"x": x, "y": 683, "width": width, "height": 16}, size=8, align="center")
         area = {"x": x, "y": 258, "width": width, "height": 380 if page.get("same_photo") else 405}
@@ -2662,7 +2662,7 @@ def draw_tenant_comparison_page(c: canvas.Canvas, plan: dict[str, Any], page: di
             draw_text(c, line, {'x': x + 8, 'y': line_y, 'width': width - 16, 'height': 12}, 'Helvetica-Bold', 9, align='center')
             line_y -= 11
         line_y -= 6
-        draw_text(c, f"Captured: {entry.get('captured_at_display') or 'Not documented'}", {'x': x + 8, 'y': line_y, 'width': width - 16, 'height': 12}, size=9, fill=Color(0.3, 0.35, 0.4), align='center')
+        draw_text(c, f"Photo captured: {entry.get('captured_at_display') or 'Not documented'}", {'x': x + 8, 'y': line_y, 'width': width - 16, 'height': 12}, size=9, fill=Color(0.3, 0.35, 0.4), align='center')
         line_y -= 17
         for line in reason_lines:
             draw_text(c, line, {'x': x + 8, 'y': line_y, 'width': width - 16, 'height': 12}, size=9)
@@ -2672,17 +2672,22 @@ def draw_tenant_comparison_page(c: canvas.Canvas, plan: dict[str, Any], page: di
         c.setFillColor(Color(0.92, 0.95, 0.99))
         c.roundRect(132, 646, 348, 22, 6, stroke=0, fill=1)
         c.restoreState()
-        draw_text(c, "Same photo in both reports - no newer photo for this view.",
+        draw_text(c, "Photo carried forward; no newer photo documented.",
                   {"x": 140, "y": 650, "width": 332, "height": 14}, "Helvetica-Bold", 9, align="center")
         note = None
     elif page.get("matching_basis") == "documented_view":
         note = "Views matched by location and angle."
     elif page.get("matching_basis") == "unmatched":
-        note = "No matching photo is documented in the other selected version."
+        note = "No matching view in the other report; this does not mean resolved."
+    elif page.get("before") and page.get("after"):
+        note = "Different photos documented for this view; compare their capture dates."
     else:
         note = None
     if note:
         draw_text(c, note, {"x": 42, "y": 106, "width": 528, "height": 18}, size=9, fill=Color(0.3, 0.35, 0.4), align="center")
+    draw_text(c, "Report dates identify versions; photo dates show when each image was captured.",
+              {"x": 42, "y": 87, "width": 528, "height": 14}, size=8,
+              fill=Color(0.3, 0.35, 0.4), align="center")
     draw_footer(c, page['number'], plan['session']['property_address'])
 
 

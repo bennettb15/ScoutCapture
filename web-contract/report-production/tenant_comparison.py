@@ -1,4 +1,4 @@
-"""On-demand tenant PDFs using the existing report input, media, and renderer."""
+"""On-demand comparison PDFs using the existing report input, media, and renderer."""
 from __future__ import annotations
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
@@ -52,21 +52,29 @@ def pair_entries(before, after):
     return pairs + [(None, item, 'unmatched') for item in remaining]
 
 
-def build_plan(renderer, before, after, before_media, after_media, logo):
+def build_plan(renderer, before, after, before_media, after_media, logo, kind='tenant_comparison'):
     old = renderer.property_entries(before, renderer.media_lookup(before_media))
     new = renderer.property_entries(after, renderer.media_lookup(after_media))
     pairs = pair_entries(old, new)
     if not pairs:
         raise ValueError('No documented views are available for comparison.')
     cover = renderer.cover_photo_entry(after, renderer.media_lookup(after_media))
-    pages = [{'number': 1, 'kind': 'cover', 'title': 'Tenant Comparison Report', 'cover_shot_id': (cover or {}).get('shot_id'), 'cover_media_path': (cover or {}).get('media_path')}]
+    title = 'Follow Up Property Report' if kind == 'follow_up_property' else 'Tenant Comparison Report'
+    pages = [{'number': 1, 'kind': 'cover', 'title': title, 'cover_shot_id': (cover or {}).get('shot_id'), 'cover_media_path': (cover or {}).get('media_path')}]
     for number, (left, right, basis) in enumerate(pairs, 2):
-        pages.append({'number': number, 'kind': 'tenant_comparison', 'before': renderer.compact_entry(left or {}),
-                      'after': renderer.compact_entry(right or {}), 'matching_basis': basis,
+        before_entry = renderer.compact_entry(left or {})
+        after_entry = renderer.compact_entry(right or {})
+        if kind == 'follow_up_property':
+            for entry in (before_entry, after_entry):
+                entry.pop('priority', None)
+                entry.pop('normalized_priority', None)
+        pages.append({'number': number, 'kind': 'tenant_comparison', 'before': before_entry,
+                      'after': after_entry, 'matching_basis': basis,
                       'same_photo': bool(left and right and left.get('shot_id') == right.get('shot_id'))})
     plan = renderer.make_plan('property', after['inputs']['session'], after, renderer.media_lookup(after_media),
                               renderer.short_date(dt.datetime.now(dt.timezone.utc).isoformat()), pages, logo, {})
     plan['report_type'] = 'tenant_comparison'
+    plan['report_kind'] = kind
     plan['comparison_versions'] = {'before_session_id': before['session_id'], 'after_session_id': after['session_id'],
         'before_snapshot_id': before['source_snapshot_id'], 'after_snapshot_id': after['source_snapshot_id'],
         'before_date': before['inputs']['session'].get('ended_at_utc'), 'after_date': after['inputs']['session'].get('ended_at_utc')}
@@ -74,7 +82,8 @@ def build_plan(renderer, before, after, before_media, after_media, logo):
 
 
 def expected_path(row):
-    folder = 'punchlists' if row.get('kind') == 'punchlist_all' else 'tenant-comparisons'
+    folder = ('punchlists' if row.get('kind') == 'punchlist_all' else
+              'follow-up-property-reports' if row.get('kind') == 'follow_up_property' else 'tenant-comparisons')
     return f"orgs/{row['org_id']}/properties/{row['property_id']}/{folder}/{row['id']}.pdf"
 
 
@@ -112,15 +121,17 @@ def validate_photo_scope(client, row, shots):
                 raise ValueError('Source photo scope mismatch.')
 
 
-def process_request(args, client, repo, request_id, worker):
-    rows = client.select(TABLE, {'select':'*', 'id': f'eq.{request_id}', 'kind':'eq.tenant_comparison', 'status':'eq.queued', 'expires_at':f'gt.{worker.safe_iso_now()}', 'limit':'1'})
+def process_request(args, client, repo, request_id, worker, kind='tenant_comparison'):
+    if kind not in ('tenant_comparison', 'follow_up_property'):
+        raise ValueError('Unsupported comparison report kind.')
+    rows = client.select(TABLE, {'select':'*', 'id': f'eq.{request_id}', 'kind':f'eq.{kind}', 'status':'eq.queued', 'expires_at':f'gt.{worker.safe_iso_now()}', 'limit':'1'})
     if not rows:
         return
     row = rows[0]
     claimed = client.patch(TABLE, {'id':f'eq.{row["id"]}', 'status':'eq.queued'}, {'status':'generating', 'progress_step':'validating', 'locked_at':worker.safe_iso_now(), 'last_error':None})
     if not claimed:
         return
-    root = Path(args.output_dir).resolve() / 'tenant-comparisons' / row['id']
+    root = Path(args.output_dir).resolve() / ('follow-up-property-reports' if kind == 'follow_up_property' else 'tenant-comparisons') / row['id']
     root.mkdir(parents=True, exist_ok=True)
     path = expected_path(row)
     uploaded = False
@@ -188,8 +199,8 @@ def process_request(args, client, repo, request_id, worker):
         renderer = load_renderer(repo)
         brand_logo = worker.load_org_report_logo(client, row['org_id'], root)
         plan = build_plan(renderer, *validations, *prepared,
-            renderer.logo_info(None, str(repo/worker.PACKAGED_LOGO_SVG), str(brand_logo) if brand_logo else None))
-        filename = 'Tenant Comparison Report.pdf'
+            renderer.logo_info(None, str(repo/worker.PACKAGED_LOGO_SVG), str(brand_logo) if brand_logo else None), kind=kind)
+        filename = 'Follow Up Property Report.pdf' if kind == 'follow_up_property' else 'Tenant Comparison Report.pdf'
         pdf = root/filename
         renderer.render_pdf(plan, pdf)
         client.patch(TABLE, {'id':f'eq.{row["id"]}', 'status':'eq.generating'}, {'progress_step':'uploading'})
@@ -219,6 +230,6 @@ def drain(args, client, repo, worker):
         client.delete_rows(TABLE, {'id':f'eq.{row["id"]}'})
     cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=30)).isoformat()
     client.patch(TABLE, {'status':'eq.generating', 'locked_at':f'lt.{cutoff}'}, {'status':'failed', 'progress_step':'failed', 'last_error':'Generation interrupted; please retry.', 'locked_at':None})
-    rows = client.select(TABLE, {'select':'id', 'kind':'eq.tenant_comparison', 'status':'eq.queued', 'expires_at':f'gt.{worker.safe_iso_now()}', 'order':'requested_at.asc', 'limit':'3'})
+    rows = client.select(TABLE, {'select':'id,kind', 'kind':'in.(tenant_comparison,follow_up_property)', 'status':'eq.queued', 'expires_at':f'gt.{worker.safe_iso_now()}', 'order':'requested_at.asc', 'limit':'3'})
     for row in rows:
-        process_request(args, client, repo, row['id'], worker)
+        process_request(args, client, repo, row['id'], worker, kind=row['kind'])

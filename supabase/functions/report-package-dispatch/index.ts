@@ -15,6 +15,7 @@ type SnapshotRecord = {
 
 type DatabaseWebhookPayload = {
   tenant_comparison_request_id?: unknown;
+  follow_up_property_request_id?: unknown;
   reviewed_report_request_id?: unknown;
   type?: unknown;
   table?: unknown;
@@ -99,19 +100,23 @@ Deno.serve(async (request: Request): Promise<Response> => {
   try { payload = await request.json(); }
   catch { return jsonResponse(400, { ok: false, error: "invalid_json" }); }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return reject(400, "invalid_json");
-  if (payload.tenant_comparison_request_id !== undefined && payload.reviewed_report_request_id !== undefined) {
+  const requestTypes = ["tenant_comparison_request_id", "follow_up_property_request_id", "reviewed_report_request_id"] as const;
+  const presentRequests = requestTypes.filter((key) => payload[key] !== undefined);
+  if (presentRequests.length > 1) {
     return reject(400, "multiple_report_requests");
   }
-  if (payload.tenant_comparison_request_id !== undefined || payload.reviewed_report_request_id !== undefined) {
-    const reviewed = payload.reviewed_report_request_id !== undefined;
+  if (presentRequests.length === 1) {
+    const requestType = presentRequests[0];
+    const reviewed = requestType === 'reviewed_report_request_id';
+    const followUp = requestType === 'follow_up_property_request_id';
     const serviceKey = authenticatedServiceKey(request);
     if (!serviceKey) {
       return reject(401, "unauthorized");
     }
-    const id = lowerString(reviewed ? payload.reviewed_report_request_id : payload.tenant_comparison_request_id);
+    const id = lowerString(payload[requestType]);
     if (!isUuid(id)) return reject(400, "invalid_request_id");
     const source = reviewed ? 'reviewed_report_requests' : 'on_demand_report_requests';
-    const kindFilter = reviewed ? '' : '&kind=eq.tenant_comparison';
+    const kindFilter = reviewed ? '' : `&kind=eq.${followUp ? 'follow_up_property' : 'tenant_comparison'}`;
     const check = await fetch(`${env('SUPABASE_URL')}/rest/v1/${source}?id=eq.${id}${kindFilter}&status=eq.queued&select=id`, {
       headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` },
     });
@@ -121,13 +126,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!token) return reject(500, "missing_github_token");
     const inputs = reviewed
       ? { reviewed_report_request_id: id, trigger_source: 'on_demand_reviewed_report' }
-      : { tenant_comparison_request_id: id, trigger_source: 'on_demand_tenant_comparison' };
+      : followUp
+        ? { follow_up_property_request_id: id, trigger_source: 'on_demand_follow_up_property' }
+        : { tenant_comparison_request_id: id, trigger_source: 'on_demand_tenant_comparison' };
     const response = await fetch(`https://api.github.com/repos/${env('GITHUB_REPOSITORY', DEFAULT_REPOSITORY)}/actions/workflows/${env('GITHUB_REPORT_WORKER_WORKFLOW', DEFAULT_WORKFLOW)}/dispatches`, {
       method: 'POST', headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-github-api-version': '2022-11-28', 'user-agent': 'scoutcapture-report-package-dispatch' },
       body: JSON.stringify({ ref: env('GITHUB_REPORT_WORKER_REF', DEFAULT_REF), inputs }),
     });
     if (!response.ok) console.warn(JSON.stringify({
-      event: reviewed ? 'reviewed_report_dispatch_failed' : 'tenant_dispatch_failed',
+      event: reviewed ? 'reviewed_report_dispatch_failed' : followUp ? 'follow_up_dispatch_failed' : 'tenant_dispatch_failed',
       request_id: id, github_status: response.status,
     }));
     return jsonResponse(response.ok ? 202 : 502, { ok: response.ok, dispatched: response.ok });

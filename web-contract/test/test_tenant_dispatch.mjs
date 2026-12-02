@@ -34,6 +34,21 @@ test('tenant dispatch targets the existing workflow on main without triggering a
   assert.equal(calls[1].options.headers['user-agent'], 'scoutcapture-report-package-dispatch');
   assert.deepEqual(body.inputs, { tenant_comparison_request_id: id, trigger_source: 'on_demand_tenant_comparison' });
 });
+test('Follow Up dispatch checks its own queued kind and sends a distinct workflow input', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return calls.length === 1 ? new Response(JSON.stringify([{ id }]), { status: 200 }) : new Response(null, { status: 204 });
+  };
+  const followUp = new Request('https://example.test', { method: 'POST',
+    headers: { 'x-scoutcapture-service-key': 'test-service' },
+    body: JSON.stringify({ follow_up_property_request_id: id }) });
+  assert.equal((await handler(followUp)).status, 202);
+  assert.match(calls[0].url, /kind=eq.follow_up_property/);
+  assert.deepEqual(JSON.parse(calls[1].options.body).inputs, {
+    follow_up_property_request_id: id, trigger_source: 'on_demand_follow_up_property',
+  });
+});
 test('the original snapshot webhook still requires its existing secret', async () => {
   const response = await handler(new Request('https://example.test', { method: 'POST', body: JSON.stringify({ type: 'INSERT', table: 'session_snapshots' }) }));
   assert.equal(response.status, 401);

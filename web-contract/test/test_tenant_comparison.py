@@ -34,6 +34,27 @@ class TenantComparisonTests(unittest.TestCase):
         plan = tenant.build_plan(renderer,validation,validation,media,media,{})
         self.assertEqual(plan['pages'][0]['cover_shot_id'],'overview')
 
+    def test_follow_up_plan_has_its_own_title_and_no_priority_fields(self):
+        entry = dict(photo('same', guided='view-1'), priority='High', normalized_priority='high', kind='photo')
+        validation = dict(session_id='session', source_snapshot_id='snapshot', entries=[entry],
+                          inputs={'session': {'ended_at_utc': '2026-11-05T10:00:00Z'}})
+        renderer = SimpleNamespace(
+            media_lookup=lambda media: None,
+            property_entries=lambda data, lookup: data['entries'],
+            cover_photo_entry=lambda data, lookup: entry,
+            compact_entry=lambda value: dict(value),
+            make_plan=lambda report_type, session, data, lookup, date, pages, logo, weather: {'pages': pages},
+            short_date=lambda value: value,
+        )
+        plan = tenant.build_plan(renderer, validation, validation, {}, {}, {}, kind='follow_up_property')
+        self.assertEqual(plan['pages'][0]['title'], 'Follow Up Property Report')
+        self.assertEqual(plan['report_kind'], 'follow_up_property')
+        self.assertTrue(plan['pages'][1]['same_photo'])
+        for side in ('before', 'after'):
+            self.assertNotIn('priority', plan['pages'][1][side])
+            self.assertNotIn('normalized_priority', plan['pages'][1][side])
+        self.assertIn('/follow-up-property-reports/', tenant.expected_path(dict(id='request', org_id='org', property_id='prop', kind='follow_up_property')))
+
     def test_distinct_issues_at_same_location_are_not_matched(self):
         pairs = tenant.pair_entries([photo('a', 'issue-a')], [photo('b', 'issue-b')])
         self.assertEqual(len(pairs), 2)
@@ -87,6 +108,17 @@ class TenantComparisonTests(unittest.TestCase):
             tenant.process_request(SimpleNamespace(output_dir=folder), Client(), ROOT.parent, row['id'], worker)
             self.assertEqual(updates[-1]['status'], 'failed')
             self.assertFalse((Path(folder)/'tenant-comparisons'/row['id']).exists())
+
+    def test_follow_up_job_selects_only_its_own_queued_kind(self):
+        queries = []
+        class Client:
+            def select(self, table, query):
+                queries.append(query)
+                return []
+        tenant.process_request(SimpleNamespace(), Client(), ROOT.parent, 'request',
+                               SimpleNamespace(safe_iso_now=lambda: '2026-10-02'), kind='follow_up_property')
+        self.assertEqual(queries[0]['kind'], 'eq.follow_up_property')
+        self.assertEqual(queries[0]['status'], 'eq.queued')
 
     def test_successful_job_uses_pinned_snapshots_and_only_writes_temporary_artifacts(self):
         row = dict(id='request', org_id='org', property_id='prop', before_package_id='b', after_package_id='a')
