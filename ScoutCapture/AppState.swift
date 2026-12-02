@@ -5366,7 +5366,7 @@ final class AppState: ObservableObject {
         )
 
         do {
-            let persisted = try localStore.upsertSession(session)
+            let persisted = try sessionCatalogWriter.upsertSession(session)
             let sessions = loadAndNormalizeSessions(propertyID: propertyID)
             allSessionIndexByProperty[propertyID] = sessions
             if canAccessProperty(propertyID) {
@@ -5886,6 +5886,10 @@ final class AppState: ObservableObject {
     private var issueReclassificationEditor: any IssueReclassificationEditing {
         issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
     }
+    private let sessionCatalogWriterOverride: (any SessionCatalogWriting)?
+    private var sessionCatalogWriter: any SessionCatalogWriting {
+        sessionCatalogWriterOverride ?? LocalSessionCatalogWriter(store: localStore)
+    }
     private let sessionCatalogReaderOverride: (any SessionCatalogReading)?
     private var sessionCatalogReader: any SessionCatalogReading {
         sessionCatalogReaderOverride ?? LocalSessionCatalogReader(store: localStore)
@@ -6278,6 +6282,7 @@ final class AppState: ObservableObject {
         sessionArchiveSnapshotStore: (any SessionArchiveSnapshotStoring)? = nil,
         sessionArchiveReader: (any SessionArchiveReading)? = nil,
         sessionCatalogReader: (any SessionCatalogReading)? = nil,
+        sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
@@ -6371,6 +6376,7 @@ final class AppState: ObservableObject {
         self.sessionArchiveSnapshotStoreOverride = sessionArchiveSnapshotStore
         self.sessionArchiveReaderOverride = sessionArchiveReader
         self.sessionCatalogReaderOverride = sessionCatalogReader
+        self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.propertyCacheStoreOverride = propertyCacheStore
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
@@ -9827,7 +9833,7 @@ final class AppState: ObservableObject {
             }
 
             do {
-                _ = try localStore.upsertSession(session)
+                _ = try sessionCatalogWriter.upsertSession(session)
                 if remoteIsFinal {
                     clearSessionLockDisplayState(
                         propertyID: record.propertyID,
@@ -15108,7 +15114,7 @@ final class AppState: ObservableObject {
             }
 
             do {
-                _ = try localStore.upsertSession(session)
+                _ = try sessionCatalogWriter.upsertSession(session)
                 reloadSessionCache(for: record.propertyID)
                 deliveredSessionStateReconciliationWriteCount += 1
                 reconciled += 1
@@ -16345,7 +16351,7 @@ final class AppState: ObservableObject {
                 firstDeliveredAt: metadata.firstDeliveredAt,
                 reExportExpiresAt: metadata.reExportExpiresAt
             )
-            _ = try localStore.upsertSession(session)
+            _ = try sessionCatalogWriter.upsertSession(session)
             try localStore.saveSessionMetadataAtomically(propertyID: propertyID, sessionID: sessionID, metadata: metadata)
 
             let result = SessionSnapshotHydrationResult(
@@ -16689,7 +16695,7 @@ final class AppState: ObservableObject {
                         session.fullDocumentationMode != metadata.fullDocumentationMode {
                         session.sessionType = metadata.sessionType
                         session.fullDocumentationMode = metadata.fullDocumentationMode
-                        _ = try localStore.upsertSession(session)
+                        _ = try sessionCatalogWriter.upsertSession(session)
                     }
                 } else {
                     // The remote session index can arrive after its verified
@@ -17069,7 +17075,7 @@ final class AppState: ObservableObject {
             Self.sessionKnownStateAt(existingSession) <= candidate.payload.generatedAt ||
             existingSession?.sessionType != mergedMetadata.sessionType ||
             existingSession?.fullDocumentationMode != mergedMetadata.fullDocumentationMode {
-            _ = try localStore.upsertSession(snapshotSession)
+            _ = try sessionCatalogWriter.upsertSession(snapshotSession)
         }
         try localStore.saveSessionMetadataAtomically(
             propertyID: propertyID,
@@ -34434,7 +34440,7 @@ final class AppState: ObservableObject {
                 deletedAt: existing.deletedAt
             )
             if updated != existing {
-                _ = try? localStore.upsertSession(updated)
+                _ = try? sessionCatalogWriter.upsertSession(updated)
                 mutatedPropertyIDs.insert(existing.propertyID)
             }
             clearSessionLockDisplayState(
@@ -41474,7 +41480,7 @@ final class AppState: ObservableObject {
                 status: .draft,
                 captureProfile: property?.captureProfile
             )
-            _ = try localStore.upsertSession(session)
+            _ = try sessionCatalogWriter.upsertSession(session)
             let originalURL = URL(fileURLWithPath: localPath, isDirectory: false)
             let byteSize = (try? FileManager.default.attributesOfItem(atPath: originalURL.path)[.size] as? NSNumber)?.intValue
             let originalName = URL(fileURLWithPath: record.originalRelativePath).lastPathComponent
@@ -47332,7 +47338,7 @@ final class AppState: ObservableObject {
                   activeOrganizationID == organizationID,
                   canAccessProperty(propertyID) else { return }
             session.startedAt = originalStart
-            _ = try localStore.upsertSession(session)
+            _ = try sessionCatalogWriter.upsertSession(session)
             if currentSession?.id == sessionID { currentSession = session }
             reloadSessionCache(for: propertyID)
             print("[DraftRecovery] repaired_session_start propertyID=\(propertyID) sessionID=\(sessionID)")
@@ -47373,7 +47379,7 @@ final class AppState: ObservableObject {
         )
         if let verifiedDraftMetadata, session.startedAt != verifiedDraftMetadata.startedAt {
             session.startedAt = verifiedDraftMetadata.startedAt
-            if storedSession != nil, let persisted = try? localStore.upsertSession(session) {
+            if storedSession != nil, let persisted = try? sessionCatalogWriter.upsertSession(session) {
                 session = persisted
                 reloadSessionCache(for: propertyID)
             }
@@ -53444,7 +53450,7 @@ final class AppState: ObservableObject {
                 (currentSession?.id == sessionID ? currentSession : nil)
             if var session = baseSession {
                 session.captureProfile = profile
-                let persisted = (try? localStore.upsertSession(session)) ?? session
+                let persisted = (try? sessionCatalogWriter.upsertSession(session)) ?? session
                 if currentSession?.id == sessionID {
                     currentSession = persisted
                 }
@@ -56116,7 +56122,7 @@ final class AppState: ObservableObject {
         var updated = session
         updated.deletedAt = session.deletedAt ?? deletedAt
         do {
-            _ = try localStore.upsertSession(updated)
+            _ = try sessionCatalogWriter.upsertSession(updated)
             reloadSessionCache(for: updated.propertyID)
         } catch {
             print("[SessionSoftDelete] local cache update failed after remote success: \(error.localizedDescription)")
@@ -56207,7 +56213,7 @@ final class AppState: ObservableObject {
             deletedAt: nil
         )
         do {
-            _ = try localStore.upsertSession(restored)
+            _ = try sessionCatalogWriter.upsertSession(restored)
             reloadSessionCache(for: restored.propertyID)
         } catch {
             print("[SessionRestore] local cache update failed after remote success: \(error.localizedDescription)")
@@ -56766,7 +56772,7 @@ final class AppState: ObservableObject {
         session.fullDocumentationMode = fullDocumentationMode
         currentSession = session
         do {
-            let persisted = try localStore.upsertSession(session)
+            let persisted = try sessionCatalogWriter.upsertSession(session)
             currentSession = persisted
             reloadSessionCache(for: persisted.propertyID)
             try localStore.ensureSessionMetadata(for: persisted)
@@ -56869,7 +56875,7 @@ final class AppState: ObservableObject {
             return session
         }
 
-        let persisted = (try? localStore.upsertSession(session)) ?? session
+        let persisted = (try? sessionCatalogWriter.upsertSession(session)) ?? session
         currentSession = persisted
         reloadSessionCache(for: session.propertyID)
         return persisted
@@ -56979,7 +56985,7 @@ final class AppState: ObservableObject {
         do {
             // Reaffirm both the session index and session.json before a photo is
             // captured. A cached index alone does not prove metadata is durable.
-            let persisted = try localStore.upsertSession(session)
+            let persisted = try sessionCatalogWriter.upsertSession(session)
             currentSession = persisted
             reloadSessionCache(for: session.propertyID)
             return persisted
@@ -57007,7 +57013,7 @@ final class AppState: ObservableObject {
             return session
         }
 
-        let persisted = (try? localStore.upsertSession(session)) ?? session
+        let persisted = (try? sessionCatalogWriter.upsertSession(session)) ?? session
         currentSession = persisted
         reloadSessionCache(for: propertyID)
         guard sessionHasCaptures(persisted) else { return persisted }
@@ -57034,7 +57040,7 @@ final class AppState: ObservableObject {
             session.isSealed = false
         }
         currentSession = session
-        let persisted = (try? localStore.upsertSession(session)) ?? session
+        let persisted = (try? sessionCatalogWriter.upsertSession(session)) ?? session
         currentSession = persisted
         reloadSessionCache(for: session.propertyID)
         if scheduleShadowWrite {
@@ -57149,7 +57155,7 @@ final class AppState: ObservableObject {
             }
         }
         currentSession = session
-        let persistedSession = try? localStore.upsertSession(session)
+        let persistedSession = try? sessionCatalogWriter.upsertSession(session)
         let persisted = persistedSession ?? session
         currentSession = persisted
         reloadSessionCache(for: persisted.propertyID)
@@ -57561,7 +57567,7 @@ final class AppState: ObservableObject {
         }
         applyDeliverySuccess(to: &session, deliveredAt: now)
         currentSession = session
-        let persisted = (try? localStore.upsertSession(session)) ?? session
+        let persisted = (try? sessionCatalogWriter.upsertSession(session)) ?? session
         currentSession = persisted
         reloadSessionCache(for: persisted.propertyID)
         updateLocalPropertyStatusPresentationCache(
@@ -57605,7 +57611,7 @@ final class AppState: ObservableObject {
         session.isSealed = true
         print("[ExportSeal] action=export_later sessionID=\(session.id.uuidString) isSealed=true firstDeliveredAt=nil reExportExpiresAt=nil")
         currentSession = session
-        let persistedSession = try? localStore.upsertSession(session)
+        let persistedSession = try? sessionCatalogWriter.upsertSession(session)
         let persisted = persistedSession ?? session
         currentSession = persisted
         reloadSessionCache(for: persisted.propertyID)
@@ -57650,7 +57656,7 @@ final class AppState: ObservableObject {
             "reExportExpiresAt=\(String(describing: session.reExportExpiresAt))"
         )
         currentSession = session
-        let persistedSession = try? localStore.upsertSession(session)
+        let persistedSession = try? sessionCatalogWriter.upsertSession(session)
         let persisted = persistedSession ?? session
         currentSession = persisted
         reloadSessionCache(for: persisted.propertyID)
@@ -57689,7 +57695,7 @@ final class AppState: ObservableObject {
         session.isSealed = true
         print("[ExportSeal] action=export_now sessionID=\(session.id.uuidString) isSealed=true")
         currentSession = session
-        let persistedSession = try? localStore.upsertSession(session)
+        let persistedSession = try? sessionCatalogWriter.upsertSession(session)
         let persisted = persistedSession ?? session
         currentSession = persisted
         reloadSessionCache(for: persisted.propertyID)
@@ -57809,7 +57815,7 @@ final class AppState: ObservableObject {
             currentSession = session
         }
         do {
-            let persisted = try localStore.upsertSession(session)
+            let persisted = try sessionCatalogWriter.upsertSession(session)
             if currentSession?.id == sessionID {
                 currentSession = persisted
             }
