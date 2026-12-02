@@ -64,7 +64,7 @@ private struct ForcedUnavailableBootstrapPlanner: BackendBootstrapPlanning {
 
 @MainActor
 final class RepositoryCompositionTests: XCTestCase {
-    func testLegacyMigrationPreflightReportsMissingReaders() async throws {
+    func testLegacyMigrationStepsReportMissingAdapters() async throws {
         let suite = "LegacyMigrationReaders-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -82,6 +82,12 @@ final class RepositoryCompositionTests: XCTestCase {
             XCTFail("Expected missing migration readers")
         } catch AppState.LegacyMigrationPreflightError.missingReadRepositories {
             // An unavailable backend is reported before any migration work begins.
+        }
+        do {
+            _ = try await app.runLegacyMigrationStep2A()
+            XCTFail("Expected missing Step 2A repositories")
+        } catch AppState.LegacyMigrationStep2AError.missingStep2ARepositories {
+            // Step 2A must not begin a ledger mutation without its adapters.
         }
     }
 

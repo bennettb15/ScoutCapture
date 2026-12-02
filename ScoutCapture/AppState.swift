@@ -36171,6 +36171,7 @@ final class AppState: ObservableObject {
 
     enum LegacyMigrationStep2AError: LocalizedError {
         case missingSupabaseClient
+        case missingStep2ARepositories
         case missingActiveOrganization
         case missingLedger
         case unsupportedLedgerSchema(Int)
@@ -36185,7 +36186,9 @@ final class AppState: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .missingSupabaseClient:
-                return "Supabase must be configured before running Step 2A."
+                return "Supabase must be configured before running this migration step."
+            case .missingStep2ARepositories:
+                return "Organization, property, and session repositories must be configured before running Step 2A."
             case .missingActiveOrganization:
                 return "An active organization must be selected before running Step 2A."
             case .missingLedger:
@@ -36663,8 +36666,12 @@ final class AppState: ObservableObject {
     }
 
     func runLegacyMigrationStep2A() async throws -> LegacyMigrationStep2AResult {
-        guard supabaseClient != nil else {
-            throw LegacyMigrationStep2AError.missingSupabaseClient
+        guard organizationAccessRepository != nil,
+              propertySupportReadRepository != nil,
+              propertyWriteRepository != nil,
+              sessionReadRepository != nil,
+              sessionWriteRepository != nil else {
+            throw LegacyMigrationStep2AError.missingStep2ARepositories
         }
         guard let activeOrganizationID else {
             throw LegacyMigrationStep2AError.missingActiveOrganization
@@ -38108,7 +38115,10 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         activeOrganizationID: UUID
     ) async throws -> Bool {
-        guard let row = try await propertySupportReadRepository!.identity(
+        guard let propertySupportReadRepository else {
+            throw LegacyMigrationStep2AError.missingStep2ARepositories
+        }
+        guard let row = try await propertySupportReadRepository.identity(
             propertyID: propertyID, organizationID: activeOrganizationID
         ) else { return false }
         return row.id == propertyID && row.orgID == activeOrganizationID
@@ -38119,7 +38129,10 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         activeOrganizationID: UUID
     ) async throws -> Bool {
-        guard let row = try await sessionReadRepository!.identity(
+        guard let sessionReadRepository else {
+            throw LegacyMigrationStep2AError.missingStep2ARepositories
+        }
+        guard let row = try await sessionReadRepository.identity(
             sessionID: sessionID,
             propertyID: propertyID,
             organizationID: activeOrganizationID
@@ -38510,6 +38523,8 @@ final class AppState: ObservableObject {
                 return "verification_failed"
             case .missingSupabaseClient:
                 return "missing_supabase_client"
+            case .missingStep2ARepositories:
+                return "missing_step2a_repositories"
             case .missingActiveOrganization:
                 return "missing_active_org"
             }
