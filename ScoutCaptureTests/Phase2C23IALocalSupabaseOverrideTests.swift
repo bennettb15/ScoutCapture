@@ -234,18 +234,21 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
     }
 
     func testSessionSnapshotFlagDefaultsFalse() {
-        let flags = BackendFeatureFlags.load(userDefaults: makeEmptyDefaults(), environment: [:])
+        let flags = BackendFeatureFlags.load(bundle: Phase2C23ITestBundle(values: [:]),
+                                             userDefaults: makeEmptyDefaults(), environment: [:])
 
         XCTAssertFalse(flags.sessionSnapshotShadowWriteEnabled)
     }
 
     func testSessionSnapshotEnvironmentOverrideEnablesOnlyWhenAllowed() {
         let disallowed = BackendFeatureFlags.load(
+            bundle: Phase2C23ITestBundle(values: [:]),
             userDefaults: makeEmptyDefaults(),
             environment: ["session_snapshot_shadow_write_enabled": "true"],
             allowSessionSnapshotEnvironmentOverride: false
         )
         let allowed = BackendFeatureFlags.load(
+            bundle: Phase2C23ITestBundle(values: [:]),
             userDefaults: makeEmptyDefaults(),
             environment: ["session_snapshot_shadow_write_enabled": "true"],
             allowSessionSnapshotEnvironmentOverride: true
@@ -330,6 +333,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
                 "SCOUTCAPTURE_SUPABASE_ANON_KEY": "remote-anon-key",
                 "session_snapshot_shadow_write_enabled": "true"
             ],
+            bundle: Phase2C23ITestBundle(values: [:]),
             disableCloudBackupForTests: true
         )
 
@@ -345,6 +349,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
             localStore: store,
             userDefaults: makeEmptyDefaults(),
             environment: productionSnapshotEnvironment(),
+            bundle: Phase2C23ITestBundle(values: [:]),
             disableCloudBackupForTests: true
         )
 
@@ -382,6 +387,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
                 "session_snapshot_shadow_write_enabled": "true",
                 "SCOUTCAPTURE_PRODUCTION_SNAPSHOT_VALIDATION_ALLOWED": "true"
             ],
+            bundle: Phase2C23ITestBundle(values: [:]),
             disableCloudBackupForTests: true
         )
 
@@ -417,7 +423,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
         XCTAssertEqual(appState.localDiagnostics.sessionSnapshotUpload.attemptedCount, 0)
     }
 
-    func testSnapshotUploadHasOnlyManualUICallSite() throws {
+    func testSnapshotUploadHasOnlyManualDiagnosticUICallSites() throws {
         let testFile = URL(fileURLWithPath: #filePath)
         let projectRoot = testFile
             .deletingLastPathComponent()
@@ -427,7 +433,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
             .appendingPathComponent("ScoutCaptureApp.swift")
         let source = try String(contentsOf: appSource)
 
-        XCTAssertEqual(source.components(separatedBy: "uploadCurrentSessionSnapshotShadowWrite(").count - 1, 1)
+        XCTAssertEqual(source.components(separatedBy: "uploadCurrentSessionSnapshotShadowWrite(").count - 1, 2)
         XCTAssertFalse(source.contains("uploadSessionSnapshotShadowWrite("))
     }
 
