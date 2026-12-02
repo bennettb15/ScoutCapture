@@ -5904,7 +5904,7 @@ final class AppState: ObservableObject {
     private let userDefaults: UserDefaults
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let cachedDeviceIdentifier: String
-    private let cloudBackupManager: CloudBackupManager?
+    private let backupManager: (any BackupManaging)?
     private let propertyShadowWriteOverride: PropertyShadowWriteOverride?
     private let propertyRemoteInsertOverride: PropertyRemoteInsertOverride?
     private let propertyStatusBootstrapOverride: PropertyStatusBootstrapOverride?
@@ -6258,6 +6258,7 @@ final class AppState: ObservableObject {
         localStore: LocalStore? = nil,
         userDefaults: UserDefaults = .standard,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
+        backupManager: (any BackupManaging)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundle: Bundle = .main,
         repositorySetOverride: AppRepositorySet? = nil,
@@ -6336,15 +6337,17 @@ final class AppState: ObservableObject {
             key: "scoutcapture.deviceIdentifier.v1"
         )
         #if DEBUG
-        if disableCloudBackupForTests || AppStateTestEnvironment.isRunningUnderXCTest {
-            self.cloudBackupManager = nil
+        if let backupManager {
+            self.backupManager = backupManager
+        } else if disableCloudBackupForTests || AppStateTestEnvironment.isRunningUnderXCTest {
+            self.backupManager = nil
         } else {
-            self.cloudBackupManager = CloudBackupManager(userDefaults: userDefaults)
+            self.backupManager = CloudBackupManager(userDefaults: userDefaults)
         }
         #else
-        self.cloudBackupManager = CloudBackupManager(userDefaults: userDefaults)
+        self.backupManager = backupManager ?? CloudBackupManager(userDefaults: userDefaults)
         #endif
-        self.cloudBackupStatus = cloudBackupManager?.status ?? Self.unavailableCloudBackupStatus
+        self.cloudBackupStatus = self.backupManager?.status ?? Self.unavailableCloudBackupStatus
         self.syncDeltaReaderOverride = syncDeltaReader
         self.propertyListRepositoryOverride = propertyListRepository
         self.propertyDeltaPlanner = propertyDeltaPlanner
@@ -6437,8 +6440,8 @@ final class AppState: ObservableObject {
         refreshPropertyRowStatusChipCache()
         refreshPropertyRowSubtitleCache(properties: properties, organizations: organizations)
 
-        if let cloudBackupManager {
-            cloudBackupManager.$status
+        if let backupManager {
+            backupManager.statusPublisher
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] status in
                     self?.logCloudBackupStatusSink(status)
@@ -6476,11 +6479,11 @@ final class AppState: ObservableObject {
                 print("[AppStateDiag] scoutPersistentDataDidChange_sink")
                 if self.suppressedPersistentDataChangeNotificationCount > 0 {
                     self.suppressedPersistentDataChangeNotificationCount -= 1
-                    self.cloudBackupManager?.markDataChanged(scheduleBackupAfter: 30)
+                    self.backupManager?.markDataChanged(scheduleBackupAfter: 30)
                     return
                 }
                 self.schedulePersistentDataCacheRefresh(reason: "persistent_data_changed")
-                self.cloudBackupManager?.markDataChanged(scheduleBackupAfter: 30)
+                self.backupManager?.markDataChanged(scheduleBackupAfter: 30)
             }
             .store(in: &cancellables)
 
@@ -6767,7 +6770,7 @@ final class AppState: ObservableObject {
     func shutdown() {
         print("[AppStateDiag] shutdown_start")
         stopAllObservers()
-        cloudBackupManager?.shutdown()
+        backupManager?.shutdown()
         localStore.shutdown()
         print("[AppStateDiag] shutdown_after_fileio_sync")
     }
@@ -39186,7 +39189,7 @@ final class AppState: ObservableObject {
     }
 
     func refreshProperties() {
-        cloudBackupManager?.refreshStatus()
+        backupManager?.refreshStatus()
         setLoadingState(true)
         guard isRemotePropertyRefreshEnabled else {
             performLocalPropertyRefreshFallback(
@@ -39206,7 +39209,7 @@ final class AppState: ObservableObject {
 
     @MainActor
     func refreshPropertiesAwaitingForegroundRefresh() async {
-        cloudBackupManager?.refreshStatus()
+        backupManager?.refreshStatus()
         setLoadingState(true)
         defer { setLoadingState(false) }
 
@@ -39224,7 +39227,7 @@ final class AppState: ObservableObject {
     func refreshPropertiesInBackground() {
         deferredPropertyRefreshWorkItem?.cancel()
         deferredPropertyRefreshWorkItem = nil
-        cloudBackupManager?.refreshStatus()
+        backupManager?.refreshStatus()
         if isStartupHydrationInProgress {
             return
         }
@@ -47701,7 +47704,7 @@ final class AppState: ObservableObject {
             foregroundRefreshReconciliation: "rpc_current_user_occupied_shell_rebuilt_without_availability_scan"
         )
         logActiveSession(session)
-        cloudBackupManager?.setCaptureModeActive(true)
+        backupManager?.setCaptureModeActive(true)
         return session
     }
 
@@ -56611,7 +56614,7 @@ final class AppState: ObservableObject {
                 selectedPropertyID = nil
                 clearCurrentSession()
             }
-            cloudBackupManager?.markDataChanged(scheduleBackupAfter: 0)
+            backupManager?.markDataChanged(scheduleBackupAfter: 0)
             if let propertyForAudit {
                 emitPropertyAuditEvent(property: propertyForAudit, eventType: "property.deleted")
             }
@@ -56642,7 +56645,7 @@ final class AppState: ObservableObject {
                 selectedPropertyID = nil
                 clearCurrentSession()
             }
-            cloudBackupManager?.markDataChanged(scheduleBackupAfter: 0)
+            backupManager?.markDataChanged(scheduleBackupAfter: 0)
             if let propertyForAudit {
                 emitPropertyAuditEvent(property: propertyForAudit, eventType: "property.deleted")
             }
@@ -56836,7 +56839,7 @@ final class AppState: ObservableObject {
                     "[StartSession] propertyID=\(selectedPropertyID.uuidString) " +
                     "sessionID=\(currentSession.id.uuidString) reuse=skipped reason=current_session_persisted_state_not_reusable"
                 )
-                cloudBackupManager?.setCaptureModeActive(false)
+                backupManager?.setCaptureModeActive(false)
                 return startSession(
                     sessionType: sessionType,
                     fullDocumentationMode: fullDocumentationMode,
@@ -56859,7 +56862,7 @@ final class AppState: ObservableObject {
                     "[StartSession] propertyID=\(selectedPropertyID.uuidString) " +
                     "sessionID=\(currentSession.id.uuidString) reuse=skipped reason=empty_current_draft_no_material_content"
                 )
-                cloudBackupManager?.setCaptureModeActive(false)
+                backupManager?.setCaptureModeActive(false)
                 return startSession(
                     sessionType: sessionType,
                     fullDocumentationMode: fullDocumentationMode,
@@ -56878,7 +56881,7 @@ final class AppState: ObservableObject {
             )
             print("[StartSession] propertyID=\(selectedPropertyID.uuidString) blockedReason=none pendingDeliveryExists=\(pendingDeliveryExists) reExportEligibleExists=\(reExportEligibleExists)")
             logActiveSession(persistedCurrent)
-            cloudBackupManager?.setCaptureModeActive(true)
+            backupManager?.setCaptureModeActive(true)
             return persistedCurrent
         }
 
@@ -56893,7 +56896,7 @@ final class AppState: ObservableObject {
                 foregroundRefreshReconciliation: reusableDrafts.count > 1 ? "duplicate_drafts_detected_latest_reused" : "persisted_draft_reattached"
             )
             print("[StartSession] propertyID=\(selectedPropertyID.uuidString) blockedReason=none pendingDeliveryExists=\(pendingDeliveryExists) reExportEligibleExists=\(reExportEligibleExists)")
-            cloudBackupManager?.setCaptureModeActive(true)
+            backupManager?.setCaptureModeActive(true)
             return draft
         }
 
@@ -56935,7 +56938,7 @@ final class AppState: ObservableObject {
             }
         }
         print("[StartSession] propertyID=\(selectedPropertyID.uuidString) blockedReason=none pendingDeliveryExists=\(pendingDeliveryExists) reExportEligibleExists=\(reExportEligibleExists)")
-        cloudBackupManager?.setCaptureModeActive(true)
+        backupManager?.setCaptureModeActive(true)
         return session
     }
 
@@ -57336,7 +57339,7 @@ final class AppState: ObservableObject {
     func saveDraftCurrentSession(scheduleShadowWrite: Bool = true) -> Session? {
         guard var session = currentSession else { return nil }
         guard !isFinalSession(session) else {
-            cloudBackupManager?.setCaptureModeActive(false)
+            backupManager?.setCaptureModeActive(false)
             return session
         }
         session.status = .draft
@@ -57474,7 +57477,7 @@ final class AppState: ObservableObject {
             reason: markExported ? "complete_current_session_exported" : "complete_current_session_pending_export"
         )
         scheduleOffloadEligibleSessionMedia(excludingSessionID: currentSession?.id)
-        cloudBackupManager?.setCaptureModeActive(false)
+        backupManager?.setCaptureModeActive(false)
         triggerBackupForLifecycleEvent()
         emitSessionCompletedAuditEventIfNeeded(for: persistedSession, wasAlreadyCompleted: wasAlreadyCompleted)
     }
@@ -57514,7 +57517,7 @@ final class AppState: ObservableObject {
             initialSessionTypeSelectedSessionIDs.remove(sessionID)
         }
         currentSession = nil
-        cloudBackupManager?.setCaptureModeActive(false)
+        backupManager?.setCaptureModeActive(false)
     }
     
     func draftSession(for propertyID: UUID) -> Session? {
@@ -57895,7 +57898,7 @@ final class AppState: ObservableObject {
             reason: "mark_current_session_exported"
         )
         scheduleOffloadEligibleSessionMedia(excludingSessionID: currentSession?.id)
-        cloudBackupManager?.setCaptureModeActive(false)
+        backupManager?.setCaptureModeActive(false)
         triggerBackupForLifecycleEvent()
         if let property = properties.first(where: { $0.id == persisted.propertyID }) ?? allProperties.first(where: { $0.id == persisted.propertyID }),
            let orgID = property.orgId {
@@ -57940,7 +57943,7 @@ final class AppState: ObservableObject {
             reason: "export_later_sealed"
         )
         scheduleOffloadEligibleSessionMedia(excludingSessionID: currentSession?.id)
-        cloudBackupManager?.setCaptureModeActive(false)
+        backupManager?.setCaptureModeActive(false)
         triggerBackupForLifecycleEvent()
         emitSessionCompletedAuditEventIfNeeded(for: persistedSession, wasAlreadyCompleted: wasAlreadyCompleted)
     }
@@ -57989,7 +57992,7 @@ final class AppState: ObservableObject {
             reason: "complete_session_without_zip_snapshot_queued"
         )
         scheduleOffloadEligibleSessionMedia(excludingSessionID: currentSession?.id)
-        cloudBackupManager?.setCaptureModeActive(false)
+        backupManager?.setCaptureModeActive(false)
         triggerBackupForLifecycleEvent()
         emitSessionCompletedAuditEventIfNeeded(for: persistedSession, wasAlreadyCompleted: wasAlreadyCompleted)
     }
@@ -58024,7 +58027,7 @@ final class AppState: ObservableObject {
             reason: "export_now_sealed"
         )
         scheduleOffloadEligibleSessionMedia(excludingSessionID: currentSession?.id)
-        cloudBackupManager?.setCaptureModeActive(false)
+        backupManager?.setCaptureModeActive(false)
         triggerBackupForLifecycleEvent()
         emitSessionCompletedAuditEventIfNeeded(for: persistedSession, wasAlreadyCompleted: wasAlreadyCompleted)
     }
@@ -58052,7 +58055,7 @@ final class AppState: ObservableObject {
         guard let draft = canonicalDraftSession(for: propertyID, requireCaptures: true) else { return nil }
         selectedPropertyID = propertyID
         currentSession = draft
-        cloudBackupManager?.setCaptureModeActive(true)
+        backupManager?.setCaptureModeActive(true)
         return draft
     }
 
@@ -58145,7 +58148,7 @@ final class AppState: ObservableObject {
                 reason: "mark_session_exported"
             )
             scheduleOffloadEligibleSessionMedia(excludingSessionID: currentSession?.id)
-            cloudBackupManager?.setCaptureModeActive(false)
+            backupManager?.setCaptureModeActive(false)
             triggerBackupForLifecycleEvent()
             if let property = properties.first(where: { $0.id == persisted.propertyID }) ?? allProperties.first(where: { $0.id == persisted.propertyID }),
                let orgID = property.orgId {
@@ -58179,7 +58182,7 @@ final class AppState: ObservableObject {
                 clearCurrentSession()
             }
             reloadSessionCache(for: propertyID)
-            cloudBackupManager?.markDataChanged(scheduleBackupAfter: 0)
+            backupManager?.markDataChanged(scheduleBackupAfter: 0)
             emitSessionDeletedAuditEvent(
                 property: propertyForAudit,
                 session: sessionForAudit,
@@ -58198,7 +58201,7 @@ final class AppState: ObservableObject {
                     clearCurrentSession()
                 }
                 reloadSessionCache(for: propertyID)
-                cloudBackupManager?.markDataChanged(scheduleBackupAfter: 0)
+                backupManager?.markDataChanged(scheduleBackupAfter: 0)
                 emitSessionDeletedAuditEvent(
                     property: propertyForAudit,
                     session: sessionForAudit,
@@ -58315,16 +58318,16 @@ final class AppState: ObservableObject {
            properties.contains(where: { $0.id == restoredSelectedPropertyID }) {
             selectedPropertyID = restoredSelectedPropertyID
         }
-        cloudBackupManager?.refreshStatus()
+        backupManager?.refreshStatus()
         NotificationCenter.default.post(name: .scoutClearLocalUICache, object: nil)
     }
 
     func backupNow() {
-        cloudBackupManager?.backupNow()
+        backupManager?.backupNow()
     }
 
     func refreshBackupStatus() {
-        cloudBackupManager?.refreshStatus()
+        backupManager?.refreshStatus()
     }
 
     func backupStatusSubtitle() -> String {
@@ -58338,8 +58341,8 @@ final class AppState: ObservableObject {
     }
 
     func restoreLatestBackup(completion: @escaping (String?) -> Void) {
-        cloudBackupManager?.refreshStatus()
-        guard let cloudBackupManager else {
+        backupManager?.refreshStatus()
+        guard let backupManager else {
             completion("No restorable backup is available yet.")
             return
         }
@@ -58356,7 +58359,7 @@ final class AppState: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             do {
-                let restoredSelectedPropertyID = try cloudBackupManager.restoreLatestBackup(mode: .mergeMissingPropertiesOnly)
+                let restoredSelectedPropertyID = try backupManager.restoreLatestBackup(mode: .mergeMissingPropertiesOnly)
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.completeMigrationImport(restoredSelectedPropertyID: restoredSelectedPropertyID)
@@ -58365,7 +58368,7 @@ final class AppState: ObservableObject {
             } catch {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    self.cloudBackupManager?.refreshStatus()
+                    self.backupManager?.refreshStatus()
                     completion(error.localizedDescription)
                 }
             }
@@ -58377,7 +58380,7 @@ final class AppState: ObservableObject {
             do {
                 let result = try StorageRoot.clearLegacyCloudStorage()
                 DispatchQueue.main.async { [weak self] in
-                    self?.cloudBackupManager?.refreshStatus()
+                    self?.backupManager?.refreshStatus()
                     completion(.success(result))
                 }
             } catch {
@@ -58407,8 +58410,8 @@ final class AppState: ObservableObject {
         guard delay > 0 else {
             deferredLifecycleBackupWorkItem?.cancel()
             deferredLifecycleBackupWorkItem = nil
-            cloudBackupManager?.setCaptureModeActive(false)
-            cloudBackupManager?.scheduleAutomaticBackup(after: 0)
+            backupManager?.setCaptureModeActive(false)
+            backupManager?.scheduleAutomaticBackup(after: 0)
             return
         }
 
@@ -58417,8 +58420,8 @@ final class AppState: ObservableObject {
             guard let self else { return }
             self.deferredLifecycleBackupWorkItem = nil
             guard self.currentSession?.status != .draft else { return }
-            self.cloudBackupManager?.setCaptureModeActive(false)
-            self.cloudBackupManager?.scheduleAutomaticBackup(after: 0)
+            self.backupManager?.setCaptureModeActive(false)
+            self.backupManager?.scheduleAutomaticBackup(after: 0)
         }
         deferredLifecycleBackupWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
@@ -58430,7 +58433,7 @@ final class AppState: ObservableObject {
         deferredLifecycleBackupWorkItem = nil
         deferredForegroundBackupStatusWorkItem?.cancel()
         deferredForegroundBackupStatusWorkItem = nil
-        cloudBackupManager?.scheduleAutomaticBackup(after: 0)
+        backupManager?.scheduleAutomaticBackup(after: 0)
         Task { @MainActor [weak self] in
             await self?.refreshActiveOccupancyHeartbeatIfNeeded(reason: "scene_background", force: true)
         }
