@@ -4,7 +4,7 @@ import Supabase
 struct SupabaseDraftCheckpointRepository: DraftCheckpointRepository {
     let client: SupabaseClient
 
-    func insert(_ row: AppState.SessionSnapshotUploadRow) async throws {
+    func insert(_ row: DraftCheckpointRow) async throws {
         try await client.from("session_snapshots")
             .insert(row, returning: .minimal)
             .execute()
@@ -13,7 +13,7 @@ struct SupabaseDraftCheckpointRepository: DraftCheckpointRepository {
     func fetch(
         snapshotID: UUID?, propertyID: UUID?, sessionID: UUID?,
         limit: Int, offset: Int
-    ) async throws -> [AppState.SessionSnapshotUploadRow] {
+    ) async throws -> [DraftCheckpointRow] {
         var query = client.from("session_snapshots")
             .select("""
                 id, org_id, property_id, session_id, snapshot_kind,

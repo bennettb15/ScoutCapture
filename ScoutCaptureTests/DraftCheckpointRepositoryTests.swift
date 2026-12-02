@@ -101,6 +101,49 @@ final class DraftCheckpointRepositoryTests: XCTestCase {
         XCTAssertEqual(repository.claimCount, 0)
     }
 
+    func testCheckpointRowKeepsSupabaseJSONAndActorAliases() throws {
+        let userID = UUID()
+        let actor = DraftCheckpointActorIdentity(userID: userID, email: " tester@example.com ")
+        let media = DraftCheckpointMediaManifestItem(
+            id: UUID(), originalFilenamePreview: "photo.jpg",
+            originalRelativePathPresent: true, originalByteSize: 123,
+            localOriginalExists: true, storageBucketPresent: true,
+            storagePathPresent: true, checksumPresent: true, storageByteSize: 123,
+            capturedByUserID: userID, capturedByEmail: "tester@example.com",
+            uploadedByUserID: userID, uploadedByEmail: "tester@example.com"
+        )
+        let row = DraftCheckpointRow(
+            id: UUID(), orgID: UUID(), propertyID: UUID(), sessionID: UUID(),
+            snapshotKind: "draft", snapshotSchemaVersion: 1,
+            sessionMetadataSchemaVersion: 1, trigger: "test", sessionStatus: "draft",
+            isSealed: false, exportedAt: nil, firstDeliveredAt: nil,
+            reExportExpiresAt: nil, payloadStorageBucket: "drafts",
+            payloadStoragePath: "test/snapshot.json", payloadByteSize: 123,
+            rawSessionJSONSHA256: "raw", snapshotPayloadSHA256: "payload",
+            manifest: DraftCheckpointManifest(media: [media], actor: actor),
+            shotCount: 1, issueCount: 0, guidedCount: 1, mediaManifestCount: 1,
+            missingLocalOriginalsCount: 0, supabaseStorageMetadataCount: 1,
+            createdBy: userID, updatedBy: userID,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(row)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["org_id"] as? String, row.orgID.uuidString)
+        XCTAssertEqual(object["payload_storage_path"] as? String, "test/snapshot.json")
+        let manifest = try XCTUnwrap(object["manifest"] as? [String: Any])
+        let encodedActor = try XCTUnwrap(manifest["actor"] as? [String: Any])
+        XCTAssertEqual(encodedActor["user_id"] as? String, userID.uuidString)
+        XCTAssertEqual(encodedActor["userId"] as? String, userID.uuidString)
+        XCTAssertEqual(encodedActor["email"] as? String, "tester@example.com")
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        XCTAssertEqual(try decoder.decode(DraftCheckpointRow.self, from: data), row)
+        XCTAssertEqual(try decoder.decode(AppState.SessionSnapshotUploadRow.self, from: data), row)
+    }
+
     func testDifferentAccountCannotStartDraftRecovery() async throws {
         try await assertRecoveryDeniedBeforeCheckpointLookup(
             signedInUserID: UUID(),
