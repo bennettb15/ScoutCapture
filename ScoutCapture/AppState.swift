@@ -5859,6 +5859,10 @@ final class AppState: ObservableObject {
     private let organizationAccessProjector: any OrganizationAccessProjecting
     private let draftMoveEligibility: any DraftMoveEligibilityChecking
     private let verifiedDraftCheckpointSelector: any VerifiedDraftCheckpointSelecting
+    private let shotLifecycleStoreOverride: (any ShotLifecycleStoring)?
+    private var shotLifecycleStore: any ShotLifecycleStoring {
+        shotLifecycleStoreOverride ?? localRepositoryComposition.shotLifecycleStore
+    }
     private let pendingExportDataPreparerOverride: (any PendingExportDataPreparing)?
     private var pendingExportDataPreparer: any PendingExportDataPreparing {
         pendingExportDataPreparerOverride ?? localRepositoryComposition.pendingExportDataPreparer
@@ -6213,6 +6217,10 @@ final class AppState: ObservableObject {
         localStore
     }
 
+    func makeShotLifecycleStore() -> any ShotLifecycleStoring {
+        shotLifecycleStore
+    }
+
     func makePendingExportDataPreparer() -> any PendingExportDataPreparing {
         pendingExportDataPreparer
     }
@@ -6446,6 +6454,7 @@ final class AppState: ObservableObject {
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         pendingExportDataPreparer: (any PendingExportDataPreparing)? = nil,
+        shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
         organizationCatalogStore: (any OrganizationCatalogStoring)? = nil,
@@ -6560,6 +6569,7 @@ final class AppState: ObservableObject {
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.pendingExportDataPreparerOverride = pendingExportDataPreparer
+        self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter
         self.organizationCatalogStoreOverride = organizationCatalogStore

@@ -1796,7 +1796,7 @@ struct ReportPhotoViewer: View {
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appState: AppState
-    private let localStore = LocalStore()
+    private var lifecycleStore: any ShotLifecycleStoring { appState.makeShotLifecycleStore() }
 
     // Physical device orientation (UI is portrait locked, we rotate the content ourselves)
     @State private var lastValidOrientation: UIDeviceOrientation = .portrait
@@ -2384,11 +2384,11 @@ struct ReportPhotoViewer: View {
 
     private func retireShot(_ shot: ShotMetadata, reason: String) {
         guard canShowLifecycleAction(for: shot) else {
-            presentLifecycleError(LocalStore.StoreError.shotLifecycleBlockedForSealedSession(shot.sessionID))
+            presentLifecycleError(LocalStoreError.shotLifecycleBlockedForSealedSession(shot.sessionID))
             return
         }
         do {
-            _ = try localStore.retireShot(
+            _ = try lifecycleStore.retireShot(
                 propertyID: shot.propertyID,
                 sessionID: shot.sessionID,
                 shotID: shot.shotID,
@@ -2411,11 +2411,11 @@ struct ReportPhotoViewer: View {
 
     private func restoreShot(_ shot: ShotMetadata) {
         guard canShowLifecycleAction(for: shot) else {
-            presentLifecycleError(LocalStore.StoreError.shotLifecycleBlockedForSealedSession(shot.sessionID))
+            presentLifecycleError(LocalStoreError.shotLifecycleBlockedForSealedSession(shot.sessionID))
             return
         }
         do {
-            _ = try localStore.restoreRetiredShot(
+            _ = try lifecycleStore.restoreRetiredShot(
                 propertyID: shot.propertyID,
                 sessionID: shot.sessionID,
                 shotID: shot.shotID
@@ -2437,13 +2437,13 @@ struct ReportPhotoViewer: View {
     private func retireMatchingGuidedItemIfNeeded(for shot: ShotMetadata, reason: String) {
         guard shot.isGuided else { return }
         do {
-            let guided = try localStore.fetchGuidedShots(propertyID: shot.propertyID)
+            let guided = try lifecycleStore.fetchGuidedShots(propertyID: shot.propertyID)
             guard let matching = guided.first(where: { guidedShot in
                 guidedShot.shot?.id == shot.shotID ||
                 guidedShot.id == shot.shotID ||
                 guidedKey(guidedShot) == shot.shotKey
             }) else { return }
-            _ = try localStore.retireGuidedShot(
+            _ = try lifecycleStore.retireGuidedShot(
                 propertyID: shot.propertyID,
                 sessionID: shot.sessionID,
                 guidedShotID: matching.id,
@@ -2458,13 +2458,13 @@ struct ReportPhotoViewer: View {
     private func restoreMatchingGuidedItemIfNeeded(for shot: ShotMetadata) {
         guard shot.isGuided else { return }
         do {
-            let guided = try localStore.fetchGuidedShots(propertyID: shot.propertyID)
+            let guided = try lifecycleStore.fetchGuidedShots(propertyID: shot.propertyID)
             guard let matching = guided.first(where: { guidedShot in
                 guidedShot.shot?.id == shot.shotID ||
                 guidedShot.id == shot.shotID ||
                 guidedKey(guidedShot) == shot.shotKey
             }) else { return }
-            _ = try localStore.restoreRetiredGuidedShot(
+            _ = try lifecycleStore.restoreRetiredGuidedShot(
                 propertyID: shot.propertyID,
                 sessionID: shot.sessionID,
                 guidedShotID: matching.id
@@ -2489,7 +2489,7 @@ struct ReportPhotoViewer: View {
     }
 
     private func lifecycleErrorText(_ error: Error) -> String {
-        guard let storeError = error as? LocalStore.StoreError else {
+        guard let storeError = error as? LocalStoreError else {
             return error.localizedDescription
         }
         switch storeError {

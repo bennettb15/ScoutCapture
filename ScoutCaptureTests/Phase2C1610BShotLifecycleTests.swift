@@ -1447,6 +1447,7 @@ final class Phase2C1610BShotLifecycleTests: XCTestCase {
     @MainActor
     func testRetireMissingShotAndBlankReasonAreBlocked() throws {
         let fixture = try makeLocalStoreFixture()
+        let lifecycle = LocalShotLifecycleStore(store: fixture.localStore)
         let existingShotID = UUID()
         let missingShotID = UUID()
         try fixture.localStore.upsertShot(
@@ -1461,11 +1462,11 @@ final class Phase2C1610BShotLifecycleTests: XCTestCase {
         )
 
         XCTAssertThrowsError(
-            try fixture.localStore.retireShot(
+            try lifecycle.retireShot(
                 propertyID: fixture.propertyID,
                 sessionID: fixture.sessionID,
                 shotID: missingShotID,
-                reason: "Duplicate"
+                reason: "Duplicate", retiredByUserID: nil
             )
         ) { error in
             guard case LocalStore.StoreError.shotNotFound(let blockedShotID) = error else {
@@ -1475,11 +1476,11 @@ final class Phase2C1610BShotLifecycleTests: XCTestCase {
         }
 
         XCTAssertThrowsError(
-            try fixture.localStore.retireShot(
+            try lifecycle.retireShot(
                 propertyID: fixture.propertyID,
                 sessionID: fixture.sessionID,
                 shotID: existingShotID,
-                reason: "   "
+                reason: "   ", retiredByUserID: nil
             )
         ) { error in
             guard case LocalStore.StoreError.shotLifecycleBlankReason = error else {
