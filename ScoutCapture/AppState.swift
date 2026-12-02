@@ -5910,6 +5910,7 @@ final class AppState: ObservableObject {
     private var sessionMetadataWriter: any SessionMetadataWriting {
         sessionMetadataWriterOverride ?? LocalSessionMetadataWriter(store: localStore)
     }
+    private let issueHistoryExportMapper: any IssueHistoryExportMapping
     private let sessionExportValidatorOverride: (any SessionExportValidating)?
     private var sessionExportValidator: any SessionExportValidating {
         sessionExportValidatorOverride ?? LocalSessionExportValidator(store: localStore)
@@ -6337,6 +6338,7 @@ final class AppState: ObservableObject {
         sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
         sessionMetadataReader: (any SessionMetadataReading)? = nil,
         sessionExportValidator: (any SessionExportValidating)? = nil,
+        issueHistoryExportMapper: any IssueHistoryExportMapping = IssueHistoryExportMapper(),
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
@@ -6444,6 +6446,7 @@ final class AppState: ObservableObject {
         self.sessionMetadataWriterOverride = sessionMetadataWriter
         self.sessionMetadataReaderOverride = sessionMetadataReader
         self.sessionExportValidatorOverride = sessionExportValidator
+        self.issueHistoryExportMapper = issueHistoryExportMapper
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.propertyCacheStoreOverride = propertyCacheStore
@@ -46277,7 +46280,7 @@ final class AppState: ObservableObject {
                 detailNote: reason,
                 shotKey: shot.shotKey,
                 historyEvents: observation.latestFieldResolutionSubmission.map {
-                    [localStore.exportHistoryEvent($0, observation: observation)]
+                    [issueHistoryExportMapper.exportHistoryEvent($0, observation: observation)]
                 } ?? []
             ))
         }

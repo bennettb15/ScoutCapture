@@ -100,3 +100,27 @@ final class IssueHistoryProjectorTests: XCTestCase {
         XCTAssertTrue(result.trade.isEmpty)
     }
 }
+
+final class IssueHistoryExportMapperTests: XCTestCase {
+    func testReasonEditPreservesAuditIdentityAndReportFields() {
+        let sessionID = UUID()
+        let shotID = UUID()
+        let event = ObservationHistoryEvent(
+            timestamp: Date(timeIntervalSince1970: 1_700_000_000), sessionID: sessionID,
+            kind: .reasonUpdated, beforeValue: "Old reason", afterValue: "New reason",
+            field: "reason", shotID: shotID
+        )
+        let observation = Observation(propertyID: UUID(), statement: "New reason")
+
+        let mapped = IssueHistoryExportMapper().exportHistoryEvent(event, observation: observation)
+
+        XCTAssertEqual(mapped.id, event.id)
+        XCTAssertEqual(mapped.timestamp, event.timestamp)
+        XCTAssertEqual(mapped.sessionId, sessionID)
+        XCTAssertEqual(mapped.type, "reason_updated")
+        XCTAssertEqual(mapped.details, [
+            "field": "reason", "oldReason": "Old reason",
+            "newReason": "New reason", "shotId": shotID.uuidString
+        ])
+    }
+}

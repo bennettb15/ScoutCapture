@@ -7501,49 +7501,7 @@ final class LocalStore {
     }
 
     func exportHistoryEvent(_ event: ObservationHistoryEvent, observation: Observation) -> IssueHistoryEvent {
-        var type: String
-        switch event.kind {
-        case .created:
-            type = "created"
-        case .captured:
-            type = "captured"
-        case .retake:
-            type = "retake"
-        case .reclassified:
-            type = "reclassify"
-        case .resolved:
-            type = "resolve"
-        case .pendingReview:
-            type = "pending_review"
-        case .reopened:
-            type = "reopened"
-        case .reasonUpdated:
-            type = "reason_updated"
-        case .titleUpdated:
-            type = "title_updated"
-        }
-
-        var details: [String: String] = [:]
-        if let field = trimmedNonEmpty(event.field) {
-            details["field"] = field
-        }
-        if let before = trimmedNonEmpty(event.beforeValue) {
-            details[event.kind == .reasonUpdated ? "oldReason" : "beforeValue"] = before
-        }
-        if let after = trimmedNonEmpty(event.afterValue) {
-            details[event.kind == .reasonUpdated ? "newReason" : "afterValue"] = after
-        }
-        if let shotID = event.shotID?.uuidString {
-            details["shotId"] = shotID
-        }
-
-        return IssueHistoryEvent(
-            id: event.id,
-            timestamp: event.timestamp,
-            sessionId: event.sessionID,
-            type: type,
-            details: details
-        )
+        IssueHistoryExportMapper().exportHistoryEvent(event, observation: observation)
     }
 
     private func normalizedPreviousReason(_ value: String?, from historyEvents: [IssueHistoryEvent]) -> String? {
