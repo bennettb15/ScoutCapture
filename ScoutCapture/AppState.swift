@@ -5778,6 +5778,7 @@ final class AppState: ObservableObject {
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
     private let backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding
+    private let backendBootstrapPlanner: any BackendBootstrapPlanning
     private var supabaseClient: SupabaseClient? {
         didSet {
             repositorySet = supabaseClient.map {
@@ -6263,6 +6264,7 @@ final class AppState: ObservableObject {
         supabaseConfigurationLoader: any SupabaseConfigurationLoading = SupabaseConfigurationLoader(),
         backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding = SupabaseBackendRuntimeBuilder(),
         backendFeatureFlagLoader: any BackendFeatureFlagLoading = BackendFeatureFlagLoader(),
+        backendBootstrapPlanner: any BackendBootstrapPlanning = BackendBootstrapPlanner(),
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
@@ -6322,6 +6324,7 @@ final class AppState: ObservableObject {
         self.injectedLocalStore = localStore
         self.repositorySetOverride = repositorySetOverride
         self.backendRuntimeBuilder = backendRuntimeBuilder
+        self.backendBootstrapPlanner = backendBootstrapPlanner
         self.userDefaults = userDefaults
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
             userDefaults: userDefaults,
@@ -6704,39 +6707,41 @@ final class AppState: ObservableObject {
     }
 
     private func prepareCollaborativeBackendBootstrap() {
-        guard backendFeatureFlags.supabaseEnabled else {
+        let disposition = backendBootstrapPlanner.disposition(
+            flags: backendFeatureFlags,
+            configuration: supabaseConfiguration,
+            hasAuthenticationOverride: authenticationRepositoryOverride != nil
+        )
+        switch disposition {
+        case .disabled:
             stopAllObservers()
             supabaseClient = nil
             isAuthenticationReady = true
             isOrganizationContextReady = true
             print("[Supabase] bootstrap skipped because supabase_enabled=false")
-            return
-        }
-
-        guard supabaseConfiguration.isConfigured, supabaseConfiguration.isApprovedV2BackendTarget else {
+        case .authenticationOnly:
             stopAllObservers()
             supabaseClient = nil
-            if authenticationRepositoryOverride != nil {
-                beginObservingAuthenticationState()
-                print("[Authentication] using injected repository without a backend client")
-                return
-            }
+            beginObservingAuthenticationState()
+            print("[Authentication] using injected repository without a backend client")
+        case .unavailable:
+            stopAllObservers()
+            supabaseClient = nil
             isAuthenticationReady = true
             isOrganizationContextReady = true
             print("[Supabase] bootstrap skipped because configuration is missing or targets an unapproved backend")
-            return
-        }
-
-        print(
-            "[Supabase] dev bootstrap enabled " +
-            "shadowWrite=\(backendFeatureFlags.shadowWriteEnabled) " +
-            "read=\(backendFeatureFlags.supabaseReadEnabled) " +
-            "propertyRead=\(backendFeatureFlags.supabasePropertyReadEnabled) " +
-            "mediaUpload=\(backendFeatureFlags.mediaSupabaseUploadEnabled)"
-        )
-        if let client = backendRuntimeBuilder.makeClient(configuration: supabaseConfiguration) {
-            supabaseClient = client
-            beginObservingAuthenticationState()
+        case .configured:
+            print(
+                "[Supabase] dev bootstrap enabled " +
+                "shadowWrite=\(backendFeatureFlags.shadowWriteEnabled) " +
+                "read=\(backendFeatureFlags.supabaseReadEnabled) " +
+                "propertyRead=\(backendFeatureFlags.supabasePropertyReadEnabled) " +
+                "mediaUpload=\(backendFeatureFlags.mediaSupabaseUploadEnabled)"
+            )
+            if let client = backendRuntimeBuilder.makeClient(configuration: supabaseConfiguration) {
+                supabaseClient = client
+                beginObservingAuthenticationState()
+            }
         }
     }
 

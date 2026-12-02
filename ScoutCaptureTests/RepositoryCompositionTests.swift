@@ -54,8 +54,41 @@ private final class RecordingBackendRuntimeBuilder: SupabaseBackendRuntimeBuildi
     }
 }
 
+private struct ForcedUnavailableBootstrapPlanner: BackendBootstrapPlanning {
+    func disposition(
+        flags: BackendFeatureFlags,
+        configuration: SupabaseRuntimeConfiguration,
+        hasAuthenticationOverride: Bool
+    ) -> BackendBootstrapDisposition { .unavailable }
+}
+
 @MainActor
 final class RepositoryCompositionTests: XCTestCase {
+    func testAppBootstrapUsesInjectedDecisionBeforeBuildingClient() throws {
+        let builder = RecordingBackendRuntimeBuilder()
+        let suite = "RepositoryBootstrapTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(true, forKey: "supabase_enabled")
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suite)),
+            userDefaults: defaults,
+            environment: [
+                "SCOUTCAPTURE_SUPABASE_URL": "http://127.0.0.1:54321",
+                "SCOUTCAPTURE_SUPABASE_ANON_KEY": "test-anon-key"
+            ],
+            backendRuntimeBuilder: builder,
+            backendBootstrapPlanner: ForcedUnavailableBootstrapPlanner(),
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        XCTAssertEqual(builder.clientBuildCount, 0)
+        XCTAssertEqual(builder.repositoryBuildCount, 0)
+        XCTAssertTrue(app.isAuthenticationReady)
+        XCTAssertTrue(app.isOrganizationContextReady)
+    }
+
     func testAppBootstrapUsesInjectedBackendRuntimeBuilder() throws {
         let builder = RecordingBackendRuntimeBuilder()
         let suite = "RepositoryBuilderTests-\(UUID().uuidString)"
