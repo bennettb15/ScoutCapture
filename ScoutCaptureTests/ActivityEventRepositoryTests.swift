@@ -1,6 +1,10 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class EmptyActivityTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
 @MainActor
 private final class FakeActivityEventRepository: ActivityEventRepository {
     var events: [ActivityEventRecord] = []
@@ -18,6 +22,27 @@ private final class FakeActivityEventRepository: ActivityEventRepository {
 
 @MainActor
 final class ActivityEventRepositoryTests: XCTestCase {
+    func testPropertyActivityRequiresSessionReaderInsteadOfCrashing() async throws {
+        let suite = "ActivityPropertyDependencyTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suite)),
+            userDefaults: defaults, environment: [:],
+            bundle: EmptyActivityTestBundle(),
+            activityEventRepository: FakeActivityEventRepository(),
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        do {
+            _ = try await app.fetchActivityFeed(orgID: UUID(), propertyID: UUID())
+            XCTFail("Property activity should require a session reader")
+        } catch let error as ActivityFeedReadError {
+            XCTAssertEqual(error, .missingSessionReader)
+        }
+    }
+
     func testInjectedRepositoryReadsAndWritesActivityWithoutSupabase() async throws {
         let repository = FakeActivityEventRepository()
         let orgID = UUID()

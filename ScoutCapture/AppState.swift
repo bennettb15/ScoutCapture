@@ -7641,7 +7641,10 @@ final class AppState: ObservableObject {
 
         let sessionIDFilterValues: [UUID]
         if let propertyID {
-            sessionIDFilterValues = try await sessionReadRepository!.ids(
+            guard let sessionReadRepository else {
+                throw ActivityFeedReadError.missingSessionReader
+            }
+            sessionIDFilterValues = try await sessionReadRepository.ids(
                 organizationID: orgID, propertyID: propertyID, sessionID: nil
             )
         } else {
