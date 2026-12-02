@@ -1,6 +1,23 @@
 import XCTest
 @testable import ScoutCapture
 
+private struct FixedBackendFeatureFlagLoader: BackendFeatureFlagLoading {
+    func load(
+        bundle: Bundle,
+        userDefaults: UserDefaults,
+        environment: [String: String],
+        allowSessionSnapshotEnvironmentOverride: Bool,
+        allowSessionSnapshotKillSwitchEnvironmentOverride: Bool
+    ) -> BackendFeatureFlags {
+        BackendFeatureFlags(
+            supabaseEnabled: false, shadowWriteEnabled: true,
+            supabaseReadEnabled: false, supabasePropertyReadEnabled: false,
+            mediaSupabaseUploadEnabled: false, syncDeltaEnabled: false,
+            sessionCoordinationEnabled: false
+        )
+    }
+}
+
 final class Phase2C08CutoverTests: XCTestCase {
     private func makeDefaultsSuite() -> UserDefaults {
         let suite = "Phase2C08CutoverTests-\(UUID().uuidString)"
@@ -14,6 +31,21 @@ final class Phase2C08CutoverTests: XCTestCase {
             .appendingPathComponent("ScoutCapture-2C08-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return root
+    }
+
+    func testAppStateAcceptsReplacementFeatureFlagLoader() throws {
+        let root = try makeTempStorageRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: makeDefaultsSuite(), environment: [:],
+            backendFeatureFlagLoader: FixedBackendFeatureFlagLoader(),
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        XCTAssertTrue(app.backendFeatureFlags.shadowWriteEnabled)
+        XCTAssertFalse(app.backendFeatureFlags.supabaseEnabled)
+        XCTAssertEqual(app.cutoverPhase, .phaseA)
     }
 
     func testCutoverPhaseDerivesPhaseA() {

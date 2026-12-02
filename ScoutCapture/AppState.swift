@@ -6262,6 +6262,7 @@ final class AppState: ObservableObject {
         repositorySetOverride: AppRepositorySet? = nil,
         supabaseConfigurationLoader: any SupabaseConfigurationLoading = SupabaseConfigurationLoader(),
         backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding = SupabaseBackendRuntimeBuilder(),
+        backendFeatureFlagLoader: any BackendFeatureFlagLoading = BackendFeatureFlagLoader(),
         propertyListRepository: (any PropertyListRepository)? = nil,
         propertyDeltaPlanner: any PropertyDeltaPlanning = PropertyDeltaPlanner(),
         propertyRefreshMerger: any PropertyRefreshMerging = PropertyRefreshMergeUseCase(),
@@ -6399,7 +6400,7 @@ final class AppState: ObservableObject {
             userDefaults: userDefaults,
             environment: environment
         )
-        self.backendFeatureFlags = BackendFeatureFlags.load(
+        self.backendFeatureFlags = backendFeatureFlagLoader.load(
             bundle: bundle,
             userDefaults: userDefaults,
             environment: environment,
