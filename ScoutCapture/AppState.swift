@@ -5935,6 +5935,10 @@ final class AppState: ObservableObject {
     private var shotStorageMetadataWriter: any ShotStorageMetadataWriting {
         shotStorageMetadataWriterOverride ?? LocalShotStorageMetadataWriter(store: localStore)
     }
+    private let guidedReferenceMergeStoreOverride: (any GuidedReferenceMergeStoring)?
+    private var guidedReferenceMergeStore: any GuidedReferenceMergeStoring {
+        guidedReferenceMergeStoreOverride ?? LocalGuidedReferenceMergeStore(store: localStore)
+    }
     private let fastRuntimeSideControlRowsReaderOverride: (any FastRuntimeSideControlRowsReading)?
     private var fastRuntimeSideControlRowsReader: any FastRuntimeSideControlRowsReading {
         fastRuntimeSideControlRowsReaderOverride ?? LocalFastRuntimeSideControlRowsReader(store: localStore)
@@ -6352,6 +6356,7 @@ final class AppState: ObservableObject {
         observationReferenceMerger: (any ObservationReferenceMerging)? = nil,
         portalPunchlistOverlayApplier: (any PortalPunchlistOverlayApplying)? = nil,
         fastRuntimeSideControlRowsReader: (any FastRuntimeSideControlRowsReading)? = nil,
+        guidedReferenceMergeStore: (any GuidedReferenceMergeStoring)? = nil,
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
         sessionMetadataReader: (any SessionMetadataReading)? = nil,
@@ -6464,6 +6469,7 @@ final class AppState: ObservableObject {
         self.observationReferenceMergerOverride = observationReferenceMerger
         self.portalPunchlistOverlayApplierOverride = portalPunchlistOverlayApplier
         self.fastRuntimeSideControlRowsReaderOverride = fastRuntimeSideControlRowsReader
+        self.guidedReferenceMergeStoreOverride = guidedReferenceMergeStore
         self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.sessionMetadataWriterOverride = sessionMetadataWriter
         self.sessionMetadataReaderOverride = sessionMetadataReader
@@ -51799,9 +51805,9 @@ final class AppState: ObservableObject {
             }
             .max { $0.startedAt < $1.startedAt }
         let preferredBaselineSessionID = properties.first(where: { $0.id == propertyID })?.baselineSessionID
-        let store = localStore
+        let store = guidedReferenceMergeStore
         return await Task.detached(priority: .userInitiated) {
-            (try? store.performFileIOSync {
+            (try? store.withSerializedAccess {
                 Self.mergeRemoteOrdinaryGuidedReferencesLocal(
                     remoteShots,
                     propertyID: propertyID,
@@ -51861,7 +51867,7 @@ final class AppState: ObservableObject {
         _ remoteShots: [RemoteShotMetadataRecord],
         propertyID: UUID,
         activeOrganizationID: UUID,
-        store: LocalStore,
+        store: any GuidedReferenceMergeStoring,
         baselineSession: Session?,
         preferredBaselineSessionID: UUID?
     ) -> Int {
