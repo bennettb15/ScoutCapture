@@ -58,6 +58,14 @@ final class FastLaneHistoricalReferenceResolverTests: XCTestCase {
         return original.path
     }
 
+    private func sources(store: LocalStore) -> FastLaneHistoricalReferenceSources {
+        FastLaneHistoricalReferenceSources(
+            sessions: LocalSessionCatalogReader(store: store),
+            metadata: LocalSessionMetadataReader(store: store),
+            files: LocalSessionFileLocator(store: store)
+        )
+    }
+
     private func guided(reference: String? = nil) -> GuidedShot {
         GuidedShot(
             title: "B1 N Overview", building: " B1 ", targetElevation: "North",
@@ -71,7 +79,7 @@ final class FastLaneHistoricalReferenceResolverTests: XCTestCase {
         let original = try addHistoricalPhoto(store: store, propertyID: propertyID, session: prior)
         let result = LocalFastLaneHistoricalReferenceResolver().historicalGuidedPath(
             for: guided(), propertyID: propertyID,
-            currentSessionID: current.id, localStore: store
+            currentSessionID: current.id, sources: sources(store: store)
         )
         XCTAssertEqual(result, original)
     }
@@ -82,7 +90,7 @@ final class FastLaneHistoricalReferenceResolverTests: XCTestCase {
         _ = try addHistoricalPhoto(store: store, propertyID: propertyID, session: prior)
         let result = LocalFastLaneHistoricalReferenceResolver().guidedPath(
             for: guided(reference: "/missing/replacement.jpg"),
-            propertyID: propertyID, currentSessionID: current.id, localStore: store,
+            propertyID: propertyID, currentSessionID: current.id, sources: sources(store: store),
             resolveLocalPath: { _ in nil }, belongsToCurrentSession: { _ in false }
         )
         XCTAssertNil(result)
@@ -105,7 +113,7 @@ final class FastLaneHistoricalReferenceResolverTests: XCTestCase {
         )
         let result = LocalFastLaneHistoricalReferenceResolver().observationPath(
             for: issue, propertyID: propertyID, currentSessionID: current.id,
-            localStore: store,
+            sources: sources(store: store),
             resolveLocalPath: { candidate in
                 candidate.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
             },

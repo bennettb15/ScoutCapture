@@ -2,12 +2,18 @@ import Foundation
 
 /// Chooses historical Guided and Active Issue images without making the camera
 /// view read completed-session metadata or decide reference precedence.
+struct FastLaneHistoricalReferenceSources {
+    let sessions: any SessionCatalogReading
+    let metadata: any SessionMetadataReading
+    let files: any SessionFileLocating
+}
+
 protocol FastLaneHistoricalReferenceResolving {
     func guidedPath(
         for shot: GuidedShot,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore,
+        sources: FastLaneHistoricalReferenceSources,
         resolveLocalPath: (String?) -> String?,
         belongsToCurrentSession: (String) -> Bool
     ) -> String?
@@ -16,14 +22,14 @@ protocol FastLaneHistoricalReferenceResolving {
         for shot: GuidedShot,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore
+        sources: FastLaneHistoricalReferenceSources
     ) -> String?
 
     func observationPath(
         for observation: Observation,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore,
+        sources: FastLaneHistoricalReferenceSources,
         resolveLocalPath: (String?) -> String?,
         belongsToCurrentSession: (String) -> Bool
     ) -> String?
@@ -36,7 +42,7 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
         for shot: GuidedShot,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore,
+        sources: FastLaneHistoricalReferenceSources,
         resolveLocalPath: (String?) -> String?,
         belongsToCurrentSession: (String) -> Bool
     ) -> String? {
@@ -52,7 +58,7 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
             for: shot,
             propertyID: propertyID,
             currentSessionID: currentSessionID,
-            localStore: localStore
+            sources: sources
         )
     }
 
@@ -60,7 +66,7 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
         for shot: GuidedShot,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore
+        sources: FastLaneHistoricalReferenceSources
     ) -> String? {
         let building = normalized(shot.building)
         let elevation = normalized(CanonicalElevation.normalize(shot.targetElevation ?? "") ?? shot.targetElevation)
@@ -68,7 +74,7 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
         let angle = max(1, shot.angleIndex ?? 1)
         guard !building.isEmpty, !elevation.isEmpty, !detail.isEmpty else { return nil }
 
-        let sessions = ((try? localStore.fetchSessions(propertyID: propertyID)) ?? [])
+        let sessions = ((try? sources.sessions.fetchSessions(propertyID: propertyID)) ?? [])
             .filter { $0.id != currentSessionID && $0.status == .completed && $0.deletedAt == nil }
             .sorted { lhs, rhs in
                 let left = lhs.endedAt ?? lhs.startedAt
@@ -77,11 +83,11 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
             }
 
         for session in sessions {
-            guard let metadata = try? localStore.loadSessionMetadata(
+            guard let metadata = try? sources.metadata.loadSessionMetadata(
                 propertyID: propertyID,
                 sessionID: session.id
             ) else { continue }
-            let sessionRoot = localStore.sessionFolderURL(propertyID: propertyID, sessionID: session.id)
+            let sessionRoot = sources.files.sessionFolderURL(propertyID: propertyID, sessionID: session.id)
             let match = metadata.shots
                 .filter { $0.isGuided && $0.issueID == nil }
                 .filter { candidate in
@@ -97,7 +103,7 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
                 .first
             guard let match else { continue }
             for relative in relativePathCandidates(for: match) {
-                if let resolved = localStore.resolveSessionRelativeFileURL(
+                if let resolved = sources.files.resolveSessionRelativeFileURL(
                     propertyID: propertyID,
                     sessionID: session.id,
                     relativePath: relative
@@ -115,7 +121,7 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
         for observation: Observation,
         propertyID: UUID,
         currentSessionID: UUID,
-        localStore: LocalStore,
+        sources: FastLaneHistoricalReferenceSources,
         resolveLocalPath: (String?) -> String?,
         belongsToCurrentSession: (String) -> Bool
     ) -> String? {
@@ -137,7 +143,7 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
                 for: shot,
                 propertyID: propertyID,
                 currentSessionID: currentSessionID,
-                localStore: localStore,
+                sources: sources,
                 resolveLocalPath: resolveLocalPath,
                 belongsToCurrentSession: belongsToCurrentSession
             )

@@ -6239,6 +6239,14 @@ final class AppState: ObservableObject {
         FastLaneImagePathSources(sessions: sessionCatalogReader, files: sessionFileLocator)
     }
 
+    func cameraHistoricalReferenceSources() -> FastLaneHistoricalReferenceSources {
+        FastLaneHistoricalReferenceSources(
+            sessions: sessionCatalogReader,
+            metadata: sessionMetadataReader,
+            files: sessionFileLocator
+        )
+    }
+
     var activeOrganization: ActiveOrganizationMembership? {
         organizationAccessProjector.decision(
             for: activeOrganizationID,

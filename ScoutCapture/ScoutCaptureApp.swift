@@ -19556,7 +19556,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             for: guidedShot,
             propertyID: context.propertyID,
             currentSessionID: context.sessionID,
-            localStore: appState.sharedLocalStore,
+            sources: appState.cameraHistoricalReferenceSources(),
             resolveLocalPath: fastLaneExistingLocalPath(_:),
             belongsToCurrentSession: fastLanePathBelongsToCurrentSession(_:)
         )
@@ -19567,7 +19567,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             for: guidedShot,
             propertyID: context.propertyID,
             currentSessionID: context.sessionID,
-            localStore: appState.sharedLocalStore
+            sources: appState.cameraHistoricalReferenceSources()
         )
     }
 
@@ -19576,7 +19576,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             for: observation,
             propertyID: context.propertyID,
             currentSessionID: context.sessionID,
-            localStore: appState.sharedLocalStore,
+            sources: appState.cameraHistoricalReferenceSources(),
             resolveLocalPath: fastLaneExistingLocalPath(_:),
             belongsToCurrentSession: fastLanePathBelongsToCurrentSession(_:)
         )
