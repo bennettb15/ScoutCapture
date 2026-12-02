@@ -39154,7 +39154,7 @@ final class AppState: ObservableObject {
     ) async {
         guard backendFeatureFlags.supabaseEnabled,
               let activeOrganizationID,
-              supabaseClient != nil else {
+              propertyStatusRepository != nil else {
             return
         }
         let requestedUserID = authenticatedSupabaseUser?.id
