@@ -113,6 +113,15 @@ final class RepositoryCompositionTests: XCTestCase {
         } catch AppState.LegacyMigrationStep2AError.missingStep2BFinalizeRepositories {
             // Finalize must not change a ledger or shot row without its adapters.
         }
+        let reportContext = ActiveCaptureContext(
+            sessionID: UUID(), propertyID: UUID(), orgID: UUID(),
+            sessionType: .fullDocumentation, ownerUserID: nil,
+            ownerEmail: nil, ownerDeviceID: nil, createdAt: Date(),
+            status: .completed, statusReason: nil
+        )
+        let dryRun = await app.runFastRuntimeReportPackageDryRun(context: reportContext)
+        XCTAssertFalse(dryRun.isValid)
+        XCTAssertTrue(dryRun.missingFields.contains("missing_report_package_repositories"))
     }
 
     func testAppBootstrapUsesInjectedDecisionBeforeBuildingClient() throws {

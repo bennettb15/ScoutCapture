@@ -44543,18 +44543,24 @@ final class AppState: ObservableObject {
     ) async -> FastRuntimeReportPackageDryRunResult {
         let startedAt = Date()
         guard backendFeatureFlags.supabaseEnabled,
-              reportPackageRepository != nil else {
+              reportPackageRepository != nil,
+              let propertyStatusRepository,
+              sessionReadRepository != nil,
+              shotReadRepository != nil,
+              shotWriteRepository != nil,
+              mediaTransferRepository != nil,
+              draftCheckpointRepository != nil else {
             return makeFastRuntimeReportPackageDryRunBlockedResult(
                 startedAt: startedAt,
                 propertyID: propertyID,
                 sessionID: nil,
                 sessionType: sessionType,
-                reason: "missing_supabase_client"
+                reason: "missing_report_package_repositories"
             )
         }
 
         do {
-            let statuses = try await propertyStatusRepository?.status(propertyID: propertyID)
+            let statuses = try await propertyStatusRepository.status(propertyID: propertyID)
                 .map { [$0] } ?? []
             guard let status = statuses.first,
                   let sessionID = status.pendingExportSessionID else {
@@ -45170,14 +45176,20 @@ final class AppState: ObservableObject {
     ) async -> FastRuntimeReportPackageDryRunResult {
         let startedAt = Date()
         guard backendFeatureFlags.supabaseEnabled,
-              reportPackageRepository != nil else {
+              let reportPackageRepository,
+              let sessionReadRepository,
+              let propertyStatusRepository,
+              let shotReadRepository,
+              shotWriteRepository != nil,
+              let mediaTransferRepository,
+              let draftCheckpointRepository else {
             return makeFastRuntimeReportPackageDryRunBlockedResult(
                 startedAt: startedAt,
                 propertyID: propertyID,
                 sessionID: sessionID,
                 sessionType: sessionType,
                 orgID: contextOrgID,
-                reason: "missing_supabase_client"
+                reason: "missing_report_package_repositories"
             )
         }
 
@@ -45189,11 +45201,11 @@ final class AppState: ObservableObject {
         var shotResults: [FastRuntimeReportPackageDryRunShot] = []
 
         do {
-            let remoteSession = try await sessionReadRepository!.reportSession(sessionID: sessionID, propertyID: propertyID)
+            let remoteSession = try await sessionReadRepository.reportSession(sessionID: sessionID, propertyID: propertyID)
             let sessions = remoteSession.map { [$0] } ?? []
-            let statusRows = try await propertyStatusRepository?.status(propertyID: propertyID)
+            let statusRows = try await propertyStatusRepository.status(propertyID: propertyID)
                 .map { [$0] } ?? []
-            var shots = try await fetchFastRuntimeReportPackageShots(
+            var shots = try await shotReadRepository.reportPackageShots(
                 propertyID: propertyID,
                 sessionID: sessionID
             )
@@ -45207,26 +45219,26 @@ final class AppState: ObservableObject {
                 )
                 if didRepairCaptureKinds {
                     warnings.append("shot_capture_kind_repaired")
-                    shots = try await fetchFastRuntimeReportPackageShots(
+                    shots = try await shotReadRepository.reportPackageShots(
                         propertyID: propertyID,
                         sessionID: sessionID
                     )
                 }
             }
             do {
-                sideEffectCounts["session_snapshots"] = try await draftCheckpointRepository?.count(
+                sideEffectCounts["session_snapshots"] = try await draftCheckpointRepository.count(
                     sessionID: sessionID
-                ) ?? 0
+                )
             } catch {
                 warnings.append("session_snapshots=server_owned_not_read_by_mobile")
             }
             do {
-                sideEffectCounts["report_packages"] = try await reportPackageRepository!.packageCount(sessionID: sessionID)
+                sideEffectCounts["report_packages"] = try await reportPackageRepository.packageCount(sessionID: sessionID)
             } catch {
                 warnings.append("report_packages=server_owned_not_read_by_mobile")
             }
             do {
-                sideEffectCounts["report_package_files"] = try await reportPackageRepository!.packageFileCount(sessionID: sessionID)
+                sideEffectCounts["report_package_files"] = try await reportPackageRepository.packageFileCount(sessionID: sessionID)
             } catch {
                 warnings.append("report_package_files=server_owned_not_read_by_mobile")
             }
@@ -45295,7 +45307,7 @@ final class AppState: ObservableObject {
                 }
                 if let bucket, let path {
                     do {
-                        let data = try await mediaTransferRepository!.download(bucket: bucket, path: path)
+                        let data = try await mediaTransferRepository.download(bucket: bucket, path: path)
                         storageObjectExists = true
                         storageByteSize = data.count
                         storageObjectCount += 1
@@ -45735,13 +45747,6 @@ final class AppState: ObservableObject {
             imageHeight: shot.imageHeight
         )
         return metadata
-    }
-
-    private func fetchFastRuntimeReportPackageShots(
-        propertyID: UUID,
-        sessionID: UUID
-    ) async throws -> [ShotStorageReadRecord] {
-        try await shotReadRepository!.reportPackageShots(propertyID: propertyID, sessionID: sessionID)
     }
 
     private func repairFastRuntimeReportRemoteShotCaptureKindsIfNeeded(
