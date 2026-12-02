@@ -1,6 +1,15 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class RecordingSessionExportValidator: SessionExportValidating {
+    private(set) var phases: [String] = []
+
+    func isExportValid(_ metadata: SessionMetadata, phase: String) -> Bool {
+        phases.append(phase)
+        return false
+    }
+}
+
 final class Phase2C20ACompletenessGatesTests: XCTestCase {
     private func makeTempStorageRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory
@@ -14,7 +23,8 @@ final class Phase2C20ACompletenessGatesTests: XCTestCase {
         isSealed: Bool = true,
         firstDeliveredAt: Date? = nil,
         reExportExpiresAt: Date? = nil,
-        exportedAt: Date? = nil
+        exportedAt: Date? = nil,
+        exportValidator: (any SessionExportValidating)? = nil
     ) throws -> (store: LocalStore, appState: AppState, root: URL, property: Property, session: Session) {
         let root = try makeTempStorageRoot()
         let store = LocalStore(testStorageRootURL: root)
@@ -34,8 +44,21 @@ final class Phase2C20ACompletenessGatesTests: XCTestCase {
             )
         )
         let defaults = UserDefaults(suiteName: "ScoutCapture-2C20A-\(UUID().uuidString)") ?? .standard
-        let appState = AppState(localStore: store, userDefaults: defaults, disableCloudBackupForTests: true)
+        let appState = AppState(localStore: store, userDefaults: defaults, sessionExportValidator: exportValidator, disableCloudBackupForTests: true)
         return (store, appState, root, property, session)
+    }
+
+    func testCompletenessDiagnosticsUseInjectedExportValidator() throws {
+        let validator = RecordingSessionExportValidator()
+        let fixture = try makeFixture(exportValidator: validator)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.store.ensureSessionMetadata(for: fixture.session)
+
+        let report = fixture.appState.inspectCompletenessGates()
+
+        XCTAssertEqual(validator.phases, ["completeness_diagnostics"])
+        XCTAssertEqual(report.exportCompleteSessionCount, 0)
+        XCTAssertTrue(report.diagnosticOnlyRows.contains { $0.reason == "export_validation_failed" })
     }
 
     private func makeShot(

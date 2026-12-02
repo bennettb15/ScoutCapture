@@ -5910,6 +5910,10 @@ final class AppState: ObservableObject {
     private var sessionMetadataWriter: any SessionMetadataWriting {
         sessionMetadataWriterOverride ?? LocalSessionMetadataWriter(store: localStore)
     }
+    private let sessionExportValidatorOverride: (any SessionExportValidating)?
+    private var sessionExportValidator: any SessionExportValidating {
+        sessionExportValidatorOverride ?? LocalSessionExportValidator(store: localStore)
+    }
     private let sessionMetadataReaderOverride: (any SessionMetadataReading)?
     private var sessionMetadataReader: any SessionMetadataReading {
         sessionMetadataReaderOverride ?? LocalSessionMetadataReader(store: localStore)
@@ -6332,6 +6336,7 @@ final class AppState: ObservableObject {
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
         sessionMetadataReader: (any SessionMetadataReading)? = nil,
+        sessionExportValidator: (any SessionExportValidating)? = nil,
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
@@ -6438,6 +6443,7 @@ final class AppState: ObservableObject {
         self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.sessionMetadataWriterOverride = sessionMetadataWriter
         self.sessionMetadataReaderOverride = sessionMetadataReader
+        self.sessionExportValidatorOverride = sessionExportValidator
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.propertyCacheStoreOverride = propertyCacheStore
@@ -19342,11 +19348,10 @@ final class AppState: ObservableObject {
                 var sessionExportBlockers: [String] = []
                 var exportValidationMetadata = metadata
                 exportValidationMetadata.shots = metadata.shots.filter(\.shouldAppearInDefaultExports)
-                let validationReport = localStore.validateExport(
+                if !sessionExportValidator.isExportValid(
                     exportValidationMetadata,
                     phase: "completeness_diagnostics"
-                )
-                if !validationReport.passed {
+                ) {
                     sessionExportBlockers.append("export_validation_failed")
                 }
                 if session.status != .completed || !session.isSealed {
