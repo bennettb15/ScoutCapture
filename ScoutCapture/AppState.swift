@@ -5935,6 +5935,10 @@ final class AppState: ObservableObject {
     private var shotStorageMetadataWriter: any ShotStorageMetadataWriting {
         shotStorageMetadataWriterOverride ?? LocalShotStorageMetadataWriter(store: localStore)
     }
+    private let fastRuntimeSideControlRowsReaderOverride: (any FastRuntimeSideControlRowsReading)?
+    private var fastRuntimeSideControlRowsReader: any FastRuntimeSideControlRowsReading {
+        fastRuntimeSideControlRowsReaderOverride ?? LocalFastRuntimeSideControlRowsReader(store: localStore)
+    }
     private let portalPunchlistOverlayApplierOverride: (any PortalPunchlistOverlayApplying)?
     private var portalPunchlistOverlayApplier: any PortalPunchlistOverlayApplying {
         portalPunchlistOverlayApplierOverride ?? LocalPortalPunchlistOverlayApplier(store: localStore)
@@ -6347,6 +6351,7 @@ final class AppState: ObservableObject {
         observationCatalogWriter: (any ObservationCatalogWriting)? = nil,
         observationReferenceMerger: (any ObservationReferenceMerging)? = nil,
         portalPunchlistOverlayApplier: (any PortalPunchlistOverlayApplying)? = nil,
+        fastRuntimeSideControlRowsReader: (any FastRuntimeSideControlRowsReading)? = nil,
         sessionCatalogWriter: (any SessionCatalogWriting)? = nil,
         sessionMetadataWriter: (any SessionMetadataWriting)? = nil,
         sessionMetadataReader: (any SessionMetadataReading)? = nil,
@@ -6458,6 +6463,7 @@ final class AppState: ObservableObject {
         self.observationCatalogWriterOverride = observationCatalogWriter
         self.observationReferenceMergerOverride = observationReferenceMerger
         self.portalPunchlistOverlayApplierOverride = portalPunchlistOverlayApplier
+        self.fastRuntimeSideControlRowsReaderOverride = fastRuntimeSideControlRowsReader
         self.sessionCatalogWriterOverride = sessionCatalogWriter
         self.sessionMetadataWriterOverride = sessionMetadataWriter
         self.sessionMetadataReaderOverride = sessionMetadataReader
@@ -54960,10 +54966,12 @@ final class AppState: ObservableObject {
         let previousRetiredByID = priorPayload.retiredGuidedShots.reduce(into: [UUID: GuidedShot]()) {
             $0[$1.id] = $1
         }
-        let store = localStore
+        let rowReader = fastRuntimeSideControlRowsReader
         return await Task.detached(priority: .userInitiated) {
-            (try? store.performFileIOSync {
-                let observations = ((try? store.fetchObservations(propertyID: propertyID)) ?? [])
+                let currentRows = rowReader.fetchCurrentRows(
+                    propertyID: propertyID, includeGuided: sessionType != .punchlistVisit
+                )
+                let observations = currentRows.observations
                     .sorted { lhs, rhs in
                         if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
                         return lhs.id.uuidString < rhs.id.uuidString
@@ -54979,7 +54987,7 @@ final class AppState: ObservableObject {
                         retiredGuidedShots: []
                     )
                 }
-                let rows = ((try? store.fetchGuidedShotsForFastCapture(propertyID: propertyID)) ?? [])
+                let rows = currentRows.guidedShots
                     .filter { guided in
                         guard let shotID = guided.shot?.id else { return true }
                         return !otherDraftShotIDs.contains(shotID)
@@ -55008,7 +55016,6 @@ final class AppState: ObservableObject {
                             return row
                         }
                 )
-            }) ?? .empty
         }.value
     }
 

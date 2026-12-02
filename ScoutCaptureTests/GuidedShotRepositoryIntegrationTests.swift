@@ -40,8 +40,50 @@ private final class RecordingGuidedShotRepository: GuidedShotRepository {
     }
 }
 
+private struct StaticSideControlRowsReader: FastRuntimeSideControlRowsReading {
+    let propertyID: UUID
+    let guidedShot: GuidedShot
+
+    func fetchCurrentRows(propertyID: UUID, includeGuided: Bool) -> FastRuntimeSideControlRows {
+        guard propertyID == self.propertyID else { return .empty }
+        return FastRuntimeSideControlRows(observations: [], guidedShots: includeGuided ? [guidedShot] : [])
+    }
+}
+
 @MainActor
 final class GuidedShotRepositoryIntegrationTests: XCTestCase {
+    func testAsyncCameraRowsUseInjectedBackgroundReader() async throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("SideControlRows-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "SideControlRows-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "supabase_enabled")
+        let store = LocalStore(testStorageRootURL: root)
+        let organization = try store.createOrganization(Organization(name: "Rows Org"))
+        let property = try store.createProperty(Property(orgId: organization.id, name: "Rows Property"))
+        let guidedShot = GuidedShot(title: "Injected camera row")
+        let reader = StaticSideControlRowsReader(propertyID: property.id, guidedShot: guidedShot)
+        let app = AppState(
+            localStore: store, userDefaults: defaults, fastRuntimeSideControlRowsReader: reader,
+            environment: [:], disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        app.refreshProperties()
+        app._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(id: organization.id, name: organization.name, role: "owner")],
+            activeOrganizationID: organization.id, ready: true
+        )
+
+        let payload = await app.fastRuntimePreviewSideControlPayloadFromCurrentRowsAsync(
+            propertyID: property.id, sessionType: .fullDocumentation,
+            currentSessionID: nil, priorPayload: .empty
+        )
+
+        XCTAssertEqual(payload.guidedShots.map(\.id), [guidedShot.id])
+    }
+
     func testAppStateCountsAndSkipUseSameInjectedGuidedRepository() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ScoutCapture-GuidedRepository-\(UUID().uuidString)", isDirectory: true)
