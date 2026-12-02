@@ -5743,6 +5743,7 @@ final class AppState: ObservableObject {
 
     private let injectedLocalStore: LocalStore?
     private lazy var localStore: LocalStore = injectedLocalStore ?? LocalStore()
+    private lazy var localRepositoryComposition = LocalRepositoryComposition(store: localStore)
     private let backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding
     private let backendBootstrapPlanner: any BackendBootstrapPlanning
     private let authenticationDiagnosticReader: any AuthenticationDiagnosticReading
@@ -5860,31 +5861,31 @@ final class AppState: ObservableObject {
     private let verifiedDraftCheckpointSelector: any VerifiedDraftCheckpointSelecting
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
-        propertyCacheStoreOverride ?? LocalPropertyCacheStore(store: localStore)
+        propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
     }
     private let propertyCatalogWriterOverride: (any PropertyCatalogWriting)?
     private var propertyCatalogWriter: any PropertyCatalogWriting {
-        propertyCatalogWriterOverride ?? LocalPropertyCatalogWriter(store: localStore)
+        propertyCatalogWriterOverride ?? localRepositoryComposition.propertyCatalogWriter
     }
     private let organizationCatalogStoreOverride: (any OrganizationCatalogStoring)?
     private var organizationCatalogStore: any OrganizationCatalogStoring {
-        organizationCatalogStoreOverride ?? LocalOrganizationCatalogStore(store: localStore)
+        organizationCatalogStoreOverride ?? localRepositoryComposition.organizationCatalogStore
     }
     private let legacyMigrationLedgerStoreOverride: (any LegacyMigrationLedgerStoring)?
     private var legacyMigrationLedgerStore: any LegacyMigrationLedgerStoring {
-        legacyMigrationLedgerStoreOverride ?? LocalLegacyMigrationLedgerStore(store: localStore)
+        legacyMigrationLedgerStoreOverride ?? localRepositoryComposition.legacyMigrationLedgerStore
     }
     private let sessionFileLocatorOverride: (any SessionFileLocating)?
     private var sessionFileLocator: any SessionFileLocating {
-        sessionFileLocatorOverride ?? LocalSessionFileLocator(store: localStore)
+        sessionFileLocatorOverride ?? localRepositoryComposition.sessionFileLocator
     }
     private let propertyDeltaLocalRepositoryOverride: (any PropertyDeltaLocalRepository)?
     private var propertyDeltaLocalRepository: any PropertyDeltaLocalRepository {
-        propertyDeltaLocalRepositoryOverride ?? LocalStorePropertyDeltaRepository(store: localStore)
+        propertyDeltaLocalRepositoryOverride ?? localRepositoryComposition.propertyDeltaLocalRepository
     }
     private let guidedShotRepositoryOverride: (any GuidedShotRepository)?
     private var guidedShotRepository: any GuidedShotRepository {
-        guidedShotRepositoryOverride ?? LocalStoreGuidedShotRepository(store: localStore)
+        guidedShotRepositoryOverride ?? localRepositoryComposition.guidedShotRepository
     }
     private let guidedSkipEditorOverride: (any GuidedSkipEditing)?
     private var guidedSkipEditor: any GuidedSkipEditing {
@@ -5896,88 +5897,88 @@ final class AppState: ObservableObject {
     }
     private let guidedReclassificationEditorOverride: (any GuidedReclassificationEditing)?
     private var guidedReclassificationEditor: any GuidedReclassificationEditing {
-        guidedReclassificationEditorOverride ?? LocalGuidedReclassificationEditor(store: localStore)
+        guidedReclassificationEditorOverride ?? localRepositoryComposition.guidedReclassificationEditor
     }
     private let issueReclassificationEditorOverride: (any IssueReclassificationEditing)?
     private var issueReclassificationEditor: any IssueReclassificationEditing {
-        issueReclassificationEditorOverride ?? LocalIssueReclassificationEditor(store: localStore)
+        issueReclassificationEditorOverride ?? localRepositoryComposition.issueReclassificationEditor
     }
     private let sessionCatalogWriterOverride: (any SessionCatalogWriting)?
     private var sessionCatalogWriter: any SessionCatalogWriting {
-        sessionCatalogWriterOverride ?? LocalSessionCatalogWriter(store: localStore)
+        sessionCatalogWriterOverride ?? localRepositoryComposition.sessionCatalogWriter
     }
     private let sessionMetadataWriterOverride: (any SessionMetadataWriting)?
     private var sessionMetadataWriter: any SessionMetadataWriting {
-        sessionMetadataWriterOverride ?? LocalSessionMetadataWriter(store: localStore)
+        sessionMetadataWriterOverride ?? localRepositoryComposition.sessionMetadataWriter
     }
     private let issueHistoryExportMapper: any IssueHistoryExportMapping
     private let localDataLifecycleOverride: (any LocalDataLifecycleManaging)?
     private var localDataLifecycle: any LocalDataLifecycleManaging {
-        localDataLifecycleOverride ?? LocalStoreDataLifecycleManager(store: localStore)
+        localDataLifecycleOverride ?? localRepositoryComposition.localDataLifecycle
     }
     private let sessionMediaMaintenanceOverride: (any SessionMediaMaintaining)?
     private var sessionMediaMaintenance: any SessionMediaMaintaining {
-        sessionMediaMaintenanceOverride ?? LocalSessionMediaMaintenance(store: localStore)
+        sessionMediaMaintenanceOverride ?? localRepositoryComposition.sessionMediaMaintenance
     }
     private let sessionExportValidatorOverride: (any SessionExportValidating)?
     private var sessionExportValidator: any SessionExportValidating {
-        sessionExportValidatorOverride ?? LocalSessionExportValidator(store: localStore)
+        sessionExportValidatorOverride ?? localRepositoryComposition.sessionExportValidator
     }
     private let sessionMetadataReaderOverride: (any SessionMetadataReading)?
     private var sessionMetadataReader: any SessionMetadataReading {
-        sessionMetadataReaderOverride ?? LocalSessionMetadataReader(store: localStore)
+        sessionMetadataReaderOverride ?? localRepositoryComposition.sessionMetadataReader
     }
     private let capturedShotMetadataWriterOverride: (any CapturedShotMetadataWriting)?
     private var capturedShotMetadataWriter: any CapturedShotMetadataWriting {
-        capturedShotMetadataWriterOverride ?? LocalCapturedShotMetadataWriter(store: localStore)
+        capturedShotMetadataWriterOverride ?? localRepositoryComposition.capturedShotMetadataWriter
     }
     private let shotStorageMetadataWriterOverride: (any ShotStorageMetadataWriting)?
     private var shotStorageMetadataWriter: any ShotStorageMetadataWriting {
-        shotStorageMetadataWriterOverride ?? LocalShotStorageMetadataWriter(store: localStore)
+        shotStorageMetadataWriterOverride ?? localRepositoryComposition.shotStorageMetadataWriter
     }
     private let guidedReferenceMergeStoreOverride: (any GuidedReferenceMergeStoring)?
     private var guidedReferenceMergeStore: any GuidedReferenceMergeStoring {
-        guidedReferenceMergeStoreOverride ?? LocalGuidedReferenceMergeStore(store: localStore)
+        guidedReferenceMergeStoreOverride ?? localRepositoryComposition.guidedReferenceMergeStore
     }
     private let fastRuntimeSideControlRowsReaderOverride: (any FastRuntimeSideControlRowsReading)?
     private var fastRuntimeSideControlRowsReader: any FastRuntimeSideControlRowsReading {
-        fastRuntimeSideControlRowsReaderOverride ?? LocalFastRuntimeSideControlRowsReader(store: localStore)
+        fastRuntimeSideControlRowsReaderOverride ?? localRepositoryComposition.fastRuntimeSideControlRowsReader
     }
     private let portalPunchlistOverlayApplierOverride: (any PortalPunchlistOverlayApplying)?
     private var portalPunchlistOverlayApplier: any PortalPunchlistOverlayApplying {
-        portalPunchlistOverlayApplierOverride ?? LocalPortalPunchlistOverlayApplier(store: localStore)
+        portalPunchlistOverlayApplierOverride ?? localRepositoryComposition.portalPunchlistOverlayApplier
     }
     private let observationReferenceMergerOverride: (any ObservationReferenceMerging)?
     private var observationReferenceMerger: any ObservationReferenceMerging {
-        observationReferenceMergerOverride ?? LocalObservationReferenceMerger(store: localStore)
+        observationReferenceMergerOverride ?? localRepositoryComposition.observationReferenceMerger
     }
     private let observationCatalogWriterOverride: (any ObservationCatalogWriting)?
     private var observationCatalogWriter: any ObservationCatalogWriting {
-        observationCatalogWriterOverride ?? LocalObservationCatalogWriter(store: localStore)
+        observationCatalogWriterOverride ?? localRepositoryComposition.observationCatalogWriter
     }
     private let observationCatalogReaderOverride: (any ObservationCatalogReading)?
     private var observationCatalogReader: any ObservationCatalogReading {
-        observationCatalogReaderOverride ?? LocalObservationCatalogReader(store: localStore)
+        observationCatalogReaderOverride ?? localRepositoryComposition.observationCatalogReader
     }
     private let sessionCatalogReaderOverride: (any SessionCatalogReading)?
     private var sessionCatalogReader: any SessionCatalogReading {
-        sessionCatalogReaderOverride ?? LocalSessionCatalogReader(store: localStore)
+        sessionCatalogReaderOverride ?? localRepositoryComposition.sessionCatalogReader
     }
     private let sessionArchiveReaderOverride: (any SessionArchiveReading)?
     private var sessionArchiveReader: any SessionArchiveReading {
-        sessionArchiveReaderOverride ?? LocalSessionArchiveReader(store: localStore)
+        sessionArchiveReaderOverride ?? localRepositoryComposition.sessionArchiveReader
     }
     private let sessionArchiveSnapshotStoreOverride: (any SessionArchiveSnapshotStoring)?
     private var sessionArchiveSnapshotStore: any SessionArchiveSnapshotStoring {
-        sessionArchiveSnapshotStoreOverride ?? LocalSessionArchiveSnapshotStore(store: localStore)
+        sessionArchiveSnapshotStoreOverride ?? localRepositoryComposition.sessionArchiveSnapshotStore
     }
     private let snapshotUploadWorkStoreOverride: (any SnapshotUploadWorkStoring)?
     private var snapshotUploadWorkStore: any SnapshotUploadWorkStoring {
-        snapshotUploadWorkStoreOverride ?? LocalSnapshotUploadWorkStore(store: localStore)
+        snapshotUploadWorkStoreOverride ?? localRepositoryComposition.snapshotUploadWorkStore
     }
     private let offlineMutationQueueStoreOverride: (any OfflineMutationQueueStoring)?
     private var offlineMutationQueueStore: any OfflineMutationQueueStoring {
-        offlineMutationQueueStoreOverride ?? LocalOfflineMutationQueueStore(store: localStore)
+        offlineMutationQueueStoreOverride ?? localRepositoryComposition.offlineMutationQueueStore
     }
     private let userDefaults: UserDefaults
     private let selectionPreferenceStore: any SelectionPreferenceStoring
@@ -5996,10 +5997,10 @@ final class AppState: ObservableObject {
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
     private let downloadedMediaFileStore: any DownloadedMediaFileStoring
     private var mediaRecoveryLocalFileResolver: any MediaRecoveryLocalFileResolving {
-        mediaRecoveryLocalFileResolverOverride ?? LocalMediaRecoveryFileResolver(store: localStore)
+        mediaRecoveryLocalFileResolverOverride ?? localRepositoryComposition.mediaRecoveryLocalFileResolver
     }
     private var fastRuntimeOriginalFileHandler: any FastRuntimeOriginalFileHandling {
-        fastRuntimeOriginalFileHandlerOverride ?? LocalFastRuntimeOriginalFileHandler(store: localStore)
+        fastRuntimeOriginalFileHandlerOverride ?? localRepositoryComposition.fastRuntimeOriginalFileHandler
     }
     private let cachedDeviceIdentifier: String
     private let backupManager: (any BackupManaging)?
