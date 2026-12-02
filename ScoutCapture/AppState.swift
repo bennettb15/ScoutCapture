@@ -5907,6 +5907,7 @@ final class AppState: ObservableObject {
     private let verifiedSnapshotShotSetStore: any VerifiedSnapshotShotSetStoring
     private let propertyActivationTracker: any PropertyActivationTracking
     private let draftCheckpointFingerprintStore: any DraftCheckpointFingerprintStoring
+    private let snapshotModeReceiptStore: any SnapshotModeReceiptStoring
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
@@ -6268,6 +6269,7 @@ final class AppState: ObservableObject {
         verifiedSnapshotShotSetStore: (any VerifiedSnapshotShotSetStoring)? = nil,
         propertyActivationTracker: (any PropertyActivationTracking)? = nil,
         draftCheckpointFingerprintStore: (any DraftCheckpointFingerprintStoring)? = nil,
+        snapshotModeReceiptStore: (any SnapshotModeReceiptStoring)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
@@ -6356,6 +6358,8 @@ final class AppState: ObservableObject {
             ?? UserDefaultsPropertyActivationTracker(userDefaults: userDefaults)
         self.draftCheckpointFingerprintStore = draftCheckpointFingerprintStore
             ?? UserDefaultsDraftCheckpointFingerprintStore(userDefaults: userDefaults)
+        self.snapshotModeReceiptStore = snapshotModeReceiptStore
+            ?? UserDefaultsSnapshotModeReceiptStore(userDefaults: userDefaults)
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
@@ -16623,8 +16627,7 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID,
         checkedAt: Date
     ) async throws {
-        let receiptKey = "scout.snapshotSessionModes.v5.\(propertyID.uuidString)"
-        if userDefaults.string(forKey: receiptKey) == firstCandidate.row.id.uuidString { return }
+        if snapshotModeReceiptStore.load(propertyID: propertyID) == firstCandidate.row.id { return }
         var seenSessionIDs = Set<UUID>()
         var missingLocalSession = false
         var page = rows
@@ -16663,7 +16666,9 @@ final class AppState: ObservableObject {
                     metadata.fullDocumentationMode == .completeCapture {
                     reloadSessionCache(for: propertyID)
                     if !missingLocalSession {
-                        userDefaults.set(firstCandidate.row.id.uuidString, forKey: receiptKey)
+                        snapshotModeReceiptStore.save(
+                            snapshotID: firstCandidate.row.id, propertyID: propertyID
+                        )
                     }
                     return
                 }
@@ -16700,8 +16705,7 @@ final class AppState: ObservableObject {
                 .filter { $0.propertyID == propertyID && $0.orgID == activeOrganizationID }
                 .sorted(by: Self.sessionSnapshotUploadRowSort)
             guard let firstRow = sortedRows.first else { return }
-            let receiptKey = "scout.snapshotSessionModes.v5.\(propertyID.uuidString)"
-            if userDefaults.string(forKey: receiptKey) == firstRow.id.uuidString { return }
+            if snapshotModeReceiptStore.load(propertyID: propertyID) == firstRow.id { return }
             guard let firstCandidate = await verifiedSessionSnapshotModeCandidateForPropertyOpen(
                     row: firstRow,
                     propertyID: propertyID,
