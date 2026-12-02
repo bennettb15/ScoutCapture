@@ -4403,7 +4403,7 @@ struct ContentView: View {
         if let cached = cache[sessionID] {
             return cached
         }
-        guard let loaded = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+        guard let loaded = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
             return nil
         }
         cache[sessionID] = loaded

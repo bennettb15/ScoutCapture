@@ -118,6 +118,8 @@ final class SessionMetadataWriterTests: XCTestCase {
         ))
         XCTAssertTrue(writer.didSaveProfile(.commercial))
         XCTAssertTrue(reader.didLoad(started.id))
+        XCTAssertEqual(try app.cameraSessionMetadata(propertyID: property.id, sessionID: started.id).captureProfile,
+                       CaptureProfile.commercial.rawValue)
         let metadata = try localStore.loadSessionMetadata(propertyID: property.id, sessionID: started.id)
         XCTAssertEqual(metadata.captureProfile, CaptureProfile.commercial.rawValue)
         let readsBeforeViewer = reader.loadCount()
