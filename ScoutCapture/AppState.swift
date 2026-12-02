@@ -58338,7 +58338,7 @@ final class AppState: ObservableObject {
             incoming: organizations,
             existing: existingOrganizations
         ) { organizationID, organizationName in
-            (try? localStore.legacySessionContacts(
+            (try? organizationCatalogStore.legacySessionContacts(
                 organizationID: organizationID,
                 organizationName: organizationName
             )) ?? []

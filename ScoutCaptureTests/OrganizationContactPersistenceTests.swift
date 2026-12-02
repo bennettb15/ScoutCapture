@@ -211,7 +211,7 @@ final class OrganizationContactPersistenceTests: XCTestCase {
             ]
         )
 
-        let contacts = try store.legacySessionContacts(
+        let contacts = try LocalOrganizationCatalogStore(store: store).legacySessionContacts(
             organizationID: organizationID,
             organizationName: "Remote Legacy Org"
         )

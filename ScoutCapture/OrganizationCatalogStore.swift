@@ -4,6 +4,7 @@ import Foundation
 protocol OrganizationCatalogStoring {
     func createOrganization(_ organization: Organization) throws -> Organization
     func organizationContacts(organizationID: UUID, organizationName: String?) throws -> [OrganizationContact]
+    func legacySessionContacts(organizationID: UUID, organizationName: String?) throws -> [OrganizationContact]
     func updateOrganizationContact(organizationID: UUID, contact: OrganizationContact) throws -> Organization
     func deleteOrganizationContact(organizationID: UUID, contactID: UUID) throws -> Organization
 }
@@ -17,6 +18,10 @@ struct LocalOrganizationCatalogStore: OrganizationCatalogStoring {
 
     func organizationContacts(organizationID: UUID, organizationName: String?) throws -> [OrganizationContact] {
         try store.organizationContacts(organizationID: organizationID, organizationName: organizationName)
+    }
+
+    func legacySessionContacts(organizationID: UUID, organizationName: String?) throws -> [OrganizationContact] {
+        try store.legacySessionContacts(organizationID: organizationID, organizationName: organizationName)
     }
 
     func updateOrganizationContact(organizationID: UUID, contact: OrganizationContact) throws -> Organization {

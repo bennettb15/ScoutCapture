@@ -20,6 +20,10 @@ private final class RecordingOrganizationCatalogStore: OrganizationCatalogStorin
         return try store.organizationContacts(organizationID: organizationID, organizationName: organizationName)
     }
 
+    func legacySessionContacts(organizationID: UUID, organizationName: String?) throws -> [OrganizationContact] {
+        try store.legacySessionContacts(organizationID: organizationID, organizationName: organizationName)
+    }
+
     func updateOrganizationContact(organizationID: UUID, contact: OrganizationContact) throws -> Organization {
         updatedContactIDs.append(contact.id)
         return try store.updateOrganizationContact(organizationID: organizationID, contact: contact)
