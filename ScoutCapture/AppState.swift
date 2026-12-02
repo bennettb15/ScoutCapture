@@ -10941,7 +10941,9 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled,
               isOrganizationContextReady,
               let activeOrganizationID,
-              let propertySupportReadRepository else {
+              let propertySupportReadRepository,
+              let sessionReadRepository,
+              let shotReadRepository else {
             return nil
         }
 
@@ -10950,9 +10952,9 @@ final class AppState: ObservableObject {
                 organizationID: activeOrganizationID
             )
 
-            async let sessions: [DivergenceRemoteSessionRecord] = sessionReadRepository!.divergence(organizationID: activeOrganizationID)
+            async let sessions: [DivergenceRemoteSessionRecord] = sessionReadRepository.divergence(organizationID: activeOrganizationID)
 
-            async let shots: [DivergenceRemoteShotRecord] = shotReadRepository!.divergence(organizationID: activeOrganizationID)
+            async let shots: [DivergenceRemoteShotRecord] = shotReadRepository.divergence(organizationID: activeOrganizationID)
 
             return try await RemoteDivergenceSnapshot(
                 properties: properties,
@@ -10971,13 +10973,15 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled,
               isOrganizationContextReady,
               let activeOrganizationID,
-              let propertySupportReadRepository else {
+              let propertySupportReadRepository,
+              let sessionReadRepository,
+              let shotReadRepository else {
             return nil
         }
 
         async let observations: [RemoteOnlySessionDetailObservationRecord]? = {
             do {
-                return try await issueReadRepository!.remoteOnlyObservations(organizationID: activeOrganizationID)
+                return try await issueReadRepository?.remoteOnlyObservations(organizationID: activeOrganizationID)
             } catch {
                 return nil
             }
@@ -10988,9 +10992,9 @@ final class AppState: ObservableObject {
                 organizationID: activeOrganizationID
             )
 
-            async let sessions: [RemoteOnlySessionDetailSessionRecord] = sessionReadRepository!.remoteOnlyDetails(organizationID: activeOrganizationID)
+            async let sessions: [RemoteOnlySessionDetailSessionRecord] = sessionReadRepository.remoteOnlyDetails(organizationID: activeOrganizationID)
 
-            async let shots: [RemoteOnlySessionDetailShotRecord] = shotReadRepository!.remoteOnlyDetails(organizationID: activeOrganizationID)
+            async let shots: [RemoteOnlySessionDetailShotRecord] = shotReadRepository.remoteOnlyDetails(organizationID: activeOrganizationID)
 
             return try await RemoteOnlySessionDetailRemoteSnapshot(
                 properties: properties,
@@ -11020,7 +11024,9 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled,
               isOrganizationContextReady,
               let activeOrganizationID,
-              let propertySupportReadRepository else {
+              let propertySupportReadRepository,
+              let sessionReadRepository,
+              let shotReadRepository else {
             return nil
         }
 
@@ -11029,13 +11035,13 @@ final class AppState: ObservableObject {
                 organizationID: activeOrganizationID, propertyID: propertyID
             )
 
-            async let sessions: [CanonicalReadRemoteSessionRecord] = sessionReadRepository!.canonical(
+            async let sessions: [CanonicalReadRemoteSessionRecord] = sessionReadRepository.canonical(
                 organizationID: activeOrganizationID,
                 propertyID: propertyID,
                 sessionID: sessionID
             )
 
-            async let shots: [CanonicalReadRemoteShotRecord] = shotReadRepository!.canonical(
+            async let shots: [CanonicalReadRemoteShotRecord] = shotReadRepository.canonical(
                 organizationID: activeOrganizationID,
                 sessionID: sessionID
             )
@@ -11043,7 +11049,7 @@ final class AppState: ObservableObject {
             async let legacyObservations: [CanonicalReadRemoteObservationRecord]? = {
                 guard let sessionID else { return [] }
                 do {
-                    return try await issueReadRepository!.canonicalObservations(
+                    return try await issueReadRepository?.canonicalObservations(
                         organizationID: activeOrganizationID, sessionID: sessionID
                     )
                 } catch {
@@ -11054,7 +11060,7 @@ final class AppState: ObservableObject {
             async let observationUpdates: [RemoteObservationUpdateReplayRecord]? = {
                 guard let sessionID else { return [] }
                 do {
-                    return try await issueReadRepository!.canonicalObservationUpdates(
+                    return try await issueReadRepository?.canonicalObservationUpdates(
                         organizationID: activeOrganizationID, propertyID: propertyID, sessionID: sessionID
                     )
                 } catch {
@@ -11075,7 +11081,7 @@ final class AppState: ObservableObject {
                 updateObservationRecords = []
             } else {
                 do {
-                    updateObservationRecords = try await issueReadRepository!.observations(
+                    updateObservationRecords = try await issueReadRepository?.observations(
                         ids: updateObservationIDValues.compactMap(UUID.init(uuidString:)),
                         organizationID: activeOrganizationID
                     )
@@ -59698,6 +59704,16 @@ final class AppState: ObservableObject {
             },
             orgID: orgID
         )
+    }
+
+    @MainActor
+    func _debugRemoteDiagnosticReadersAvailableForTests(orgID: UUID) async -> (Bool, Bool, Bool) {
+        let divergence = await fetchRemoteDivergenceSnapshotIfAvailable(activeOrganizationID: orgID)
+        let details = await fetchRemoteOnlySessionDetailSnapshotIfAvailable(activeOrganizationID: orgID)
+        let canonical = await fetchCanonicalReadRemoteSnapshotIfAvailable(
+            activeOrganizationID: orgID, propertyID: UUID(), sessionID: nil
+        )
+        return (divergence != nil, details != nil, canonical != nil)
     }
 
     @MainActor
