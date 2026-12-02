@@ -34,9 +34,33 @@ private final class RecordingSessionMetadataWriter: SessionMetadataWriting {
     }
 }
 
+private final class RecordingSessionMetadataReader: SessionMetadataReading {
+    let store: LocalStore
+    private let lock = NSLock()
+    private var loadedSessionIDs: [UUID] = []
+
+    init(store: LocalStore) { self.store = store }
+
+    func loadSessionMetadata(propertyID: UUID, sessionID: UUID, observations: [Observation]?) throws -> SessionMetadata {
+        lock.lock()
+        loadedSessionIDs.append(sessionID)
+        lock.unlock()
+        return try store.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID, observations: observations)
+    }
+
+    func fetchSessionMetadataIDs(propertyID: UUID) throws -> [UUID] {
+        try store.fetchSessionMetadataIDs(propertyID: propertyID)
+    }
+
+    func didLoad(_ sessionID: UUID) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return loadedSessionIDs.contains(sessionID)
+    }
+}
+
 @MainActor
 final class SessionMetadataWriterTests: XCTestCase {
-    func testSessionTypeAndCaptureProfileUseInjectedMetadataWriter() throws {
+    func testSessionTypeAndCaptureProfileUseInjectedMetadataPorts() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ScoutCapture-MetadataWriter-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -49,10 +73,12 @@ final class SessionMetadataWriterTests: XCTestCase {
         let property = Property(orgId: organization.id, name: "Metadata Writer Test")
         _ = try localStore.createProperty(property)
         let writer = RecordingSessionMetadataWriter(store: localStore)
+        let reader = RecordingSessionMetadataReader(store: localStore)
         let app = AppState(
             localStore: localStore,
             userDefaults: defaults,
             sessionMetadataWriter: writer,
+            sessionMetadataReader: reader,
             disableCloudBackupForTests: true
         )
         defer { app.shutdown() }
@@ -76,6 +102,7 @@ final class SessionMetadataWriterTests: XCTestCase {
             profile: .commercial
         ))
         XCTAssertTrue(writer.didSaveProfile(.commercial))
+        XCTAssertTrue(reader.didLoad(started.id))
         let metadata = try localStore.loadSessionMetadata(propertyID: property.id, sessionID: started.id)
         XCTAssertEqual(metadata.captureProfile, CaptureProfile.commercial.rawValue)
     }
