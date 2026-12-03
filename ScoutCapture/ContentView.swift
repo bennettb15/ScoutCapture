@@ -5282,20 +5282,13 @@ extension ContentView {
             return nil
         }
 
-        let sorted = observation.shots.sorted { $0.capturedAt < $1.capturedAt }
-        let raw = isCaptured
-            ? capturedImageLocalIdentifierForCurrentSession(observation)
-            : {
-                if let armedReference = guidedReferenceAssetLocalID {
-                    return armedReference
-                }
-                if let resolved = flaggedReferencePathByID[observation.id] {
-                    return resolved
-                }
-                return sorted.first?.imageLocalIdentifier
-            }()
-        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        return IssueViewerPhotoSelectionPolicy().localIdentifier(
+            for: observation,
+            isCaptured: isCaptured,
+            currentSessionID: appState.currentSession?.id,
+            preferredReferencePath: guidedReferenceAssetLocalID,
+            resolvedReferencePath: flaggedReferencePathByID[observation.id]
+        )
     }
 
     private func armedReferenceDetailLabel() -> String {
@@ -5352,18 +5345,13 @@ extension ContentView {
 
     @discardableResult
     private func showIssueImagePreview(_ observation: Observation, isCaptured: Bool) -> Bool {
-        let localID: String? = {
-            if isCaptured {
-                return capturedImageLocalIdentifierForCurrentSession(observation)
-            }
-            if let resolved = flaggedReferencePathByID[observation.id] {
-                return resolved
-            }
-            let sorted = observation.shots.sorted { $0.capturedAt < $1.capturedAt }
-            return sorted.first?.imageLocalIdentifier
-        }()
-        let trimmed = (localID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard let localID = IssueViewerPhotoSelectionPolicy().localIdentifier(
+            for: observation,
+            isCaptured: isCaptured,
+            currentSessionID: appState.currentSession?.id,
+            preferredReferencePath: nil,
+            resolvedReferencePath: flaggedReferencePathByID[observation.id]
+        ) else { return false }
         armedReferenceViewerState = ArmedReferenceViewerState(
             title: isCaptured ? "Captured Image" : "Reference Image",
             detailId: Self.conciseContextLabel(
@@ -5371,7 +5359,7 @@ extension ContentView {
                 elevation: observation.targetElevation,
                 detailType: observation.detailType
             ),
-            localIdentifier: trimmed,
+            localIdentifier: localID,
             metadataPropertyID: observation.propertyID,
             metadataSessionID: flaggedMetadataSessionID(for: observation, isCaptured: isCaptured)
         )
@@ -7817,13 +7805,6 @@ extension ContentView {
 
     private func isGuidedShotHandledInCurrentSession(_ guidedShot: GuidedShot) -> Bool {
         isGuidedShotCapturedInCurrentSession(guidedShot.shot) || isGuidedShotSkippedInCurrentSession(guidedShot)
-    }
-
-    private func capturedImageLocalIdentifierForCurrentSession(_ observation: Observation) -> String? {
-        CapturedIssuePhotoPolicy().localIdentifier(
-            for: observation,
-            currentSessionID: appState.currentSession?.id
-        )
     }
 
     private func refreshSessionActionsSummaryIfVisible() {
