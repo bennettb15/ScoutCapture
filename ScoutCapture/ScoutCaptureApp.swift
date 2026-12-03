@@ -13810,6 +13810,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneHistoricalReferenceResolver) private var historicalReferenceResolver
     @Environment(\.fastLaneCameraHardwareController) private var cameraHardwareController
     @Environment(\.fastLaneBuildingOptionStore) private var buildingOptionStore
+    @Environment(\.fastLaneTradeOptionStore) private var tradeOptionStore
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -18809,7 +18810,9 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         guard !didLoadFastMetadataOptions else { return }
         didLoadFastMetadataOptions = true
         fastBuildingOptions = FastLaneMetadataOptions.loadBuildingOptions(store: buildingOptionStore)
-        fastTradeOptions = FastLaneMetadataOptions.loadTradeOptions(selectedTrade: fastMetadataContext.trade)
+        fastTradeOptions = FastLaneMetadataOptions.loadTradeOptions(
+            selectedTrade: fastMetadataContext.trade, store: tradeOptionStore
+        )
     }
 
     private func warmFastLaneMetadataListsIfNeeded() {
@@ -18909,7 +18912,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 }
 
 private enum FastLaneMetadataOptions {
-    nonisolated static let tradeOptionsDefaultsKey = "scout.capture.trade.options.v1"
     nonisolated static let defaultBuildingOptions = ["B1", "B2", "B3", "B4", "B5", "Add"]
     nonisolated static let defaultTradeOptions = [
         "Masonry", "Roofing", "Siding", "Windows", "Doors", "Stucco", "Foundation",
@@ -19001,16 +19003,19 @@ private enum FastLaneMetadataOptions {
         return output
     }
 
-    static func loadTradeOptions(selectedTrade: String?) -> [String] {
-        guard let data = UserDefaults.standard.data(forKey: tradeOptionsDefaultsKey),
-              let decoded = try? JSONDecoder().decode([String].self, from: data) else {
+    static func loadTradeOptions(selectedTrade: String?, store: any FastLaneTradeOptionStoring) -> [String] {
+        guard let decoded = store.load() else {
             return canonicalTradeOptions(defaultTradeOptions, selectedTrade: selectedTrade)
         }
         let cleaned = canonicalTradeOptions(decoded, selectedTrade: selectedTrade)
         return cleaned.isEmpty ? defaultTradeOptions : cleaned
     }
 
-    static func persistTradeOptions(_ options: inout [String], selectedTrade: inout String) {
+    static func persistTradeOptions(
+        _ options: inout [String],
+        selectedTrade: inout String,
+        store: any FastLaneTradeOptionStoring
+    ) {
         let cleaned = canonicalTradeOptions(options, selectedTrade: selectedTrade)
         options = cleaned.isEmpty ? defaultTradeOptions : cleaned
         selectedTrade = canonicalTradeLabel(selectedTrade, preferredOptions: options)
@@ -19018,9 +19023,7 @@ private enum FastLaneMetadataOptions {
            options.contains(where: { tradeKey($0) == tradeKey(selectedTrade) }) == false {
             selectedTrade = ""
         }
-        if let data = try? JSONEncoder().encode(options) {
-            UserDefaults.standard.set(data, forKey: tradeOptionsDefaultsKey)
-        }
+        store.save(options)
     }
 }
 
@@ -21867,6 +21870,7 @@ private struct FastLaneManageDetailTypesView: View {
 
 private struct FastLaneManageTradesSheet: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.fastLaneTradeOptionStore) private var tradeOptionStore
     private var theme: FastLaneSheetControlTheme { .forScheme(colorScheme) }
     @State private var editModeState: EditMode = .inactive
     @FocusState private var focusedIndex: Int?
@@ -21909,7 +21913,9 @@ private struct FastLaneManageTradesSheet: View {
                 manageToolbar(title: "Trades")
             }
             .onDisappear {
-                FastLaneMetadataOptions.persistTradeOptions(&options, selectedTrade: &selectedTrade)
+                FastLaneMetadataOptions.persistTradeOptions(
+                    &options, selectedTrade: &selectedTrade, store: tradeOptionStore
+                )
             }
         }
     }
