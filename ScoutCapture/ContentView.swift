@@ -9639,27 +9639,14 @@ extension ContentView {
         guard let captureTarget = appState.activeCaptureTarget() else { return }
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
-        guard source.id != targetID else { return }
 
         do {
-            var observations = try appState.cameraObservations(propertyID: propertyID)
-            guard let sourceIndex = observations.firstIndex(where: { $0.id == source.id }),
-                  let targetIndex = observations.firstIndex(where: { $0.id == targetID }) else { return }
-            guard let linkedShotID = observations[sourceIndex].linkedShotID,
-                  let movedShot = observations[sourceIndex].shots.first(where: { $0.id == linkedShotID }) else { return }
-
-            if observations[targetIndex].shots.contains(where: { $0.id == movedShot.id }) == false {
-                observations[targetIndex].shots.append(movedShot)
-            }
-            observations[targetIndex].linkedShotID = movedShot.id
-            observations[targetIndex].updatedInSessionID = sessionID
-
-            let remainingSourceShots = observations[sourceIndex].shots.filter { $0.id != movedShot.id }
-            observations[sourceIndex].linkedShotID = remainingSourceShots.last?.id
-            observations[sourceIndex].updatedInSessionID = sessionID
-
-            _ = try appState.cameraUpdateObservation(observations[targetIndex])
-            _ = try appState.cameraUpdateObservation(observations[sourceIndex])
+            guard try FlaggedIssueEditUseCase(store: appState).reassignLinkedPhoto(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                sourceID: source.id,
+                targetID: targetID
+            ) else { return }
             showFlaggedActionToastNow("Issue photo reassigned")
             refreshActiveIssues()
         } catch {
@@ -9671,18 +9658,14 @@ extension ContentView {
         guard let captureTarget = appState.activeCaptureTarget() else { return }
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
-        let trimmed = detailLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
 
         do {
-            let observations = try appState.cameraObservations(propertyID: propertyID)
-            guard let existing = observations.first(where: { $0.id == observation.id }) else { return }
-
-            var updated = existing
-            updated.detailType = trimmed
-            updated.updatedInSessionID = sessionID
-
-            _ = try appState.cameraUpdateObservation(updated)
+            guard try FlaggedIssueEditUseCase(store: appState).updateDetailLabel(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                issueID: observation.id,
+                detailLabel: detailLabel
+            ) else { return }
             refreshActiveIssues()
         } catch {
             // Keep UI responsive if persistence fails.
