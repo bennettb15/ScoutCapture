@@ -18323,18 +18323,16 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
         let sessionID = context.sessionID
         let propertyID = context.propertyID
+        let draftReader = appState.makeFastRuntimeDraftResumeReader()
 
         DispatchQueue.global(qos: .utility).async {
             let captures: [ElevationChecklistCapture] = {
-                guard let data = try? Data(contentsOf: metadataURL) else { return [] }
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                guard let shots = try? decoder.decode([FastRuntimeShotRecord].self, from: data) else { return [] }
+                let shots = draftReader.loadShots(at: metadataURL)
                 return shots.compactMap { shot in
                     guard shot.sessionID == sessionID, shot.propertyID == propertyID,
                           let metadata = shot.metadataContext,
                           !shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                          FileManager.default.fileExists(atPath: root.appendingPathComponent(shot.originalRelativePath).path) else { return nil }
+                          ReportAssetPathResolver.fileExists(atPath: root.appendingPathComponent(shot.originalRelativePath).path) else { return nil }
                     return ElevationChecklistCapture(
                         shotID: shot.id, building: metadata.building, elevation: metadata.elevation,
                         detailType: metadata.detailType, angleIndex: metadata.angleIndex

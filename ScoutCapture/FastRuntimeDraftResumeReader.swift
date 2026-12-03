@@ -8,7 +8,7 @@ struct FastRuntimeResolvedDraft {
 }
 
 /// Resolves saved draft paths and reads its capture metadata after a restart.
-protocol FastRuntimeDraftResumeReading {
+protocol FastRuntimeDraftResumeReading: Sendable {
     func resolve(summary: FastRuntimeSavedDraftSummary, stableRoot: URL?) -> FastRuntimeResolvedDraft
     func exists(at url: URL) -> Bool
     func loadShots(at metadataURL: URL) -> [FastRuntimeShotRecord]

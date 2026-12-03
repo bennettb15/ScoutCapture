@@ -1,7 +1,7 @@
 import XCTest
 @testable import ScoutCapture
 
-private final class RecordingFastRuntimeDraftReader: FastRuntimeDraftResumeReading {
+private final class RecordingFastRuntimeDraftReader: FastRuntimeDraftResumeReading, @unchecked Sendable {
     private(set) var loadedURLs: [URL] = []
 
     func resolve(summary: FastRuntimeSavedDraftSummary, stableRoot: URL?) -> FastRuntimeResolvedDraft {
