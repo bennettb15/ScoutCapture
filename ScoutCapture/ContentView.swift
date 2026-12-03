@@ -7269,14 +7269,12 @@ extension ContentView {
         let sessionID = captureTarget.sessionID
 
         do {
-            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }),
-                  let updated = GuidedShotLabelEditPolicy.update(
-                    allGuidedShots[idx], detailLabel: detailLabel, sessionID: sessionID
-                  ) else { return }
-            allGuidedShots[idx] = updated
-
-            _ = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
+            guard try GuidedShotLabelEditUseCase(store: appState).update(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                guidedShotID: guidedShot.id,
+                detailLabel: detailLabel
+            ) else { return }
             refreshGuidedShots()
             refreshSessionActionsSummaryIfVisible()
         } catch {
