@@ -8229,9 +8229,9 @@ extension ContentView {
                 elevation: updated.targetElevation,
                 detailType: updated.detailType
             )
-            let assignedAngle = nextAvailableFlaggedAngleIndex(
+            let assignedAngle = FlaggedAngleSelectionUseCase(reader: appState).nextAvailableAngle(
                 propertyID: propertyID,
-                sessionID: sessionID,
+                currentSessionID: sessionID,
                 building: normalizedBuilding,
                 elevation: normalizedElevation,
                 detailType: normalizedDetailType,
@@ -8281,40 +8281,6 @@ extension ContentView {
         } catch {
             print("Failed to reclassify observation: \(error)")
         }
-    }
-
-    private func nextAvailableFlaggedAngleIndex(
-        propertyID: UUID,
-        sessionID: UUID?,
-        building: String,
-        elevation: String,
-        detailType: String,
-        excludingShotID: UUID?
-    ) -> Int {
-        let sessions = appState.cameraLocalSessions(propertyID: propertyID)
-            .sorted { lhs, rhs in
-                if lhs.startedAt == rhs.startedAt {
-                    return lhs.id.uuidString < rhs.id.uuidString
-                }
-                return lhs.startedAt > rhs.startedAt
-            }
-        let sessionIDs: [UUID]
-        if let sessionID {
-            sessionIDs = [sessionID] + sessions.map(\.id).filter { $0 != sessionID }
-        } else {
-            sessionIDs = sessions.map(\.id)
-        }
-        let candidates = sessionIDs.flatMap { id in
-            ((try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: id))?.shots ?? [])
-                .map(FlaggedAnglePolicy.Candidate.init)
-        }
-        return FlaggedAnglePolicy.nextAvailableAngle(
-            among: candidates,
-            building: building,
-            elevation: elevation,
-            detailType: detailType,
-            excludingShotID: excludingShotID
-        )
     }
 
     private func updateShotMetadataLocation(
