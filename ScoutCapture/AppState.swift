@@ -10963,32 +10963,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func propertyReplayIdempotencyKey(for property: Property) -> String? {
-        guard let orgID = property.orgId else { return nil }
-        let updatedAt = property.updatedAt.timeIntervalSinceReferenceDate
-        return "property:\(orgID.uuidString.lowercased()):\(property.id.uuidString.lowercased()):\(updatedAt)"
-    }
-
-    private func sessionReplayIdempotencyKey(
-        session: Session,
-        metadata: SessionMetadata,
-        orgID: UUID
-    ) -> String {
-        let shadowTimestamp = localSessionShadowWriteTimestamp(session).timeIntervalSinceReferenceDate
-        return [
-            "session",
-            orgID.uuidString.lowercased(),
-            session.id.uuidString.lowercased(),
-            String(session.startedAt.timeIntervalSinceReferenceDate),
-            metadata.status.rawValue,
-            String(shadowTimestamp)
-        ]
-        .joined(separator: ":")
-    }
-
     private func makeQueuedPropertyMutation(for property: Property) throws -> OfflineQueuedMutation? {
-        guard let orgID = property.orgId,
-              let idempotencyKey = propertyReplayIdempotencyKey(for: property) else {
+        guard let orgID = property.orgId else {
             return nil
         }
 
@@ -11001,15 +10977,11 @@ final class AppState: ObservableObject {
             )
         )
 
-        return OfflineQueuedMutation(
-            entityType: "property",
-            entityID: property.id,
-            organizationID: orgID,
+        return try OfflineMutationFactory.property(
             propertyID: property.id,
-            sessionID: nil,
-            operation: "upsert_property",
-            payloadData: try JSONEncoder().encode(payload),
-            idempotencyKey: idempotencyKey
+            organizationID: orgID,
+            updatedAt: property.updatedAt,
+            payload: payload
         )
     }
 
@@ -11037,15 +11009,14 @@ final class AppState: ObservableObject {
             )
         )
 
-        return OfflineQueuedMutation(
-            entityType: "session",
-            entityID: session.id,
-            organizationID: orgID,
-            propertyID: property.id,
+        return try OfflineMutationFactory.session(
             sessionID: session.id,
-            operation: "upsert_session",
-            payloadData: try JSONEncoder().encode(payload),
-            idempotencyKey: sessionReplayIdempotencyKey(session: session, metadata: metadata, orgID: orgID)
+            propertyID: property.id,
+            organizationID: orgID,
+            startedAt: session.startedAt,
+            status: metadata.status.rawValue,
+            shadowWriteTimestamp: localSessionShadowWriteTimestamp(session),
+            payload: payload
         )
     }
 
