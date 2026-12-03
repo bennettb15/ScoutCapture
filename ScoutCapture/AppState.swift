@@ -5867,6 +5867,7 @@ final class AppState: ObservableObject {
     private var pendingExportDataPreparer: any PendingExportDataPreparing {
         pendingExportDataPreparerOverride ?? localRepositoryComposition.pendingExportDataPreparer
     }
+    private let sessionExportZipEncoder: any SessionExportZipEncoding
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6263,6 +6264,10 @@ final class AppState: ObservableObject {
         pendingExportDataPreparer
     }
 
+    func makeSessionExportZipEncoder() -> any SessionExportZipEncoding {
+        sessionExportZipEncoder
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6618,6 +6623,7 @@ final class AppState: ObservableObject {
         reportOriginalPhotoFileWriter: (any ReportOriginalPhotoFileWriting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         pendingExportDataPreparer: (any PendingExportDataPreparing)? = nil,
+        sessionExportZipEncoder: any SessionExportZipEncoding = StoredSessionExportZipEncoder(),
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
@@ -6739,6 +6745,7 @@ final class AppState: ObservableObject {
         self.reportOriginalPhotoFileWriterOverride = reportOriginalPhotoFileWriter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.pendingExportDataPreparerOverride = pendingExportDataPreparer
+        self.sessionExportZipEncoder = sessionExportZipEncoder
         self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter
