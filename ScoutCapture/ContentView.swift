@@ -3867,47 +3867,27 @@ struct ContentView: View {
         CaptureProfileInheritanceUseCase(reader: appState).storedProfile(propertyID: propertyID)
     }
 
-    private func inheritedCaptureProfileForCurrentProperty(
-        propertyID: UUID,
-        currentSessionID: UUID
-    ) -> CaptureProfile? {
-        CaptureProfileInheritanceUseCase(reader: appState).inheritedProfile(
-            propertyID: propertyID, currentSessionID: currentSessionID
-        )
-    }
-
     private func refreshCaptureProfileSessionState() {
         guard let propertyID = appState.selectedPropertyID,
               let sessionID = appState.currentSession?.id,
-              let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+              let state = CaptureProfileSessionStateUseCase(reader: appState).load(
+                  propertyID: propertyID, sessionID: sessionID
+              ) else {
             sessionCaptureProfileLocked = false
             return
         }
 
-        let inheritedProfile = inheritedCaptureProfileForCurrentProperty(
-            propertyID: propertyID,
-            currentSessionID: sessionID
-        )
-
-        if let storedProfile = CaptureProfile(storedValue: metadata.captureProfile) {
-            captureProfile = storedProfile
-        } else if let inheritedProfile {
-            captureProfile = inheritedProfile
+        if let selectedProfile = state.selectedProfile {
+            captureProfile = selectedProfile
         }
 
-        sessionCaptureProfileLocked = !isCaptureProfileUnlockAllowed(
-            propertyID: propertyID,
-            sessionID: sessionID,
-            metadata: metadata
-        )
-        let propertyProfile = storedPropertyCaptureProfile(for: propertyID)
-        let sessionProfile = CaptureProfile(storedValue: metadata.captureProfile)
+        sessionCaptureProfileLocked = state.isLocked
         Task {
             _ = await appState.backfillCaptureProfilesIfMissing(
                 propertyID: propertyID,
                 sessionID: sessionID,
-                propertyProfile: propertyProfile,
-                sessionProfile: sessionProfile
+                propertyProfile: state.propertyProfile,
+                sessionProfile: state.sessionProfile
             )
         }
     }
