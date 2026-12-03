@@ -3,9 +3,15 @@ import XCTest
 
 private final class RecordingRetakePruner: FastRuntimeRetakeRecordPruning, @unchecked Sendable {
     private(set) var requests: [FastRuntimeIssueRetakePruneRequest] = []
+    private(set) var guidedRequests: [FastRuntimeGuidedRetakePruneRequest] = []
 
     func pruneIssue(_ request: FastRuntimeIssueRetakePruneRequest) -> Bool {
         requests.append(request)
+        return true
+    }
+
+    func pruneGuided(_ request: FastRuntimeGuidedRetakePruneRequest) -> Bool {
+        guidedRequests.append(request)
         return true
     }
 }
@@ -68,5 +74,45 @@ final class FastRuntimeRetakeRecordPrunerTests: XCTestCase {
 
         XCTAssertTrue(app.makeFastRuntimeRetakeRecordPruner().pruneIssue(request))
         XCTAssertEqual(pruner.requests.map(\.keepingShotID), [request.keepingShotID])
+    }
+
+    func testLocalGuidedPrunerKeepsReplacementAndUnrelatedShots() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GuidedRetakePrune-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let metadataURL = root.appendingPathComponent("fast-lane-shots.json")
+        let propertyID = UUID()
+        let sessionID = UUID()
+        func record(id: UUID, angle: Int, issueID: UUID? = nil) -> FastRuntimeShotRecord {
+            FastRuntimeShotRecord(
+                id: id, sessionID: sessionID, propertyID: propertyID, orgID: UUID(),
+                sessionType: .fullDocumentation, capturedAt: Date(timeIntervalSince1970: 100),
+                localFilePath: "/photo.jpg", originalRelativePath: "Originals/photo.jpg",
+                captureKind: "guided", firstCaptureKind: "guided", captureLocationMode: "Exterior",
+                metadataContext: FastRuntimeCaptureMetadata(
+                    locationMode: "Exterior", building: "B1", elevation: "North",
+                    detailType: "Overview", angleIndex: angle, isGuided: true, issueID: issueID
+                )
+            )
+        }
+        let old = record(id: UUID(), angle: 1)
+        let replacement = record(id: UUID(), angle: 1)
+        let anotherAngle = record(id: UUID(), angle: 2)
+        let flagged = record(id: UUID(), angle: 1, issueID: UUID())
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode([old, replacement, anotherAngle, flagged]).write(to: metadataURL)
+
+        XCTAssertTrue(LocalFastRuntimeRetakeRecordPruner().pruneGuided(FastRuntimeGuidedRetakePruneRequest(
+            metadataURL: metadataURL, propertyID: propertyID, sessionID: sessionID,
+            keepingShotID: replacement.id, building: "B1", elevation: "North",
+            detailType: "Overview", angleIndex: 1
+        )))
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let saved = try decoder.decode([FastRuntimeShotRecord].self, from: Data(contentsOf: metadataURL))
+        XCTAssertEqual(saved.map(\.id), [replacement.id, anotherAngle.id, flagged.id])
     }
 }

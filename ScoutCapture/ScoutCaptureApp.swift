@@ -15941,9 +15941,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                                 storageRoot: saveResult.storageRoot
                             )
                         }
-                        if let retakeGuidedID = capturePreparation.retakeGuidedID {
+                        if capturePreparation.retakeGuidedID != nil {
                             await pruneFastLaneRetakenGuidedRecords(
-                                guidedID: retakeGuidedID,
                                 keepingShot: savedShot,
                                 storageRoot: saveResult.storageRoot
                             )
@@ -18321,7 +18320,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func pruneFastLaneRetakenGuidedRecords(
-        guidedID: UUID,
         keepingShot: FastRuntimeShotRecord,
         storageRoot: URL?
     ) async {
@@ -18330,46 +18328,19 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
               let metadata = keepingShot.metadataContext else {
             return
         }
-        let metadataURL = root
-            .appendingPathComponent("Metadata", isDirectory: true)
-            .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
-        let propertyID = context.propertyID
-        let sessionID = context.sessionID
-        let building = normalizedFastLaneComparable(metadata.building)
-        let elevation = normalizedFastLaneComparable(CanonicalElevation.normalize(metadata.elevation) ?? metadata.elevation)
-        let detail = normalizedFastLaneComparable(metadata.detailType)
-        let angle = max(1, metadata.angleIndex)
-
-        await Task.detached(priority: .utility) {
-            guard let data = try? Data(contentsOf: metadataURL) else { return }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            guard var shots = try? decoder.decode([FastRuntimeShotRecord].self, from: data) else {
-                return
-            }
-
-            let originalCount = shots.count
-            shots.removeAll { shot in
-                guard shot.id != keepingShot.id,
-                      shot.propertyID == propertyID,
-                      shot.sessionID == sessionID,
-                      shot.metadataContext?.isGuided == true,
-                      shot.metadataContext?.issueID == nil,
-                      normalizedFastLaneComparable(shot.metadataContext?.building) == building,
-                      normalizedFastLaneComparable(CanonicalElevation.normalize(shot.metadataContext?.elevation ?? "") ?? shot.metadataContext?.elevation) == elevation,
-                      normalizedFastLaneComparable(shot.metadataContext?.detailType) == detail,
-                      max(1, shot.metadataContext?.angleIndex ?? 1) == angle else {
-                    return false
-                }
-                return true
-            }
-            guard shots.count != originalCount else { return }
-
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            guard let updated = try? encoder.encode(shots) else { return }
-            try? updated.write(to: metadataURL, options: .atomic)
+        let request = FastRuntimeGuidedRetakePruneRequest(
+            metadataURL: root.appendingPathComponent("Metadata/fast-lane-shots.json"),
+            propertyID: context.propertyID,
+            sessionID: context.sessionID,
+            keepingShotID: keepingShot.id,
+            building: metadata.building,
+            elevation: metadata.elevation,
+            detailType: metadata.detailType,
+            angleIndex: metadata.angleIndex
+        )
+        let pruner = appState.makeFastRuntimeRetakeRecordPruner()
+        _ = await Task.detached(priority: .utility) {
+            pruner.pruneGuided(request)
         }.value
     }
 
