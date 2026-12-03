@@ -8028,29 +8028,17 @@ extension ContentView {
 
     private func ensureGuidedReferencePaths(propertyID: UUID) {
         do {
-            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            var didChange = false
-
-            for index in allGuidedShots.indices {
-                let existingPath = allGuidedShots[index].referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if !existingPath.isEmpty { continue }
-
-                let localID = (allGuidedShots[index].referenceImageLocalIdentifier ??
-                               allGuidedShots[index].shot?.imageLocalIdentifier)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                guard !localID.isEmpty else { continue }
-                guard let imageData = appState.makeOriginalPhotoDataReader().data(for: localID) else { continue }
-                guard let path = writeGuidedReferenceImage(data: imageData, guidedShotID: allGuidedShots[index].id) else { continue }
-
-                allGuidedShots[index].referenceImagePath = path
-                if allGuidedShots[index].referenceImageLocalIdentifier == nil {
-                    allGuidedShots[index].referenceImageLocalIdentifier = localID
-                }
-                didChange = true
-            }
-
-            if didChange {
-                let normalizedGuidedShots = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
+            let useCase = GuidedReferenceBackfillUseCase(
+                checklistStore: appState,
+                photoReader: appState.makeOriginalPhotoDataReader(),
+                referenceImage: GuidedReferenceImageUseCase(
+                    encoder: UIKitGuidedReferenceJPEGEncoder(), store: appState
+                )
+            )
+            if let normalizedGuidedShots = try useCase.backfill(
+                propertyID: propertyID,
+                sessionID: appState.activeCaptureTarget()?.sessionID
+            ) {
                 if appState.selectedPropertyID == propertyID {
                     guidedShots = visibleGuidedShots(from: normalizedGuidedShots)
                     retiredGuidedShots = restorableRetiredGuidedShots(
