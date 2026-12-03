@@ -17711,17 +17711,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         )
     }
 
+    private let photoAssetFactory: any FastLanePhotoAssetCreating = FastLanePhotoAssetFactory()
+
     private func fastLaneReportAsset(forLocalPath path: String, creationDate: Date?) -> ReportAsset? {
-        guard ReportAssetPathResolver.fileExists(atPath: path) else { return nil }
-        let url = URL(fileURLWithPath: path, isDirectory: false)
-        return ReportAsset(
-            localIdentifier: path,
-            fileURL: url,
-            creationDate: creationDate,
-            pixelWidth: 0,
-            pixelHeight: 0,
-            originalFilename: url.lastPathComponent
-        )
+        photoAssetFactory.asset(localPath: path, creationDate: creationDate)
     }
 
     private func openFastLaneGuidedImage(_ guidedShot: GuidedShot) {
