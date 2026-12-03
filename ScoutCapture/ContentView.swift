@@ -15543,12 +15543,13 @@ extension ContentView {
             print("EXPORT ROOT FILES: \((try? StorageRoot.exportRootFilenames(exportRoot)) ?? [])")
 #endif
             
-            let zipEntries = try appState.makeSessionExportZipEntryCollector().entries(in: exportRoot)
-            let zipData = appState.makeSessionExportZipEncoder().encode(entries: zipEntries, timestampMode: .omit)
             let zipURL: URL
             do {
-                zipURL = try appState.makeSessionExportZipFileWriter().writeAtomically(zipData, filename: exportZipFilename())
-            } catch SessionExportZipFileWriteError.finalWriteFailed {
+                zipURL = try appState.makeSessionExportZipPackager().packageGallery(
+                    exportRoot: exportRoot,
+                    filename: exportZipFilename()
+                )
+            } catch SessionExportZipPackageError.finalWriteFailed {
                 throw ExportError.zipCreationFailed
             }
 #if DEBUG

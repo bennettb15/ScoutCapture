@@ -50,8 +50,8 @@ final class SessionExportZipEncoderTests: XCTestCase {
 
         XCTAssertEqual(u16(10), 0) // local DOS time
         XCTAssertEqual(u16(12), 0) // local DOS date
-        XCTAssertEqual(u16(51), 0) // central-directory DOS time
-        XCTAssertEqual(u16(53), 0) // central-directory DOS date
+        XCTAssertEqual(u16(53), 0) // central-directory DOS time
+        XCTAssertEqual(u16(55), 0) // central-directory DOS date
         XCTAssertEqual(String(decoding: archive[38..<41], as: UTF8.self), "abc")
     }
 

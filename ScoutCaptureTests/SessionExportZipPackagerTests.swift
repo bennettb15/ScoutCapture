@@ -7,6 +7,10 @@ private struct FixedSessionExportZipPackager: SessionExportZipPackaging {
         let file = SessionExportZipFileWriteReceipt(temporaryURL: url, finalURL: url, temporarySize: 1, finalSize: 1)
         return SessionExportZipPackage(file: file, entryPaths: ["injected"], actualPaths: ["injected"])
     }
+
+    func packageGallery(exportRoot: URL, filename: String) throws -> URL {
+        exportRoot.appendingPathComponent(filename)
+    }
 }
 
 @MainActor
@@ -60,6 +64,24 @@ final class SessionExportZipPackagerTests: XCTestCase {
         }
     }
 
+    func testGalleryPackageOmitsLocalAndCentralTimestamps() throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("ExportPackager-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exportRoot = root.appendingPathComponent("Property/Session", isDirectory: true)
+        try FileManager.default.createDirectory(at: exportRoot, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: exportRoot.appendingPathComponent("session.json"))
+
+        let zipURL = try packager(outputDirectory: root).packageGallery(exportRoot: exportRoot, filename: "gallery.zip")
+        let bytes = [UInt8](try Data(contentsOf: zipURL))
+        let central = try XCTUnwrap((0..<(bytes.count - 3)).first(where: { offset in
+            Array(bytes[offset..<(offset + 4)]) == [0x50, 0x4B, 0x01, 0x02]
+        }))
+
+        XCTAssertEqual(Array(bytes[10..<14]), [0, 0, 0, 0])
+        XCTAssertEqual(Array(bytes[(central + 12)..<(central + 16)]), [0, 0, 0, 0])
+    }
+
     func testAppStateSuppliesInjectedPackager() throws {
         let suite = "ExportPackager-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -82,5 +104,8 @@ final class SessionExportZipPackagerTests: XCTestCase {
         )
         XCTAssertEqual(result.file.finalURL.lastPathComponent, "injected.zip")
         XCTAssertEqual(result.entryPaths, ["injected"])
+        XCTAssertEqual(try app.makeSessionExportZipPackager().packageGallery(
+            exportRoot: root, filename: "gallery.zip"
+        ).lastPathComponent, "gallery.zip")
     }
 }

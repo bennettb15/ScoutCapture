@@ -17,6 +17,7 @@ struct SessionExportZipPackage {
 /// Composes ZIP collection, encoding, checked writing, inspection, and integrity verification.
 protocol SessionExportZipPackaging {
     func package(exportRoot: URL, filename: String, expectedPaths: Set<String>) throws -> SessionExportZipPackage
+    func packageGallery(exportRoot: URL, filename: String) throws -> URL
 }
 
 struct DefaultSessionExportZipPackager: SessionExportZipPackaging {
@@ -56,5 +57,15 @@ struct DefaultSessionExportZipPackager: SessionExportZipPackaging {
             throw SessionExportZipPackageError.integrityFailed
         }
         return SessionExportZipPackage(file: file, entryPaths: entryPaths, actualPaths: integrity.actualPaths)
+    }
+
+    func packageGallery(exportRoot: URL, filename: String) throws -> URL {
+        let entries = try collector.entries(in: exportRoot)
+        let data = encoder.encode(entries: entries, timestampMode: .omit)
+        do {
+            return try writer.writeAtomically(data, filename: filename)
+        } catch SessionExportZipFileWriteError.finalWriteFailed {
+            throw SessionExportZipPackageError.finalWriteFailed
+        }
     }
 }
