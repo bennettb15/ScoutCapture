@@ -6047,6 +6047,7 @@ final class AppState: ObservableObject {
     private let downloadedMediaFileStore: any DownloadedMediaFileStoring
     private let operationalOriginalFileReader: any OperationalOriginalFileReading
     private let snapshotSessionFileReader: any SnapshotSessionFileReading
+    private let snapshotStatusTraceRecorder: any SnapshotStatusTraceRecording
     private var mediaRecoveryLocalFileResolver: any MediaRecoveryLocalFileResolving {
         mediaRecoveryLocalFileResolverOverride ?? localRepositoryComposition.mediaRecoveryLocalFileResolver
     }
@@ -6797,6 +6798,7 @@ final class AppState: ObservableObject {
         downloadedMediaFileStore: (any DownloadedMediaFileStoring)? = nil,
         operationalOriginalFileReader: (any OperationalOriginalFileReading)? = nil,
         snapshotSessionFileReader: (any SnapshotSessionFileReading)? = nil,
+        snapshotStatusTraceRecorder: (any SnapshotStatusTraceRecording)? = nil,
         backupManager: (any BackupManaging)? = nil,
         connectivityMonitor: (any ConnectivityMonitoring)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -6967,6 +6969,7 @@ final class AppState: ObservableObject {
         self.downloadedMediaFileStore = downloadedMediaFileStore ?? LocalDownloadedMediaFileStore()
         self.operationalOriginalFileReader = operationalOriginalFileReader ?? LocalOperationalOriginalFileReader()
         self.snapshotSessionFileReader = snapshotSessionFileReader ?? LocalSnapshotSessionFileReader()
+        self.snapshotStatusTraceRecorder = snapshotStatusTraceRecorder ?? LocalSnapshotStatusTraceRecorder()
         self.originalUploadProgressStore = originalUploadProgressStore
             ?? UserDefaultsOriginalUploadProgressStore(userDefaults: userDefaults)
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
@@ -15803,22 +15806,8 @@ final class AppState: ObservableObject {
             .map { "\($0)=\(Self.sessionSnapshotStatusTraceValue($1))" }
             .joined(separator: " ")
         print("[SessionSnapshotCloudStatus] \(line)")
-
-        guard let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return
-        }
-        let logURL = documentsURL.appendingPathComponent(
-            "session-snapshot-upload-status-events.log",
-            isDirectory: false
-        )
         do {
-            if !FileManager.default.fileExists(atPath: logURL.path) {
-                try Data().write(to: logURL, options: .atomic)
-            }
-            let handle = try FileHandle(forWritingTo: logURL)
-            defer { try? handle.close() }
-            try handle.seekToEnd()
-            handle.write(Data((line + "\n").utf8))
+            try snapshotStatusTraceRecorder.append(line)
         } catch {
             print("[SessionSnapshotCloudStatus] trace_write_failed error=\(error.localizedDescription)")
         }
