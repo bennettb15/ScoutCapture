@@ -6,6 +6,7 @@ protocol ObservationCatalogWriting {
     func createObservation(_ observation: Observation) throws -> Observation
     @discardableResult
     func updateObservation(_ observation: Observation) throws -> Observation
+    func deleteObservation(id: UUID, propertyID: UUID) throws
 }
 
 struct LocalObservationCatalogWriter: ObservationCatalogWriting {
@@ -19,5 +20,9 @@ struct LocalObservationCatalogWriter: ObservationCatalogWriting {
     @discardableResult
     func updateObservation(_ observation: Observation) throws -> Observation {
         try store.updateObservation(observation)
+    }
+
+    func deleteObservation(id: UUID, propertyID: UUID) throws {
+        try store.deleteObservation(id: id, propertyID: propertyID)
     }
 }

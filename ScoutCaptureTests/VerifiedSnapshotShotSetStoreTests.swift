@@ -32,6 +32,8 @@ private final class RecordingRestoredShotWriter: CapturedShotMetadataWriting {
     }
 
     func syncGuidedShotsToSessionMetadata(propertyID: UUID, sessionID: UUID, guidedShots: [GuidedShot]) throws {}
+
+    func removeShotMetadata(propertyID: UUID, sessionID: UUID, originalFileIdentifiers: [String]) throws {}
 }
 
 @MainActor

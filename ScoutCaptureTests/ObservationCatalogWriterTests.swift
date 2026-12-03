@@ -12,6 +12,7 @@ private final class SingleObservationReader: ObservationCatalogReading {
 private final class RecordingObservationWriter: ObservationCatalogWriting {
     private(set) var created: [Observation] = []
     private(set) var updated: [Observation] = []
+    private(set) var deletedIDs: [UUID] = []
 
     func createObservation(_ observation: Observation) throws -> Observation {
         created.append(observation)
@@ -21,6 +22,10 @@ private final class RecordingObservationWriter: ObservationCatalogWriting {
     func updateObservation(_ observation: Observation) throws -> Observation {
         updated.append(observation)
         return observation
+    }
+
+    func deleteObservation(id: UUID, propertyID: UUID) throws {
+        deletedIDs.append(id)
     }
 }
 
@@ -48,9 +53,12 @@ final class ObservationCatalogWriterTests: XCTestCase {
         var revised = created
         revised.statement = "Updated camera issue"
         let updated = try app.cameraUpdateObservation(revised)
+        _ = try app.galleryUpdateObservation(revised)
+        try app.galleryDeleteObservation(id: observation.id, propertyID: property.id)
 
         XCTAssertEqual(writer.created.map(\.id), [observation.id])
-        XCTAssertEqual(writer.updated.map(\.id), [observation.id])
+        XCTAssertEqual(writer.updated.map(\.id), [observation.id, observation.id])
+        XCTAssertEqual(writer.deletedIDs, [observation.id])
         XCTAssertEqual(updated.statement, "Updated camera issue")
         XCTAssertTrue(try localStore.fetchObservations(propertyID: observation.propertyID).isEmpty)
     }

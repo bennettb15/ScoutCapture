@@ -9,6 +9,7 @@ protocol CapturedShotMetadataWriting {
     ) throws -> Int
     func appendRestoredShot(_ shot: ShotMetadata, propertyID: UUID, sessionID: UUID) throws
     func syncGuidedShotsToSessionMetadata(propertyID: UUID, sessionID: UUID, guidedShots: [GuidedShot]) throws
+    func removeShotMetadata(propertyID: UUID, sessionID: UUID, originalFileIdentifiers: [String]) throws
 }
 
 struct LocalCapturedShotMetadataWriter: CapturedShotMetadataWriting {
@@ -41,6 +42,13 @@ struct LocalCapturedShotMetadataWriter: CapturedShotMetadataWriting {
     func syncGuidedShotsToSessionMetadata(propertyID: UUID, sessionID: UUID, guidedShots: [GuidedShot]) throws {
         try store.syncGuidedShotsToSessionMetadata(
             propertyID: propertyID, sessionID: sessionID, guidedShots: guidedShots
+        )
+    }
+
+    func removeShotMetadata(propertyID: UUID, sessionID: UUID, originalFileIdentifiers: [String]) throws {
+        try store.removeShotMetadata(
+            propertyID: propertyID, sessionID: sessionID,
+            originalFileIdentifiers: originalFileIdentifiers
         )
     }
 }

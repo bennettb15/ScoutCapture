@@ -15202,7 +15202,6 @@ extension ContentView {
         let onAfterDelete: () -> Void
         let onAfterLifecycleChange: () -> Void
         @EnvironmentObject private var appState: AppState
-        private let localStore = LocalStore()
         
         @Environment(\.dismiss) private var dismiss
         @State private var orientationResetToken: Int = 0
@@ -16095,7 +16094,7 @@ extension ContentView {
                 isDeletingSelection = false
                 if success {
                     if let propertyID, let sessionID {
-                        try? localStore.removeShotMetadata(
+                        try? appState.galleryRemoveShotMetadata(
                             propertyID: propertyID,
                             sessionID: sessionID,
                             originalFileIdentifiers: ids
@@ -16252,10 +16251,10 @@ extension ContentView {
                 }
                 if didChangeObservations {
                     for id in deletedObservationIDs {
-                        try? localStore.deleteObservation(id: id, propertyID: propertyID)
+                        try? appState.galleryDeleteObservation(id: id, propertyID: propertyID)
                     }
                     for obs in observations {
-                        _ = try? localStore.updateObservation(obs)
+                        _ = try? appState.galleryUpdateObservation(obs)
                     }
                 }
             }

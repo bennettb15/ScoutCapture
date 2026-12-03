@@ -6339,6 +6339,24 @@ final class AppState: ObservableObject {
         try observationCatalogWriter.updateObservation(observation)
     }
 
+    func galleryDeleteObservation(id: UUID, propertyID: UUID) throws {
+        try observationCatalogWriter.deleteObservation(id: id, propertyID: propertyID)
+    }
+
+    @discardableResult
+    func galleryUpdateObservation(_ observation: Observation) throws -> Observation {
+        try observationCatalogWriter.updateObservation(observation)
+    }
+
+    func galleryRemoveShotMetadata(
+        propertyID: UUID, sessionID: UUID, originalFileIdentifiers: [String]
+    ) throws {
+        try capturedShotMetadataWriter.removeShotMetadata(
+            propertyID: propertyID, sessionID: sessionID,
+            originalFileIdentifiers: originalFileIdentifiers
+        )
+    }
+
     func cameraGuidedShots(propertyID: UUID) throws -> [GuidedShot] {
         try guidedShotRepository.fetch(propertyID: propertyID)
     }

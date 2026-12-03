@@ -7,6 +7,7 @@ private final class RecordingCapturedShotMetadataWriter: CapturedShotMetadataWri
     let store: LocalStore
     private(set) var upsertedShotIDs: [UUID] = []
     private(set) var syncedGuidedShotCounts: [Int] = []
+    private(set) var removedOriginalIdentifiers: [[String]] = []
 
     init(store: LocalStore) { self.store = store }
 
@@ -34,6 +35,14 @@ private final class RecordingCapturedShotMetadataWriter: CapturedShotMetadataWri
         syncedGuidedShotCounts.append(guidedShots.count)
         try store.syncGuidedShotsToSessionMetadata(
             propertyID: propertyID, sessionID: sessionID, guidedShots: guidedShots
+        )
+    }
+
+    func removeShotMetadata(propertyID: UUID, sessionID: UUID, originalFileIdentifiers: [String]) throws {
+        removedOriginalIdentifiers.append(originalFileIdentifiers)
+        try store.removeShotMetadata(
+            propertyID: propertyID, sessionID: sessionID,
+            originalFileIdentifiers: originalFileIdentifiers
         )
     }
 }
@@ -188,6 +197,15 @@ final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
             try store.loadSessionMetadata(propertyID: property.id, sessionID: session.id)
                 .guidedShots.map(\.id),
             [guided.id]
+        )
+
+        try app.galleryRemoveShotMetadata(
+            propertyID: property.id, sessionID: session.id,
+            originalFileIdentifiers: ["replacement.jpg"]
+        )
+        XCTAssertEqual(writer.removedOriginalIdentifiers, [["replacement.jpg"]])
+        XCTAssertTrue(
+            try store.loadSessionMetadata(propertyID: property.id, sessionID: session.id).shots.isEmpty
         )
     }
 
