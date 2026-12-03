@@ -19769,8 +19769,7 @@ final class AppState: ObservableObject {
 
                 let sessionURL = sessionFileLocator.sessionJSONURL(propertyID: property.id, sessionID: session.id)
                 let rawMetadata: SessionMetadata? = {
-                    guard FileManager.default.fileExists(atPath: sessionURL.path),
-                          let data = try? Data(contentsOf: sessionURL) else {
+                    guard let data = snapshotSessionFileReader.loadIfPresent(at: sessionURL) else {
                         return nil
                     }
                     let decoder = JSONDecoder()
