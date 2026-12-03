@@ -90,7 +90,7 @@ struct LocalIssuePhotoResolver: IssuePhotoResolving {
         }
         return .preview(IssuePhotoPreview(
             title: target == .captured ? "Captured Image" : "Reference Image",
-            detailID: ContentView.conciseContextLabel(
+            detailID: CaptureContextLabel.concise(
                 building: observation.building,
                 elevation: observation.targetElevation,
                 detailType: observation.detailType

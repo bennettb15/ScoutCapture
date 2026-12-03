@@ -2427,7 +2427,7 @@ struct ActiveIssuesSheet: View {
                 elevation: observation.targetElevation,
                 detailType: observation.detailType
             )
-            return concise.isEmpty ? (ContentView.observationCurrentReasonText(observation) ?? observation.statement) : concise
+            return concise.isEmpty ? (CameraIssuePresentation.currentReason(observation) ?? observation.statement) : concise
         }
 
         var body: some View {
@@ -2440,7 +2440,7 @@ struct ActiveIssuesSheet: View {
                             Text(label(for: candidate))
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundColor(.primary)
-                            Text(ContentView.observationCurrentReasonText(candidate) ?? candidate.statement)
+                            Text(CameraIssuePresentation.currentReason(candidate) ?? candidate.statement)
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundColor(.secondary)
                                 .lineLimit(2)
@@ -2499,7 +2499,7 @@ struct ActiveIssuesSheet: View {
                                         Text(event.title)
                                             .font(.system(size: 15, weight: .semibold))
                                         Spacer(minLength: 0)
-                                        Text(ContentView.formatObservationHistoryTimestamp(event.timestamp))
+                                        Text(CameraIssuePresentation.historyTimestamp(event.timestamp))
                                             .font(.system(size: 12, weight: .medium))
                                             .foregroundColor(.secondary)
                                     }
@@ -2708,7 +2708,7 @@ struct ActiveIssuesSheet: View {
                                         }
 
                                         if let createdAt = note.createdAt {
-                                            Text(ContentView.formatObservationHistoryTimestamp(createdAt))
+                                            Text(CameraIssuePresentation.historyTimestamp(createdAt))
                                                 .font(.system(size: 12, weight: .medium))
                                                 .foregroundColor(.secondary)
                                         }
@@ -2946,15 +2946,15 @@ struct ActiveIssuesSheet: View {
         }
 
         private var reasonText: String {
-            ContentView.observationCurrentReasonText(observation) ?? "No reason"
+            CameraIssuePresentation.currentReason(observation) ?? "No reason"
         }
 
         private var normalizedPriority: String {
-            ContentView.normalizedPriority(observation.priority)
+            FastRuntimeCaptureMetadata.normalizedPriority(observation.priority)
         }
 
         private var normalizedTrade: String {
-            ContentView.canonicalTradeLabel(observation.trade, preferredOptions: tradeOptions)
+            FastLaneMetadataOptions.canonicalTradeLabel(observation.trade, preferredOptions: tradeOptions)
         }
 
         var body: some View {
@@ -2984,7 +2984,7 @@ struct ActiveIssuesSheet: View {
                             if !normalizedPriority.isEmpty {
                                 HStack(spacing: 6) {
                                     Circle()
-                                        .fill(ContentView.priorityColor(normalizedPriority))
+                                        .fill(CameraIssuePresentation.priorityColor(normalizedPriority))
                                         .frame(width: 8, height: 8)
                                     Text(normalizedPriority)
                                 }
