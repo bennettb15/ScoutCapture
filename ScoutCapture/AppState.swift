@@ -37875,7 +37875,7 @@ final class AppState: ObservableObject {
                     defer { endSupabaseMediaOperation(operationKey) }
 
                     let localFileURL = try resolveLegacyMigrationMediaFileURL(for: mediaEntry)
-                    let fileData = try Data(contentsOf: localFileURL, options: [.mappedIfSafe])
+                    let fileData = try operationalOriginalFileReader.loadMapped(at: localFileURL)
                     let recomputedChecksum = sha256Hex(for: fileData)
                     if let preflightChecksum = normalizedSupabaseText(mediaEntry.checksumSHA256),
                        preflightChecksum.lowercased() != recomputedChecksum.lowercased() {
@@ -38766,7 +38766,7 @@ final class AppState: ObservableObject {
     ) throws -> URL {
         if let resolvedFilePath = normalizedSupabaseText(mediaEntry.resolvedFilePath) {
             let directURL = URL(fileURLWithPath: resolvedFilePath)
-            if FileManager.default.fileExists(atPath: directURL.path) {
+            if operationalOriginalFileReader.exists(at: directURL) {
                 return directURL
             }
         }
@@ -38775,14 +38775,14 @@ final class AppState: ObservableObject {
             propertyID: mediaEntry.propertyID,
             sessionID: mediaEntry.sessionID,
             relativePath: mediaEntry.originalRelativePath
-        ), FileManager.default.fileExists(atPath: resolved.path) {
+        ), operationalOriginalFileReader.exists(at: resolved) {
             return resolved
         }
 
         let fallbackURL = sessionFileLocator
             .sessionFolderURL(propertyID: mediaEntry.propertyID, sessionID: mediaEntry.sessionID)
             .appendingPathComponent(mediaEntry.originalRelativePath, isDirectory: false)
-        if FileManager.default.fileExists(atPath: fallbackURL.path) {
+        if operationalOriginalFileReader.exists(at: fallbackURL) {
             return fallbackURL
         }
 
