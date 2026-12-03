@@ -15021,13 +15021,14 @@ extension ContentView {
             let selectedAssets = selectedAssetsInDisplayOrder()
             guard !selectedAssets.isEmpty else { return }
             isPreparingShare = true
+            let photoDataReader = appState.makeOriginalPhotoDataReader()
 
             DispatchQueue.global(qos: .userInitiated).async {
                 var images: [UIImage] = []
                 images.reserveCapacity(selectedAssets.count)
 
                 for asset in selectedAssets {
-                    if let data = try? Data(contentsOf: asset.fileURL),
+                    if let data = photoDataReader.data(for: asset.fileURL.path),
                        let image = UIImage(data: data) {
                         images.append(image)
                     }
