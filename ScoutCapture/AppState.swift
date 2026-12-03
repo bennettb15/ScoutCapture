@@ -6036,6 +6036,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeCompletionFileInspector: any FastRuntimeCompletionFileInspecting
     private let fastRuntimeCompletionMarkerStore: any FastRuntimeCompletionMarkerStoring
     private let fastRuntimeDraftCandidateReader: any FastRuntimeDraftCandidateReading
+    private let fastRuntimeClaimTransferMarkerStore: any FastRuntimeClaimTransferMarkerStoring
     private let fastLanePropertyImageIndexer: any FastLanePropertyImageIndexing
     private let fastLaneSavedShotPathResolver: any FastLaneSavedShotPathResolving
     private let diagnosticFileInspector: any DiagnosticFileInspecting
@@ -6377,6 +6378,10 @@ final class AppState: ObservableObject {
 
     func makeFastRuntimeDraftCandidateReader() -> any FastRuntimeDraftCandidateReading {
         fastRuntimeDraftCandidateReader
+    }
+
+    func makeFastRuntimeClaimTransferMarkerStore() -> any FastRuntimeClaimTransferMarkerStoring {
+        fastRuntimeClaimTransferMarkerStore
     }
 
     func makeFastLanePropertyImageIndexer() -> any FastLanePropertyImageIndexing {
@@ -6779,6 +6784,7 @@ final class AppState: ObservableObject {
         fastRuntimeCompletionFileInspector: (any FastRuntimeCompletionFileInspecting)? = nil,
         fastRuntimeCompletionMarkerStore: (any FastRuntimeCompletionMarkerStoring)? = nil,
         fastRuntimeDraftCandidateReader: (any FastRuntimeDraftCandidateReading)? = nil,
+        fastRuntimeClaimTransferMarkerStore: (any FastRuntimeClaimTransferMarkerStoring)? = nil,
         fastLanePropertyImageIndexer: (any FastLanePropertyImageIndexing)? = nil,
         fastLaneSavedShotPathResolver: (any FastLaneSavedShotPathResolving)? = nil,
         diagnosticFileInspector: (any DiagnosticFileInspecting)? = nil,
@@ -6941,6 +6947,8 @@ final class AppState: ObservableObject {
             ?? FileFastRuntimeCompletionMarkerStore()
         self.fastRuntimeDraftCandidateReader = fastRuntimeDraftCandidateReader
             ?? FileFastRuntimeDraftCandidateReader()
+        self.fastRuntimeClaimTransferMarkerStore = fastRuntimeClaimTransferMarkerStore
+            ?? FileFastRuntimeClaimTransferMarkerStore()
         self.fastLanePropertyImageIndexer = fastLanePropertyImageIndexer
             ?? LocalFastLanePropertyImageIndexer()
         self.fastLaneSavedShotPathResolver = fastLaneSavedShotPathResolver
@@ -42968,9 +42976,9 @@ final class AppState: ObservableObject {
                 // A transferred claim must never be republished as this device's
                 // draft. Keep the originals for manual recovery, outside normal
                 // draft resume and automatic status publishing.
-                let marker = URL(fileURLWithPath: summary.draftRootPath)
-                    .appendingPathComponent("Metadata/claim-transferred", isDirectory: false)
-                try Data(Date().ISO8601Format().utf8).write(to: marker, options: .atomic)
+                try fastRuntimeClaimTransferMarkerStore.mark(
+                    at: URL(fileURLWithPath: summary.draftRootPath, isDirectory: true)
+                )
                 var nextDrafts = fastRuntimeDraftsByPropertyID
                 if nextDrafts[context.propertyID]?.sessionID == context.sessionID {
                     nextDrafts.removeValue(forKey: context.propertyID)
@@ -46864,7 +46872,7 @@ final class AppState: ObservableObject {
     ) -> FastRuntimeDraftSummary? {
         guard let summary = fastRuntimeDraftsByPropertyID[propertyID],
               summary.photoCount > 0,
-              !Self.fastRuntimeClaimWasTransferred(summary.draftRootPath),
+              !fastRuntimeClaimTransferMarkerStore.exists(at: summary.draftRootPath),
               !fastRuntimeDraftSessionWasFinalized(propertyID: propertyID, sessionID: summary.sessionID) else {
             return nil
         }
@@ -46898,7 +46906,7 @@ final class AppState: ObservableObject {
               propertyStatusRepository != nil,
               let currentUserID = authenticatedSupabaseUser?.id,
               summary.photoCount > 0,
-              !Self.fastRuntimeClaimWasTransferred(summary.draftRootPath),
+              !fastRuntimeClaimTransferMarkerStore.exists(at: summary.draftRootPath),
               !fastRuntimeDraftSessionWasFinalized(propertyID: propertyID, sessionID: summary.sessionID),
               (summary.orgID == nil || summary.orgID == activeOrganizationID),
               canAccessProperty(propertyID),
@@ -46943,7 +46951,7 @@ final class AppState: ObservableObject {
               let root = try? Self.stableFastRuntimeDraftRoot(
                 propertyID: propertyID, sessionID: sessionID
               ) else { return false }
-        return Self.fastRuntimeClaimWasTransferred(root.path)
+        return fastRuntimeClaimTransferMarkerStore.exists(at: root.path)
     }
 
     /// A failed earlier handoff leaves a marker so this device cannot resume a
@@ -46961,11 +46969,10 @@ final class AppState: ObservableObject {
         guard let root = try? Self.stableFastRuntimeDraftRoot(
                 propertyID: propertyID, sessionID: sessionID
               ),
-              Self.fastRuntimeClaimWasTransferred(root.path),
+              fastRuntimeClaimTransferMarkerStore.exists(at: root.path),
               let actorID = authenticatedSupabaseUser?.id,
               let orgID = activeOrganizationID else { return nil }
 
-        let marker = root.appendingPathComponent("Metadata/claim-transferred", isDirectory: false)
         do {
             guard let authoritative = try await fetchPropertyStatusRecord(propertyID: propertyID),
                   authoritative.orgID == orgID,
@@ -46992,10 +46999,10 @@ final class AppState: ObservableObject {
                     ) != nil
                   }) else { return nil }
 
-            try FileManager.default.removeItem(at: marker)
+            try fastRuntimeClaimTransferMarkerStore.clear(at: root)
             guard let ready = fastRuntimeDraftResumeState(for: propertyID),
                   ready.canResume, ready.summary?.sessionID == sessionID else {
-                try? Data(Date().ISO8601Format().utf8).write(to: marker, options: .atomic)
+                try? fastRuntimeClaimTransferMarkerStore.mark(at: root)
                 return nil
             }
             var nextCache = propertyStatusByPropertyID
@@ -47118,7 +47125,7 @@ final class AppState: ObservableObject {
                 guard context.propertyID == propertyID,
                       context.orgID == orgID,
                       context.status == .draft,
-                      !Self.fastRuntimeClaimWasTransferred(root.path),
+                      !fastRuntimeClaimTransferMarkerStore.exists(at: root.path),
                       !fastRuntimeDraftSessionWasFinalized(propertyID: propertyID, sessionID: context.sessionID),
                       fastRuntimeContextIsOwnedByCurrentActor(
                         ownerUserID: context.ownerUserID,
@@ -47233,7 +47240,7 @@ final class AppState: ObservableObject {
                     statusReason: "recovered_saved_captures"
                 )
                 let root = try Self.stableFastRuntimeDraftRoot(context: context)
-                guard !Self.fastRuntimeClaimWasTransferred(root.path) else { continue }
+                guard !fastRuntimeClaimTransferMarkerStore.exists(at: root.path) else { continue }
                 try fastRuntimeCaptureContextStore.prepare(at: root, context: context)
                 let originals = root.appendingPathComponent("Originals", isDirectory: true)
                 let records = try zip(captured, sourceURLs).map { shot, source -> FastRuntimePrototypeShotRecord in
@@ -47590,13 +47597,6 @@ final class AppState: ObservableObject {
         root
             .appendingPathComponent("Metadata", isDirectory: true)
             .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
-    }
-
-    private static func fastRuntimeClaimWasTransferred(_ rootPath: String) -> Bool {
-        FileManager.default.fileExists(
-            atPath: URL(fileURLWithPath: rootPath)
-                .appendingPathComponent("Metadata/claim-transferred", isDirectory: false).path
-        )
     }
 
     private static func fastRuntimeDraftsRootURL() throws -> URL {
