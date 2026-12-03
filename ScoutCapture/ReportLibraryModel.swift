@@ -23,7 +23,7 @@ private extension UIImage.Orientation {
 // MARK: - Report Library Model (SCOUT file storage per property/session)
 
 final class ReportLibraryModel: ObservableObject {
-    typealias MediaHydrationHandler = @Sendable ([AppState.OperationalMediaHydrationRequest]) async -> Bool
+    typealias MediaHydrationHandler = @Sendable ([FastLaneMediaRestoreRequest]) async -> Bool
     enum SavePhotoError: Error {
         case missingCGImage
         case imageDestinationCreateFailed
@@ -196,7 +196,7 @@ final class ReportLibraryModel: ObservableObject {
         let loadedMetadata = try? readSources.metadata.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
         let hasMetadataRows = !(loadedMetadata?.shots.isEmpty ?? true)
         if let metadata = loadedMetadata, hasMetadataRows {
-            var missingRequests: [AppState.OperationalMediaHydrationRequest] = []
+            var missingRequests: [FastLaneMediaRestoreRequest] = []
             out = metadata.shots
                 .filter { $0.isActiveForDefaultWorkflows }
                 .sorted { lhs, rhs in
@@ -216,7 +216,7 @@ final class ReportLibraryModel: ObservableObject {
                         .map { sessionFolder.appendingPathComponent($0, isDirectory: false) })
                     guard let url else {
                         missingRequests.append(
-                            AppState.OperationalMediaHydrationRequest(
+                            FastLaneMediaRestoreRequest(
                                 propertyID: propertyID,
                                 sessionID: sessionID,
                                 shotID: shot.shotID,

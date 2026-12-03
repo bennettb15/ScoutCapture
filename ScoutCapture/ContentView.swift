@@ -1111,7 +1111,7 @@ struct ContentView: View {
         currentSessionMetadata: SessionMetadata?,
         orderedSessions: [Session],
         metadataCache: inout [UUID: SessionMetadata]
-    ) -> AppState.OperationalMediaHydrationRequest? {
+    ) -> FastLaneMediaRestoreRequest? {
         let candidates = [
             bestFlaggedResolutionCandidate(
                 propertyID: propertyID,
