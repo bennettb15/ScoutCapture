@@ -7043,7 +7043,6 @@ extension ContentView {
                 elevation: elevationValue,
                 detailType: detailTypeValue
             )
-            let reservedLast = reservedAngleByContextKey[contextKey] ?? 0
             let persistedNext = max(
                 1,
                 nextAngleIndexForCaptureContext(
@@ -7054,18 +7053,22 @@ extension ContentView {
                     excludingShotID: shot.id
                 )
             )
-            angleIndexValue = max(reservedLast + 1, persistedNext)
-            reservedAngleByContextKey[contextKey] = angleIndexValue
+            angleIndexValue = CaptureAngleReservationPolicy.reserveNext(
+                contextKey: contextKey,
+                persistedNext: persistedNext,
+                reservations: &reservedAngleByContextKey
+            )
         } else {
             let contextKey = captureAngleContextKey(
                 building: buildingValue,
                 elevation: elevationValue,
                 detailType: detailTypeValue
             )
-            let reservedLast = reservedAngleByContextKey[contextKey] ?? 0
-            if angleIndexValue > reservedLast {
-                reservedAngleByContextKey[contextKey] = angleIndexValue
-            }
+            CaptureAngleReservationPolicy.recordLocked(
+                angle: angleIndexValue,
+                contextKey: contextKey,
+                reservations: &reservedAngleByContextKey
+            )
         }
 
         let exifOrientation = capturedExifOrientation ?? Int(ReportLibraryModel.cgOrientationRawFromDevice(lastValidDeviceOrientation))
@@ -7149,12 +7152,9 @@ extension ContentView {
     }
 
     private func captureAngleContextKey(building: String, elevation: String, detailType: String) -> String {
-        let normalizedBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedElevation = (CanonicalElevation.normalize(elevation) ?? elevation)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        let normalizedDetailType = detailType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return "\(normalizedBuilding)|\(normalizedElevation)|\(normalizedDetailType)"
+        CaptureAngleReservationPolicy.contextKey(
+            building: building, elevation: elevation, detailType: detailType
+        )
     }
 
     private func nextAngleIndexForCaptureContext(
@@ -7181,7 +7181,6 @@ extension ContentView {
         excludingShotID: UUID
     ) -> Int {
         let contextKey = captureAngleContextKey(building: building, elevation: elevation, detailType: detailType)
-        let reservedLast = reservedAngleByContextKey[contextKey] ?? 0
         let persistedNext = max(
             1,
             nextAngleIndexForCaptureContext(
@@ -7192,9 +7191,11 @@ extension ContentView {
                 excludingShotID: excludingShotID
             )
         )
-        let reserved = max(reservedLast + 1, persistedNext)
-        reservedAngleByContextKey[contextKey] = reserved
-        return reserved
+        return CaptureAngleReservationPolicy.reserveNext(
+            contextKey: contextKey,
+            persistedNext: persistedNext,
+            reservations: &reservedAngleByContextKey
+        )
     }
 
     private func reserveCachedAngleIndexForCaptureContext(
@@ -7205,7 +7206,12 @@ extension ContentView {
         excludingShotID: UUID
     ) -> Int {
         let contextKey = captureAngleContextKey(building: building, elevation: elevation, detailType: detailType)
-        guard cachedHudAngleContextKey == contextKey else {
+        guard let reserved = CaptureAngleReservationPolicy.reserveCached(
+            contextKey: contextKey,
+            cachedContextKey: cachedHudAngleContextKey,
+            cachedNext: cachedHudAngleIndex,
+            reservations: &reservedAngleByContextKey
+        ) else {
             return reserveNextAngleIndexForCaptureContext(
                 propertyID: propertyID,
                 building: building,
@@ -7215,9 +7221,6 @@ extension ContentView {
             )
         }
 
-        let reservedLast = reservedAngleByContextKey[contextKey] ?? 0
-        let reserved = max(1, reservedLast + 1, cachedHudAngleIndex)
-        reservedAngleByContextKey[contextKey] = reserved
         cachedHudAngleIndex = reserved + 1
         scheduleHudAngleIndexRefresh()
         return reserved
