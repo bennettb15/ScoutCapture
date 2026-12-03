@@ -17118,7 +17118,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func fastLaneResolvedLocalPath(for shot: FastRuntimeShotRecord) -> String? {
         let direct = shot.localFilePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !direct.isEmpty, FileManager.default.fileExists(atPath: direct) {
+        if !direct.isEmpty, ReportAssetPathResolver.fileExists(atPath: direct) {
             return direct
         }
         let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -17142,7 +17142,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             return direct.isEmpty ? nil : direct
         }
         let relativeURL = root.appendingPathComponent(relativePath, isDirectory: false)
-        if FileManager.default.fileExists(atPath: relativeURL.path) {
+        if ReportAssetPathResolver.fileExists(atPath: relativeURL.path) {
             return relativeURL.path
         }
         let filename = URL(fileURLWithPath: relativePath.isEmpty ? direct : relativePath).lastPathComponent
@@ -17150,7 +17150,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         if !filename.isEmpty {
             let originalsFallback = appState.cameraOriginalsFolderURL(propertyID: shot.propertyID, sessionID: shot.sessionID)
                 .appendingPathComponent(filename, isDirectory: false)
-            if FileManager.default.fileExists(atPath: originalsFallback.path) {
+            if ReportAssetPathResolver.fileExists(atPath: originalsFallback.path) {
                 return originalsFallback.path
             }
         }
@@ -17829,7 +17829,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneReportAsset(forLocalPath path: String, creationDate: Date?) -> ReportAsset? {
-        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        guard ReportAssetPathResolver.fileExists(atPath: path) else { return nil }
         let url = URL(fileURLWithPath: path, isDirectory: false)
         return ReportAsset(
             localIdentifier: path,
@@ -19922,7 +19922,7 @@ private struct FastLanePanelThumbnail: View {
         guard image == nil,
               loadedPath != path,
               let path,
-              FileManager.default.fileExists(atPath: path) else {
+              ReportAssetPathResolver.fileExists(atPath: path) else {
             return
         }
         loadedPath = path
