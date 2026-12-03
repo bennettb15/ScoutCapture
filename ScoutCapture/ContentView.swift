@@ -6925,11 +6925,13 @@ extension ContentView {
         let width = imageSize.map { Int($0.width) }
         let height = imageSize.map { Int($0.height) }
 
-        var buildingValue = selectedBuilding.trimmingCharacters(in: .whitespacesAndNewlines)
-        var elevationValue = CanonicalElevation.normalize(elevation) ?? elevation
-        var detailTypeValue = currentDetailType.trimmingCharacters(in: .whitespacesAndNewlines)
-        var angleIndexValue = 1
-        var isGuided = isGuidedHint
+        var captureLocation = CapturedShotLocationPolicy(
+            selectedBuilding: selectedBuilding,
+            selectedElevation: elevation,
+            selectedDetailType: currentDetailType,
+            isGuidedHint: isGuidedHint,
+            reservedAngleIndex: reservedAngleIndexAtCapture
+        )
         var isFlagged = isFlaggedHint
         var issueID = issueIDHint
         var issueStatus: String?
@@ -6938,36 +6940,20 @@ extension ContentView {
         var firstCaptureKind: String?
         var noteValue = noteText.isEmpty ? nil : noteText
         let tradeValue = Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions)
-        var hasLockedAngleIndex = false
-        if let reservedAngleIndexAtCapture {
-            angleIndexValue = max(1, reservedAngleIndexAtCapture)
-            hasLockedAngleIndex = true
-        }
-
         if let retakeContext {
-            buildingValue = retakeContext.building
-            elevationValue = retakeContext.elevation
-            detailTypeValue = retakeContext.detailType
-            angleIndexValue = max(1, retakeContext.angleIndex)
-            hasLockedAngleIndex = true
-            if isGuidedHint {
-                isGuided = true
-            }
+            captureLocation.applyRetake(
+                building: retakeContext.building,
+                elevation: retakeContext.elevation,
+                detailType: retakeContext.detailType,
+                angleIndex: retakeContext.angleIndex
+            )
         }
 
-        if !hasLockedAngleIndex,
-           let guided = guidedIDAtCapture.flatMap({ guidedID in
-            guidedShots.first(where: { $0.id == guidedID })
-        }) ?? guidedShots.first(where: { $0.shot?.id == shot.id }) {
-            let guidedBuilding = guided.building?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let guidedElevation = CanonicalElevation.normalize(guided.targetElevation) ?? ""
-            let guidedDetail = guided.detailType?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !guidedBuilding.isEmpty { buildingValue = guidedBuilding }
-            if !guidedElevation.isEmpty { elevationValue = guidedElevation }
-            if !guidedDetail.isEmpty { detailTypeValue = guidedDetail }
-            angleIndexValue = max(1, guided.angleIndex ?? 1)
-            hasLockedAngleIndex = true
-            isGuided = true
+        if !captureLocation.hasLockedAngleIndex {
+            let guided = guidedIDAtCapture.flatMap { guidedID in
+                guidedShots.first(where: { $0.id == guidedID })
+            } ?? guidedShots.first(where: { $0.shot?.id == shot.id })
+            captureLocation.applyGuided(guided)
         }
 
         if let observation = CapturedIssueObservationUseCase(reader: appState).observation(
@@ -6990,52 +6976,45 @@ extension ContentView {
             issueStatus = classification.issueStatus
             captureKind = classification.captureKind
             firstCaptureKind = classification.firstCaptureKind
-            let obsBuilding = observation.building?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let obsElevation = CanonicalElevation.normalize(observation.targetElevation) ?? ""
-            let obsDetail = observation.detailType?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !obsBuilding.isEmpty { buildingValue = obsBuilding }
-            if !obsElevation.isEmpty { elevationValue = obsElevation }
-            if !obsDetail.isEmpty { detailTypeValue = obsDetail }
+            let persistedIssueAngle = captureLocation.hasLockedAngleIndex
+                ? nil
+                : persistedAngleIndexForIssue(propertyID: propertyID, issueID: observation.id)
+            captureLocation.applyObservation(observation, persistedIssueAngle: persistedIssueAngle)
             if noteValue == nil || noteValue?.isEmpty == true {
                 let obsNote = Self.observationCurrentReasonText(observation) ?? ""
                 noteValue = obsNote.isEmpty ? nil : obsNote
             }
-            if !hasLockedAngleIndex,
-               let persistedIssueAngle = persistedAngleIndexForIssue(propertyID: propertyID, issueID: observation.id) {
-                angleIndexValue = max(1, persistedIssueAngle)
-                hasLockedAngleIndex = true
-            }
         }
 
-        if !hasLockedAngleIndex {
+        if !captureLocation.hasLockedAngleIndex {
             let contextKey = captureAngleContextKey(
-                building: buildingValue,
-                elevation: elevationValue,
-                detailType: detailTypeValue
+                building: captureLocation.building,
+                elevation: captureLocation.elevation,
+                detailType: captureLocation.detailType
             )
             let persistedNext = max(
                 1,
                 nextAngleIndexForCaptureContext(
                     propertyID: propertyID,
-                    building: buildingValue,
-                    elevation: elevationValue,
-                    detailType: detailTypeValue,
+                    building: captureLocation.building,
+                    elevation: captureLocation.elevation,
+                    detailType: captureLocation.detailType,
                     excludingShotID: shot.id
                 )
             )
-            angleIndexValue = CaptureAngleReservationPolicy.reserveNext(
+            captureLocation.setReservedAngle(CaptureAngleReservationPolicy.reserveNext(
                 contextKey: contextKey,
                 persistedNext: persistedNext,
                 reservations: &reservedAngleByContextKey
-            )
+            ))
         } else {
             let contextKey = captureAngleContextKey(
-                building: buildingValue,
-                elevation: elevationValue,
-                detailType: detailTypeValue
+                building: captureLocation.building,
+                elevation: captureLocation.elevation,
+                detailType: captureLocation.detailType
             )
             CaptureAngleReservationPolicy.recordLocked(
-                angle: angleIndexValue,
+                angle: captureLocation.angleIndex,
                 contextKey: contextKey,
                 reservations: &reservedAngleByContextKey
             )
@@ -7048,11 +7027,11 @@ extension ContentView {
             propertyID: propertyID,
             sessionID: sessionID,
             imageByteSize: imageData.count,
-            building: buildingValue,
-            elevation: elevationValue,
-            detailType: detailTypeValue,
-            angleIndex: angleIndexValue,
-            isGuided: isGuided,
+            building: captureLocation.building,
+            elevation: captureLocation.elevation,
+            detailType: captureLocation.detailType,
+            angleIndex: captureLocation.angleIndex,
+            isGuided: captureLocation.isGuided,
             isFlagged: isFlagged,
             issueID: issueID,
             issueStatus: issueStatus,
@@ -7077,7 +7056,7 @@ extension ContentView {
             try CapturedShotPersistenceUseCase(store: appState).persist(
                 metadata,
                 captureProfile: captureProfile,
-                replaceGuidedKey: isGuidedRetakeCapture && isGuided
+                replaceGuidedKey: isGuidedRetakeCapture && captureLocation.isGuided
             ) { shotsCount in
                 sessionCaptureProfileLocked = true
 #if DEBUG
