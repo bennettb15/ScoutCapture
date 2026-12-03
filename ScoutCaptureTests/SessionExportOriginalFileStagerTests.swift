@@ -5,6 +5,8 @@ private struct FixedSessionExportOriginalFileStager: SessionExportOriginalFileSt
     func stage(_ originals: [SessionExportOriginalFile], in exportRoot: URL) throws -> Set<String> {
         ["Originals/injected.jpg"]
     }
+
+    func stageGalleryCopies(_ originals: [SessionExportOriginalFile], originalsRoot: URL, stampedRoot: URL) throws {}
 }
 
 @MainActor
@@ -45,6 +47,29 @@ final class SessionExportOriginalFileStagerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Originals").path,
                                                      isDirectory: &isDirectory))
         XCTAssertTrue(isDirectory.boolValue)
+    }
+
+    func testGalleryStageWritesMatchingOriginalAndStampedCopies() throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("ExportOriginalStager-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.jpg")
+        let originalsRoot = root.appendingPathComponent("Originals", isDirectory: true)
+        let stampedRoot = root.appendingPathComponent("Stamped", isDirectory: true)
+        try FileManager.default.createDirectory(at: originalsRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: stampedRoot, withIntermediateDirectories: true)
+        let photo = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        try photo.write(to: source)
+
+        try LocalSessionExportOriginalFileStager().stageGalleryCopies(
+            [SessionExportOriginalFile(filename: "one.jpg", sourceURL: source)],
+            originalsRoot: originalsRoot,
+            stampedRoot: stampedRoot
+        )
+
+        XCTAssertEqual(try Data(contentsOf: originalsRoot.appendingPathComponent("one.jpg")), photo)
+        XCTAssertEqual(try Data(contentsOf: stampedRoot.appendingPathComponent("one.jpg")), photo)
     }
 
     func testAppStateSuppliesInjectedStager() throws {

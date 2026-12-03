@@ -15552,11 +15552,11 @@ extension ContentView {
                 )
             }
             
-            for originalFile in exportArtifacts.originalFiles {
-                let imageData = try Data(contentsOf: originalFile.sourceURL)
-                try imageData.write(to: originalsRoot.appendingPathComponent(originalFile.filename), options: .atomic)
-                try imageData.write(to: stampedRoot.appendingPathComponent(originalFile.filename), options: .atomic)
-            }
+            try appState.makeSessionExportOriginalFileStager().stageGalleryCopies(
+                exportArtifacts.originalFiles,
+                originalsRoot: originalsRoot,
+                stampedRoot: stampedRoot
+            )
 #if DEBUG
             print("EXPORT ROOT FILES: \((try? StorageRoot.exportRootFilenames(exportRoot)) ?? [])")
 #endif

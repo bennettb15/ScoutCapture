@@ -3,6 +3,7 @@ import Foundation
 /// Copies source photos into a session export while preserving their file dates.
 protocol SessionExportOriginalFileStaging {
     func stage(_ originals: [SessionExportOriginalFile], in exportRoot: URL) throws -> Set<String>
+    func stageGalleryCopies(_ originals: [SessionExportOriginalFile], originalsRoot: URL, stampedRoot: URL) throws
 }
 
 struct LocalSessionExportOriginalFileStager: SessionExportOriginalFileStaging {
@@ -23,5 +24,13 @@ struct LocalSessionExportOriginalFileStager: SessionExportOriginalFileStaging {
             paths.insert("Originals/\(original.filename)")
         }
         return paths
+    }
+
+    func stageGalleryCopies(_ originals: [SessionExportOriginalFile], originalsRoot: URL, stampedRoot: URL) throws {
+        for original in originals {
+            let data = try Data(contentsOf: original.sourceURL)
+            try data.write(to: originalsRoot.appendingPathComponent(original.filename), options: .atomic)
+            try data.write(to: stampedRoot.appendingPathComponent(original.filename), options: .atomic)
+        }
     }
 }
