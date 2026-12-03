@@ -8490,15 +8490,12 @@ extension ContentView {
                 priorGuidedShotIDs: priorPhotoIdentities.guidedShotIDs
             )
             : Set<UUID>()
-        let retakenPhotoCount = currentSessionShots.filter { shot in
-            shot.captureKind?.lowercased() == "retake" ||
-                guidedReplacementShotIDs.contains(shot.shotID) ||
-                shot.issueID.map(priorPhotoIdentities.flaggedIssueIDs.contains) == true ||
-                (shot.isGuided && !shot.isFlagged && shot.issueID == nil &&
-                 priorPhotoIdentities.guidedShotKeys.contains(
-                    shot.shotKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                 ))
-        }.count
+        let retakenPhotoCount = FollowUpPhotoCountPolicy.retakenCount(
+            shots: currentSessionShots,
+            guidedReplacementShotIDs: guidedReplacementShotIDs,
+            priorFlaggedIssueIDs: priorPhotoIdentities.flaggedIssueIDs,
+            priorGuidedShotKeys: priorPhotoIdentities.guidedShotKeys
+        )
 
         print(
             "[EndSession] sessionID=\(currentSession.id.uuidString) " +
