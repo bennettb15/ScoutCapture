@@ -1170,26 +1170,19 @@ struct ContentView: View {
             )
         ].compactMap { $0 }
 
-        for candidate in candidates {
-            guard let path = candidate.resolution.path?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !path.isEmpty else {
-                continue
-            }
-            guard !candidate.resolution.exists else { continue }
-            let hydrationKey = guidedHistoricalHydrationRequestKey(
-                sessionID: candidate.sessionID,
-                shotID: candidate.shot.shotID
-            )
-            guard !flaggedHistoricalHydrationAttemptedRequestKeys.contains(hydrationKey) else { continue }
-            return AppState.OperationalMediaHydrationRequest(
-                propertyID: propertyID,
-                sessionID: candidate.sessionID,
-                shotID: candidate.shot.shotID,
-                relativePathOverride: candidate.relativePath.isEmpty ? nil : candidate.relativePath
-            )
-        }
-
-        return nil
+        return FlaggedHistoricalMediaHydrationPlan().request(
+            propertyID: propertyID,
+            candidates: candidates.map { candidate in
+                FlaggedHistoricalMediaCandidate(
+                    sessionID: candidate.sessionID,
+                    shotID: candidate.shot.shotID,
+                    path: candidate.resolution.path,
+                    exists: candidate.resolution.exists,
+                    relativePath: candidate.relativePath
+                )
+            },
+            attemptedRequestKeys: flaggedHistoricalHydrationAttemptedRequestKeys
+        )
     }
 
     private func scheduleFlaggedHistoricalHydrationIfNeeded(
