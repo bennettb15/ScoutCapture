@@ -5876,6 +5876,7 @@ final class AppState: ObservableObject {
     private let sessionExportRootPreparer: any SessionExportRootPreparing
     private let sessionExportZipEntryCollector: any SessionExportZipEntryCollecting
     private let sessionExportZipPackagerOverride: (any SessionExportZipPackaging)?
+    private let sessionExportZipFilenameFormatter: any SessionExportZipFilenameFormatting
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6314,6 +6315,10 @@ final class AppState: ObservableObject {
         )
     }
 
+    func makeSessionExportZipFilenameFormatter() -> any SessionExportZipFilenameFormatting {
+        sessionExportZipFilenameFormatter
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6678,6 +6683,7 @@ final class AppState: ObservableObject {
         sessionExportRootPreparer: any SessionExportRootPreparing = LocalSessionExportRootPreparer(),
         sessionExportZipEntryCollector: any SessionExportZipEntryCollecting = LocalSessionExportZipEntryCollector(),
         sessionExportZipPackager: (any SessionExportZipPackaging)? = nil,
+        sessionExportZipFilenameFormatter: any SessionExportZipFilenameFormatting = DefaultSessionExportZipFilenameFormatter(),
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
@@ -6808,6 +6814,7 @@ final class AppState: ObservableObject {
         self.sessionExportRootPreparer = sessionExportRootPreparer
         self.sessionExportZipEntryCollector = sessionExportZipEntryCollector
         self.sessionExportZipPackagerOverride = sessionExportZipPackager
+        self.sessionExportZipFilenameFormatter = sessionExportZipFilenameFormatter
         self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter

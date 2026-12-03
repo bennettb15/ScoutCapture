@@ -12799,7 +12799,12 @@ extension ContentView {
         do {
             package = try appState.makeSessionExportZipPackager().package(
                 exportRoot: exportRoot,
-                filename: sessionExportZipFilename(),
+                filename: appState.makeSessionExportZipFilenameFormatter().filename(
+                    propertyName: appState.selectedProperty?.name ?? reportLibrary.albumTitle,
+                    propertyID: appState.selectedProperty?.id,
+                    sessionID: appState.currentSession?.id,
+                    style: .cameraAndGallery
+                ),
                 expectedPaths: expectedPaths
             )
         } catch SessionExportZipPackageError.temporaryWriteFailed {
@@ -12871,21 +12876,6 @@ extension ContentView {
         let baseName = URL(fileURLWithPath: original).lastPathComponent
         let resolved = baseName.isEmpty ? fallback : baseName
         return resolved.replacingOccurrences(of: "/", with: "-")
-    }
-
-    private func sessionExportZipFilename() -> String {
-        let propertyName = appState.selectedProperty?.name ?? reportLibrary.albumTitle
-        let trimmedName = propertyName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let safeName = trimmedName.isEmpty
-            ? "ScoutCapture-Export"
-            : trimmedName
-                .replacingOccurrences(of: "/", with: "-")
-                .replacingOccurrences(of: ":", with: "-")
-                .replacingOccurrences(of: "\n", with: " ")
-                .replacingOccurrences(of: "\t", with: " ")
-        let propertyPrefix = String((appState.selectedProperty?.id.uuidString ?? "unknown").prefix(8))
-        let sessionPrefix = String((appState.currentSession?.id.uuidString ?? UUID().uuidString).prefix(8))
-        return "\(safeName)_\(propertyPrefix)_\(sessionPrefix).zip"
     }
 
     private func applyArmedIssueCaptureIfNeeded(with shot: Shot) -> Bool {
@@ -15547,7 +15537,12 @@ extension ContentView {
             do {
                 zipURL = try appState.makeSessionExportZipPackager().packageGallery(
                     exportRoot: exportRoot,
-                    filename: exportZipFilename()
+                    filename: appState.makeSessionExportZipFilenameFormatter().filename(
+                        propertyName: appState.selectedProperty?.name ?? reportLibrary.albumTitle,
+                        propertyID: appState.selectedProperty?.id,
+                        sessionID: appState.currentSession?.id,
+                        style: .cameraAndGallery
+                    )
                 )
             } catch SessionExportZipPackageError.finalWriteFailed {
                 throw ExportError.zipCreationFailed
@@ -15568,21 +15563,6 @@ extension ContentView {
             let baseName = URL(fileURLWithPath: original).lastPathComponent
             let resolved = baseName.isEmpty ? fallback : baseName
             return resolved.replacingOccurrences(of: "/", with: "-")
-        }
-        
-        private func exportZipFilename() -> String {
-            let propertyName = appState.selectedProperty?.name ?? reportLibrary.albumTitle
-            let trimmedName = propertyName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let safeName = trimmedName.isEmpty
-                ? "ScoutCapture-Export"
-                : trimmedName
-                    .replacingOccurrences(of: "/", with: "-")
-                    .replacingOccurrences(of: ":", with: "-")
-                    .replacingOccurrences(of: "\n", with: " ")
-                    .replacingOccurrences(of: "\t", with: " ")
-            let propertyPrefix = String((appState.selectedProperty?.id.uuidString ?? "unknown").prefix(8))
-            let sessionPrefix = String((appState.currentSession?.id.uuidString ?? UUID().uuidString).prefix(8))
-            return "\(safeName)_\(propertyPrefix)_\(sessionPrefix).zip"
         }
         
         private func listZipEntryPaths(at url: URL) throws -> [String] {

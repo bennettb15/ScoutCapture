@@ -5058,7 +5058,12 @@ struct SessionHubView: View {
         do {
             package = try appState.makeSessionExportZipPackager().package(
                 exportRoot: exportRoot,
-                filename: exportZipFilename(for: property, session: session),
+                filename: appState.makeSessionExportZipFilenameFormatter().filename(
+                    propertyName: property.name,
+                    propertyID: property.id,
+                    sessionID: session.id,
+                    style: .pendingExport
+                ),
                 expectedPaths: expectedPaths
             )
         } catch SessionExportZipPackageError.temporaryWriteFailed {
@@ -5087,24 +5092,6 @@ struct SessionHubView: View {
 #endif
         progress?(.zipReady)
         return finalURL
-    }
-
-    private func exportZipFilename(for property: Property, session: Session) -> String {
-        let safeProperty = sanitizedExportName(property.name, fallback: "ScoutCapture-Export")
-        let propertyPrefix = String(property.id.uuidString.prefix(8))
-        let sessionPrefix = String(session.id.uuidString.prefix(8))
-        return "\(safeProperty)_\(propertyPrefix)_\(sessionPrefix).zip"
-    }
-
-    private func sanitizedExportName(_ raw: String, fallback: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleaned = trimmed
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\t", with: " ")
-        let compact = cleaned.replacingOccurrences(of: "  ", with: " ")
-        return compact.isEmpty ? fallback : compact
     }
 
     private func requestDeleteProperty(_ property: Property) {
