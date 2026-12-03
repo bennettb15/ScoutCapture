@@ -7164,26 +7164,13 @@ extension ContentView {
         detailType: String,
         excludingShotID: UUID
     ) -> Int {
-        let normalizedElevation = CanonicalElevation.normalize(elevation) ?? elevation
-        let normalizedBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedDetailType = detailType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID)
-        var maxAngle = 0
-
-        for session in orderedSessions {
-            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
-                continue
-            }
-            for existing in metadata.shots {
-                if existing.shotID == excludingShotID { continue }
-                if existing.building.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != normalizedBuilding { continue }
-                if (CanonicalElevation.normalize(existing.elevation) ?? existing.elevation) != normalizedElevation { continue }
-                if existing.detailType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != normalizedDetailType { continue }
-                maxAngle = max(maxAngle, max(1, existing.angleIndex))
-            }
-        }
-
-        return maxAngle + 1
+        CaptureAngleIndexUseCase(reader: appState).nextIndex(
+            propertyID: propertyID,
+            building: building,
+            elevation: elevation,
+            detailType: detailType,
+            excludingShotID: excludingShotID
+        )
     }
 
     private func reserveNextAngleIndexForCaptureContext(
