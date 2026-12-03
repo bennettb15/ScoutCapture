@@ -888,7 +888,19 @@ private struct ClaimTransferAlertModifier: ViewModifier {
     }
 }
 
+private struct PropertyTapRoutePlannerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any PropertyTapRoutePlanning = PropertyTapRoutePlanner()
+}
+
+private extension EnvironmentValues {
+    var propertyTapRoutePlanner: any PropertyTapRoutePlanning {
+        get { self[PropertyTapRoutePlannerEnvironmentKey.self] }
+        set { self[PropertyTapRoutePlannerEnvironmentKey.self] = newValue }
+    }
+}
+
 struct SessionHubView: View {
+    @Environment(\.propertyTapRoutePlanner) private var propertyTapRoutePlanner
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -4305,22 +4317,16 @@ struct SessionHubView: View {
         let isBaseline = pendingSession.map { property.baselineSessionID == $0.id } ?? false
         let sealed = pendingSession?.isSealed ?? false
         let firstDelivered = pendingSession?.firstDeliveredAt.map { "\($0)" } ?? "nil"
-        let action: String
-        if isFastLaneUploading {
-            action = "blockFastLaneUploading"
-        } else if pendingSession != nil {
-            action = "promptDeliver"
-        } else if hasPendingExport {
-            action = "openPendingExportGate"
-        } else if fastDraftResumeState != nil {
-            action = "resumeFastLaneDraft"
-        } else if !hasDraft {
-            action = "showSessionTypePicker"
-        } else {
-            action = "openCamera"
-        }
+        let route = propertyTapRoutePlanner.route(PropertyTapRouteState(
+            isCompletionUploading: isFastLaneUploading,
+            hasPendingDeliverySession: pendingSession != nil,
+            hasPendingExportBadge: hasPendingExport,
+            hasFastDraftResumeState: fastDraftResumeState != nil,
+            hasDraftBadge: hasDraft
+        ))
+        let action = route.logAction
         verboseLog("[PropertyTap] propertyID=\(property.id.uuidString) latestSessionID=\(latestID) isBaseline=\(isBaseline) sealed=\(sealed) firstDeliveredAt=\(firstDelivered) pending=\(pendingSession != nil) cachedPendingExport=\(hasPendingExport) draft=\(hasDraft) action=\(action) badgeSource=\(badgeModel.badgeSource)")
-        if isFastLaneUploading {
+        if route == .blockUploading {
             isOpeningProperty = false
             fastLaneOpeningProperty = nil
             appState.showHubTransientStatusMessage("Uploading. Finishing this session now.")
@@ -4330,7 +4336,7 @@ struct SessionHubView: View {
             }
             return
         }
-        if let pendingSession {
+        if route == .promptDelivery, let pendingSession {
             isOpeningProperty = false
             fastLaneOpeningProperty = nil
             pendingExportPromptProperty = property
@@ -4341,7 +4347,7 @@ struct SessionHubView: View {
             }
             return
         }
-        if hasPendingExport {
+        if route == .openPendingExportGate {
             fastLaneOpeningProperty = nil
             openProperty(property)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
@@ -4350,7 +4356,7 @@ struct SessionHubView: View {
             }
             return
         }
-        if let fastDraftResumeState {
+        if route == .resumeFastDraft, let fastDraftResumeState {
             if fastDraftResumeState.canResume,
                let context = fastDraftResumeState.context,
                let storageRoot = fastDraftResumeState.storageRoot,
@@ -4375,7 +4381,7 @@ struct SessionHubView: View {
             }
             return
         }
-        if !hasDraft {
+        if route == .chooseSessionType {
             isOpeningProperty = false
             fastLaneOpeningProperty = nil
             // A property exported on another device can have no local sessions yet.
