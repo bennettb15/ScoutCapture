@@ -8422,29 +8422,9 @@ extension ContentView {
 
     private func refreshLinkedIssuePhotos(for shot: Shot, propertyID: UUID) {
         do {
-            let observations = try appState.cameraObservations(propertyID: propertyID)
-            var didUpdate = false
-            for existing in observations {
-                let hasLinkedShot = existing.linkedShotID == shot.id
-                let hasShotInHistory = existing.shots.contains(where: { $0.id == shot.id })
-                guard hasLinkedShot || hasShotInHistory else { continue }
-
-                var updated = existing
-                var replaced = false
-                for index in updated.shots.indices {
-                    if updated.shots[index].id == shot.id {
-                        updated.shots[index] = shot
-                        replaced = true
-                    }
-                }
-                if hasLinkedShot && !replaced {
-                    updated.shots.append(shot)
-                }
-
-                _ = try appState.cameraUpdateObservation(updated)
-                didUpdate = true
-            }
-            if didUpdate {
+            if try FlaggedIssueEditUseCase(store: appState).refreshLinkedPhoto(
+                shot, propertyID: propertyID
+            ) {
                 refreshActiveIssues()
             }
         } catch {

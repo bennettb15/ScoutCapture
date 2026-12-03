@@ -76,4 +76,38 @@ final class FlaggedIssueEditUseCaseTests: XCTestCase {
         ))
         XCTAssertEqual(store.saved.count, 1)
     }
+
+    func testRetakeRefreshesLinkedAndHistoricalPhotoCopies() throws {
+        let propertyID = UUID()
+        let shotID = UUID()
+        let oldShot = Shot(id: shotID, note: "old")
+        let retaken = Shot(id: shotID, note: "new")
+        let linked = Observation(
+            propertyID: propertyID, linkedShotID: shotID, shots: [oldShot]
+        )
+        let historical = Observation(propertyID: propertyID, shots: [oldShot])
+        let missingHistory = Observation(propertyID: propertyID, linkedShotID: shotID)
+        let unrelated = Observation(propertyID: propertyID)
+        let store = InMemoryFlaggedIssueEditStore(observations: [
+            linked, historical, missingHistory, unrelated
+        ])
+
+        XCTAssertTrue(try FlaggedIssueEditUseCase(store: store).refreshLinkedPhoto(
+            retaken, propertyID: propertyID
+        ))
+        XCTAssertEqual(store.saved.map(\.id), [linked.id, historical.id, missingHistory.id])
+        XCTAssertEqual(store.saved.map { $0.shots.first?.note }, ["new", "new", "new"])
+    }
+
+    func testRetakeWithoutMatchingIssueDoesNotWrite() throws {
+        let propertyID = UUID()
+        let store = InMemoryFlaggedIssueEditStore(observations: [
+            Observation(propertyID: propertyID)
+        ])
+
+        XCTAssertFalse(try FlaggedIssueEditUseCase(store: store).refreshLinkedPhoto(
+            Shot(), propertyID: propertyID
+        ))
+        XCTAssertTrue(store.saved.isEmpty)
+    }
 }

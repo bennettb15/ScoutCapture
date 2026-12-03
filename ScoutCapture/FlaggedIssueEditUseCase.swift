@@ -55,4 +55,28 @@ struct FlaggedIssueEditUseCase {
         _ = try store.saveObservation(updated)
         return true
     }
+
+    /// Updates issue photo history after a linked shot is retaken.
+    func refreshLinkedPhoto(_ shot: Shot, propertyID: UUID) throws -> Bool {
+        let observations = try store.loadObservations(propertyID: propertyID)
+        var didUpdate = false
+        for existing in observations {
+            let hasLinkedShot = existing.linkedShotID == shot.id
+            let hasShotInHistory = existing.shots.contains(where: { $0.id == shot.id })
+            guard hasLinkedShot || hasShotInHistory else { continue }
+
+            var updated = existing
+            var replaced = false
+            for index in updated.shots.indices where updated.shots[index].id == shot.id {
+                updated.shots[index] = shot
+                replaced = true
+            }
+            if hasLinkedShot && !replaced {
+                updated.shots.append(shot)
+            }
+            _ = try store.saveObservation(updated)
+            didUpdate = true
+        }
+        return didUpdate
+    }
 }
