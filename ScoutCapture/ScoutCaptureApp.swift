@@ -13517,46 +13517,6 @@ private struct FastLaneUnarmedMetadataSnapshot {
     let context: AppState.FastRuntimeCaptureMetadataContext
 }
 
-private enum FastLaneCaptureIntent: Equatable {
-    case free
-    case guided(UUID)
-    case flagged(UUID)
-    case resolution(UUID)
-    case retake(UUID)
-
-    var source: String {
-        switch self {
-        case .free:
-            return "free"
-        case .guided:
-            return "guided"
-        case .flagged:
-            return "flagged"
-        case .resolution:
-            return "resolution"
-        case .retake:
-            return "retake"
-        }
-    }
-
-    var issueID: UUID? {
-        switch self {
-        case .flagged(let id), .resolution(let id):
-            return id
-        default:
-            return nil
-        }
-    }
-
-    var guidedID: UUID? {
-        switch self {
-        case .guided(let id):
-            return id
-        default:
-            return nil
-        }
-    }
-}
 
 private struct FastLanePendingFlaggedDecision: Equatable, Identifiable {
     let id = UUID()
@@ -13797,6 +13757,17 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneNextCaptureDecisionPlannerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLaneNextCaptureDecisionPlanning = FastLaneNextCaptureDecisionPlanner()
+}
+
+private extension EnvironmentValues {
+    var fastLaneNextCaptureDecisionPlanner: any FastLaneNextCaptureDecisionPlanning {
+        get { self[FastLaneNextCaptureDecisionPlannerEnvironmentKey.self] }
+        set { self[FastLaneNextCaptureDecisionPlannerEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private struct FocusTap: Identifiable {
         let id = UUID()
@@ -13810,6 +13781,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.issueCaptureActionPlanner) private var issueCaptureActionPlanner
     @Environment(\.fastLaneSessionActionPlanner) private var sessionActionPlanner
     @Environment(\.fastLaneMetadataSelectionPlanner) private var metadataSelectionPlanner
+    @Environment(\.fastLaneNextCaptureDecisionPlanner) private var nextCaptureDecisionPlanner
     @Environment(\.fastLaneDraftExitServiceFactory) private var draftExitServiceFactory
     @Environment(\.fastLaneCompletionServiceFactory) private var completionServiceFactory
     @Environment(\.fastLaneCapturePersistenceServiceFactory) private var capturePersistenceServiceFactory
@@ -17382,44 +17354,13 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             fallbackPosition: max(1, fastMetadataContext.angleIndex)
         )
         let angleIndex = fastLaneAngleIndexForNextCapture(current)
-        let shouldCreateGuidedMaterial = context.sessionType != .punchlistVisit &&
-            current.detailNote == nil &&
-            fastLaneCaptureIntent == .free
-        let isGuided: Bool = {
-            switch fastLaneCaptureIntent {
-            case .guided:
-                return true
-            case .free:
-                return shouldCreateGuidedMaterial
-            default:
-                return false
-            }
-        }()
-        let isFlagged: Bool = {
-            switch fastLaneCaptureIntent {
-            case .guided:
-                return current.detailNote != nil
-            case .flagged, .resolution:
-                return true
-            default:
-                return current.detailNote != nil
-            }
-        }()
-        let issueStatus: String? = {
-            switch fastLaneCaptureIntent {
-            case .guided:
-                return isFlagged ? Observation.Status.active.issueStatusValue : nil
-            case .flagged:
-                return Observation.Status.active.issueStatusValue
-            default:
-                return current.detailNote == nil ? nil : Observation.Status.active.issueStatusValue
-            }
-        }()
-        let captureIssueID = isFlagged
-            ? (fastLaneCaptureIntent.issueID ?? UUID())
-            : nil
+        let decision = nextCaptureDecisionPlanner.decide(
+            current: current,
+            intent: fastLaneCaptureIntent,
+            sessionType: context.sessionType
+        )
         let supersedesShotID: UUID? = {
-            if isGuided && !isFlagged {
+            if decision.isGuided && !decision.isFlagged {
                 if let shotID = fastLaneArmedGuidedShot()?.shot?.id { return shotID }
                 guard let guidedID = fastLaneRetakeGuidedID else { return nil }
                 return appState.fastRuntimeGuidedPredecessorShotID(
@@ -17427,7 +17368,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     guidedID: guidedID
                 )
             }
-            if isFlagged, case .flagged = fastLaneCaptureIntent,
+            if decision.isFlagged, case .flagged = fastLaneCaptureIntent,
                let observation = fastLaneArmedObservation() {
                 return observation.linkedShotID ?? observation.shots.last?.id
             }
@@ -17440,16 +17381,16 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             building: current.building,
             elevation: current.elevation,
             detailType: current.detailType,
-            trade: isFlagged ? current.trade : nil,
+            trade: decision.isFlagged ? current.trade : nil,
             detailNote: current.detailNote,
             priority: current.priority,
             angleIndex: angleIndex,
             shotKey: current.shotKey,
-            isGuided: isGuided,
-            isFlagged: isFlagged,
-            issueID: captureIssueID,
-            issueStatus: issueStatus,
-            captureIntentSource: current.captureIntentSource ?? fastLaneCaptureIntent.source,
+            isGuided: decision.isGuided,
+            isFlagged: decision.isFlagged,
+            issueID: decision.issueID,
+            issueStatus: decision.issueStatus,
+            captureIntentSource: decision.captureIntentSource,
             supersedesShotID: supersedesShotID,
             propertyName: propertyName,
             propertyAddress: propertyAddress,
