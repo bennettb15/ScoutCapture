@@ -19027,7 +19027,7 @@ private enum FastLaneMetadataOptions {
     }
 }
 
-private final class FastLaneDetailTypesModel: ObservableObject {
+final class FastLaneDetailTypesModel: ObservableObject {
     struct DetailTypeItem: Identifiable, Codable, Equatable {
         var id: UUID = UUID()
         var name: String
@@ -19058,6 +19058,7 @@ private final class FastLaneDetailTypesModel: ObservableObject {
     private let legacyExteriorTypesKey = "scout.detailTypes.exterior.list.v2"
     private let legacySelectedInteriorKey = "scout.detailTypes.interior.selected.v2"
     private let legacySelectedExteriorKey = "scout.detailTypes.exterior.selected.v2"
+    private let preferences: any FastLaneDetailTypePreferenceStoring
     private var pendingPersist: DispatchWorkItem?
 
     private let defaultResidentialInteriorTypes = [
@@ -19084,7 +19085,8 @@ private final class FastLaneDetailTypesModel: ObservableObject {
         "Utility / HVAC", "Mechanical Equipment", "Landscape / Hardscape", "Downspout", "Foundation"
     ]
 
-    init() {
+    init(preferences: any FastLaneDetailTypePreferenceStoring = UserDefaultsFastLaneDetailTypePreferenceStore()) {
+        self.preferences = preferences
         load()
         normalizeDefaultsIfNeeded()
         addNewResidentialInteriorPresetsIfNeeded()
@@ -19092,16 +19094,16 @@ private final class FastLaneDetailTypesModel: ObservableObject {
 
     private func addNewResidentialInteriorPresetsIfNeeded() {
         let migrationKey = "scout.detailTypes.residential.interior.additions.2026-10-09"
-        if !UserDefaults.standard.bool(forKey: migrationKey) {
+        if !preferences.bool(forKey: migrationKey) {
             let additions = ["Sitting room", "Guest kitchen", "Primary bath", "Half bath", "Guest bathroom", "Basement stairs", "Secondary stairs"]
             for name in additions where !residentialInteriorTypes.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
                 residentialInteriorTypes.append(DetailTypeItem(name: name))
             }
-            UserDefaults.standard.set(true, forKey: migrationKey)
+            preferences.set(true, forKey: migrationKey)
         }
 
         let orderKey = "scout.detailTypes.residential.interior.additions.order.2026-10-09"
-        guard !UserDefaults.standard.bool(forKey: orderKey) else { return }
+        guard !preferences.bool(forKey: orderKey) else { return }
         let placements = [
             ("Sitting room", "Living Room"),
             ("Guest kitchen", "Kitchen"),
@@ -19118,7 +19120,7 @@ private final class FastLaneDetailTypesModel: ObservableObject {
             residentialInteriorTypes.insert(item, at: min(anchorIndex + (index < anchorIndex ? 0 : 1), residentialInteriorTypes.count))
         }
         saveItems(residentialInteriorTypes, key: residentialInteriorTypesKey)
-        UserDefaults.standard.set(true, forKey: orderKey)
+        preferences.set(true, forKey: orderKey)
     }
 
     func items(for mode: CameraChromeLocationMode, profile: CaptureProfile) -> [DetailTypeItem] {
@@ -19248,16 +19250,16 @@ private final class FastLaneDetailTypesModel: ObservableObject {
         residentialExteriorTypes = loadItems(key: residentialExteriorTypesKey, legacyKeys: [legacyResidentialExteriorTypesKey, legacyExteriorTypesKey])
         commercialInteriorTypes = loadItems(key: commercialInteriorTypesKey, legacyKeys: [])
         commercialExteriorTypes = loadItems(key: commercialExteriorTypesKey, legacyKeys: [])
-        selectedResidentialInterior = UserDefaults.standard.string(forKey: selectedResidentialInteriorKey)
-            ?? UserDefaults.standard.string(forKey: legacySelectedResidentialInteriorKey)
-            ?? UserDefaults.standard.string(forKey: legacySelectedInteriorKey)
+        selectedResidentialInterior = preferences.string(forKey: selectedResidentialInteriorKey)
+            ?? preferences.string(forKey: legacySelectedResidentialInteriorKey)
+            ?? preferences.string(forKey: legacySelectedInteriorKey)
             ?? ""
-        selectedResidentialExterior = UserDefaults.standard.string(forKey: selectedResidentialExteriorKey)
-            ?? UserDefaults.standard.string(forKey: legacySelectedResidentialExteriorKey)
-            ?? UserDefaults.standard.string(forKey: legacySelectedExteriorKey)
+        selectedResidentialExterior = preferences.string(forKey: selectedResidentialExteriorKey)
+            ?? preferences.string(forKey: legacySelectedResidentialExteriorKey)
+            ?? preferences.string(forKey: legacySelectedExteriorKey)
             ?? ""
-        selectedCommercialInterior = UserDefaults.standard.string(forKey: selectedCommercialInteriorKey) ?? ""
-        selectedCommercialExterior = UserDefaults.standard.string(forKey: selectedCommercialExteriorKey) ?? ""
+        selectedCommercialInterior = preferences.string(forKey: selectedCommercialInteriorKey) ?? ""
+        selectedCommercialExterior = preferences.string(forKey: selectedCommercialExteriorKey) ?? ""
     }
 
     private func persistAll() {
@@ -19269,10 +19271,10 @@ private final class FastLaneDetailTypesModel: ObservableObject {
     }
 
     private func persistSelected() {
-        UserDefaults.standard.set(selectedResidentialInterior, forKey: selectedResidentialInteriorKey)
-        UserDefaults.standard.set(selectedResidentialExterior, forKey: selectedResidentialExteriorKey)
-        UserDefaults.standard.set(selectedCommercialInterior, forKey: selectedCommercialInteriorKey)
-        UserDefaults.standard.set(selectedCommercialExterior, forKey: selectedCommercialExteriorKey)
+        preferences.set(selectedResidentialInterior, forKey: selectedResidentialInteriorKey)
+        preferences.set(selectedResidentialExterior, forKey: selectedResidentialExteriorKey)
+        preferences.set(selectedCommercialInterior, forKey: selectedCommercialInteriorKey)
+        preferences.set(selectedCommercialExterior, forKey: selectedCommercialExteriorKey)
     }
 
     private func normalizeDefaultsIfNeeded() {
@@ -19295,16 +19297,16 @@ private final class FastLaneDetailTypesModel: ObservableObject {
     }
 
     private func loadItems(key: String, legacyKeys: [String]) -> [DetailTypeItem] {
-        if let data = UserDefaults.standard.data(forKey: key),
+        if let data = preferences.data(forKey: key),
            let decoded = try? JSONDecoder().decode([DetailTypeItem].self, from: data) {
             return decoded
         }
         for legacyKey in legacyKeys {
-            if let legacyData = UserDefaults.standard.data(forKey: legacyKey),
+            if let legacyData = preferences.data(forKey: legacyKey),
                let decodedItems = try? JSONDecoder().decode([DetailTypeItem].self, from: legacyData) {
                 return decodedItems
             }
-            if let legacyData = UserDefaults.standard.data(forKey: legacyKey),
+            if let legacyData = preferences.data(forKey: legacyKey),
                let decodedStrings = try? JSONDecoder().decode([String].self, from: legacyData) {
                 return decodedStrings.map { DetailTypeItem(name: $0) }
             }
@@ -19314,7 +19316,7 @@ private final class FastLaneDetailTypesModel: ObservableObject {
 
     private func saveItems(_ items: [DetailTypeItem], key: String) {
         guard let data = try? JSONEncoder().encode(items) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+        preferences.set(data, forKey: key)
     }
 }
 
