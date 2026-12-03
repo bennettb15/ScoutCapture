@@ -15548,8 +15548,13 @@ extension ContentView {
                 throw ExportError.zipCreationFailed
             }
 #if DEBUG
-            let zipPaths = Set(try listZipEntryPaths(at: zipURL))
-            guard zipPaths.contains("session.json"), zipPaths.contains("validation.txt") else {
+            let zipPaths = try listZipEntryPaths(at: zipURL)
+            let integrity = appState.makeSessionExportZipIntegrityChecker().check(
+                entryPaths: zipPaths,
+                expectedPaths: ["session.json", "validation.txt"],
+                rootFolderName: exportRoot.deletingLastPathComponent().lastPathComponent
+            )
+            guard integrity.missingPaths.isEmpty else {
                 assertionFailure("Export ZIP root missing session.json or validation.txt")
                 throw ExportError.zipCreationFailed
             }

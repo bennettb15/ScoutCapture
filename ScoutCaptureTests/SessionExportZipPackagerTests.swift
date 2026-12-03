@@ -71,6 +71,7 @@ final class SessionExportZipPackagerTests: XCTestCase {
         let exportRoot = root.appendingPathComponent("Property/Session", isDirectory: true)
         try FileManager.default.createDirectory(at: exportRoot, withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: exportRoot.appendingPathComponent("session.json"))
+        try Data("valid".utf8).write(to: exportRoot.appendingPathComponent("validation.txt"))
 
         let zipURL = try packager(outputDirectory: root).packageGallery(exportRoot: exportRoot, filename: "gallery.zip")
         let bytes = [UInt8](try Data(contentsOf: zipURL))
@@ -80,6 +81,13 @@ final class SessionExportZipPackagerTests: XCTestCase {
 
         XCTAssertEqual(Array(bytes[10..<14]), [0, 0, 0, 0])
         XCTAssertEqual(Array(bytes[(central + 12)..<(central + 16)]), [0, 0, 0, 0])
+        let entryPaths = try StoredSessionExportZipInspector().entryPaths(at: zipURL)
+        let integrity = DefaultSessionExportZipIntegrityChecker().check(
+            entryPaths: entryPaths,
+            expectedPaths: ["session.json", "validation.txt"],
+            rootFolderName: "Property"
+        )
+        XCTAssertTrue(integrity.missingPaths.isEmpty)
     }
 
     func testAppStateSuppliesInjectedPackager() throws {
