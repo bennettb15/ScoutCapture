@@ -5054,7 +5054,7 @@ struct SessionHubView: View {
 #endif
         progress?(.sessionData)
 
-        let zipEntries = try StorageRoot.zipEntriesForExportRoot(exportRoot)
+        let zipEntries = try appState.makeSessionExportZipEntryCollector().entries(in: exportRoot)
         let zipData = appState.makeSessionExportZipEncoder().encode(entries: zipEntries)
         let writeReceipt: SessionExportZipFileWriteReceipt
         do {

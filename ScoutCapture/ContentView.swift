@@ -12795,7 +12795,7 @@ extension ContentView {
 #endif
         progress?(.sessionData)
 
-        let zipEntries = try StorageRoot.zipEntriesForExportRoot(exportRoot)
+        let zipEntries = try appState.makeSessionExportZipEntryCollector().entries(in: exportRoot)
         let zipData = appState.makeSessionExportZipEncoder().encode(entries: zipEntries)
         let writeReceipt: SessionExportZipFileWriteReceipt
         do {
@@ -15561,7 +15561,7 @@ extension ContentView {
             print("EXPORT ROOT FILES: \((try? StorageRoot.exportRootFilenames(exportRoot)) ?? [])")
 #endif
             
-            let zipEntries = try StorageRoot.zipEntriesForExportRoot(exportRoot)
+            let zipEntries = try appState.makeSessionExportZipEntryCollector().entries(in: exportRoot)
             let zipData = appState.makeSessionExportZipEncoder().encode(entries: zipEntries, timestampMode: .omit)
             let zipURL: URL
             do {
