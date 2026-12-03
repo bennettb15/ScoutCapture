@@ -43,6 +43,7 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     let onExitToHub: (() -> Void)?
+    private let debugPreferenceStore: any CameraDebugPreferenceStoring
     
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let quickButtonHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -317,9 +318,15 @@ struct ContentView: View {
 
     @State private var pendingManageDestination: PendingManageDestination? = nil
 
-    init(cameraManager: CameraManager = .shared, onExitToHub: (() -> Void)? = nil) {
+    init(
+        cameraManager: CameraManager = .shared,
+        onExitToHub: (() -> Void)? = nil,
+        debugPreferenceStore: any CameraDebugPreferenceStoring = UserDefaultsCameraDebugPreferenceStore()
+    ) {
         _camera = StateObject(wrappedValue: cameraManager)
         self.onExitToHub = onExitToHub
+        self.debugPreferenceStore = debugPreferenceStore
+        _debugEnabled = State(initialValue: debugPreferenceStore.isEnabled)
     }
     
     @State private var showHDEnabledToast: Bool = false
@@ -329,11 +336,11 @@ struct ContentView: View {
     
     // MARK: - Debug overlay
     
-    @State private var debugEnabled: Bool = UserDefaults.standard.bool(forKey: "scout.debug.enabled.v1")
+    @State private var debugEnabled: Bool
     
     private func setDebugEnabled(_ enabled: Bool) {
         debugEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: "scout.debug.enabled.v1")
+        debugPreferenceStore.setEnabled(enabled)
     }
     
     @State private var showDetailOverlay: Bool = false
