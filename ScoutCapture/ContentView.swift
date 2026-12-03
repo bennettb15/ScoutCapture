@@ -456,6 +456,7 @@ final class ReportLibraryModel: ObservableObject {
     private var propertyID: UUID?
     private var sessionID: UUID?
     private var readSources: ReportLibraryReadSources?
+    private var fileDeleter: (any ReportLibraryFileDeleting)?
     private var mediaHydrationHandler: MediaHydrationHandler?
     private var pendingHydrationSignature: String?
     private var pendingHydrationSessionID: UUID?
@@ -523,6 +524,10 @@ final class ReportLibraryModel: ObservableObject {
 
     func setReadSources(_ sources: ReportLibraryReadSources) {
         readSources = sources
+    }
+
+    func setFileDeleter(_ deleter: any ReportLibraryFileDeleting) {
+        fileDeleter = deleter
     }
 
     func setMediaHydrationHandler(_ handler: MediaHydrationHandler?) {
@@ -1445,21 +1450,12 @@ final class ReportLibraryModel: ObservableObject {
             completion(true)
             return
         }
+        guard let fileDeleter else {
+            completion(false)
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).async {
-            var success = true
-            self.localStore.performFileIOSync {
-                for id in ids {
-                    let path = id.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !path.isEmpty else { continue }
-                    if self.fileManager.fileExists(atPath: path) {
-                        do {
-                            try self.fileManager.removeItem(atPath: path)
-                        } catch {
-                            success = false
-                        }
-                    }
-                }
-            }
+            let success = fileDeleter.deleteFiles(localIdentifiers: ids)
             DispatchQueue.main.async {
                 self.reloadAssets()
                 completion(success)
@@ -6828,6 +6824,7 @@ struct ContentView: View {
                     await appState.ensureGalleryMediaAvailableForRequests(requests)
                 }
                 reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
+                reportLibrary.setFileDeleter(appState.makeReportLibraryFileDeleter())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id
@@ -6865,6 +6862,7 @@ struct ContentView: View {
                     await appState.ensureGalleryMediaAvailableForRequests(requests)
                 }
                 reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
+                reportLibrary.setFileDeleter(appState.makeReportLibraryFileDeleter())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id
@@ -6886,6 +6884,7 @@ struct ContentView: View {
                     await appState.ensureGalleryMediaAvailableForRequests(requests)
                 }
                 reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
+                reportLibrary.setFileDeleter(appState.makeReportLibraryFileDeleter())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id

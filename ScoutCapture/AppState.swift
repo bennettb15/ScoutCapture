@@ -5944,6 +5944,10 @@ final class AppState: ObservableObject {
     private var guidedReferenceImageStore: any GuidedReferenceImageStoring {
         guidedReferenceImageStoreOverride ?? localRepositoryComposition.guidedReferenceImageStore
     }
+    private let reportLibraryFileDeleterOverride: (any ReportLibraryFileDeleting)?
+    private var reportLibraryFileDeleter: any ReportLibraryFileDeleting {
+        reportLibraryFileDeleterOverride ?? localRepositoryComposition.reportLibraryFileDeleter
+    }
     private let shotStorageMetadataWriterOverride: (any ShotStorageMetadataWriting)?
     private var shotStorageMetadataWriter: any ShotStorageMetadataWriting {
         shotStorageMetadataWriterOverride ?? localRepositoryComposition.shotStorageMetadataWriter
@@ -6239,6 +6243,10 @@ final class AppState: ObservableObject {
             metadata: sessionMetadataReader,
             files: sessionFileLocator
         )
+    }
+
+    func makeReportLibraryFileDeleter() -> any ReportLibraryFileDeleting {
+        reportLibraryFileDeleter
     }
 
     func makePendingExportDataPreparer() -> any PendingExportDataPreparing {
@@ -6596,6 +6604,7 @@ final class AppState: ObservableObject {
         issueHistoryExportMapper: any IssueHistoryExportMapping = IssueHistoryExportMapper(),
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
         guidedReferenceImageStore: (any GuidedReferenceImageStoring)? = nil,
+        reportLibraryFileDeleter: (any ReportLibraryFileDeleting)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         pendingExportDataPreparer: (any PendingExportDataPreparing)? = nil,
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
@@ -6713,6 +6722,7 @@ final class AppState: ObservableObject {
         self.issueHistoryExportMapper = issueHistoryExportMapper
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
         self.guidedReferenceImageStoreOverride = guidedReferenceImageStore
+        self.reportLibraryFileDeleterOverride = reportLibraryFileDeleter
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.pendingExportDataPreparerOverride = pendingExportDataPreparer
         self.shotLifecycleStoreOverride = shotLifecycleStore

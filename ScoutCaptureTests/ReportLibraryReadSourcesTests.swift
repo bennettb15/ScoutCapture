@@ -51,8 +51,46 @@ private final class RecordingReportFiles: SessionFileLocating {
     ) -> URL? { nil }
 }
 
+private final class RecordingReportFileDeleter: ReportLibraryFileDeleting {
+    private(set) var deletedIdentifiers: [String] = []
+
+    func deleteFiles(localIdentifiers: [String]) -> Bool {
+        deletedIdentifiers = localIdentifiers
+        return true
+    }
+}
+
 @MainActor
 final class ReportLibraryReadSourcesTests: XCTestCase {
+    func testReportLibraryDeletionUsesInjectedStore() async throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("ReportLibraryDelete-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let original = root.appendingPathComponent("original.jpg")
+        try Data([1, 2, 3]).write(to: original)
+        let store = LocalStore(testStorageRootURL: root)
+        XCTAssertTrue(LocalReportLibraryFileDeleter(store: store)
+            .deleteFiles(localIdentifiers: [original.path]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+
+        let injected = RecordingReportFileDeleter()
+        let app = AppState(
+            localStore: store, reportLibraryFileDeleter: injected,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        let model = ReportLibraryModel()
+        model.setFileDeleter(app.makeReportLibraryFileDeleter())
+        let completed = expectation(description: "Gallery deletion completes")
+        model.deleteAssetsFromAlbum(localIdentifiers: [original.path]) { success in
+            XCTAssertTrue(success)
+            completed.fulfill()
+        }
+        await fulfillment(of: [completed], timeout: 5)
+        XCTAssertEqual(injected.deletedIdentifiers, [original.path])
+    }
+
     func testReportLibraryLoadsThroughInjectedSources() {
         let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
             .appendingPathComponent("ReportLibraryReads-\(UUID().uuidString)", isDirectory: true)
