@@ -8806,9 +8806,8 @@ extension ContentView {
         if !allowReferenceThumbnailResolution {
             activeSessionShotIDs = sessionShotIDsForActiveSession(propertyID: propertyID, sessionID: activeSessionID)
             do {
-                let observations = try appState.cameraObservations(propertyID: propertyID)
-                let snapshot = ActiveIssueListPolicy().snapshot(
-                    from: observations,
+                let snapshot = try ActiveIssueListUseCase(reader: appState).load(
+                    propertyID: propertyID,
                     currentSessionID: activeSessionID,
                     currentSessionStart: activeSessionStart,
                     portalReconciliationInProgress: isPortalPunchlistOperationalReconciliationInProgress
@@ -8842,11 +8841,10 @@ extension ContentView {
         let sessionShotIDs = sessionShotIDsForActiveSession(propertyID: propertyID, sessionID: activeSessionID)
         activeSessionShotIDs = sessionShotIDs
         do {
-            let observations = try appState.cameraObservations(propertyID: propertyID)
             let currentSessionID = activeSessionID
             let currentSessionStart = activeSessionStart
-            let snapshot = ActiveIssueListPolicy().snapshot(
-                from: observations,
+            let snapshot = try ActiveIssueListUseCase(reader: appState).load(
+                propertyID: propertyID,
                 currentSessionID: currentSessionID,
                 currentSessionStart: currentSessionStart,
                 portalReconciliationInProgress: isPortalPunchlistOperationalReconciliationInProgress
