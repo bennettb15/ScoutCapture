@@ -3515,17 +3515,8 @@ final class AppState: ObservableObject {
         let failedCount: Int
     }
 
-    struct SessionCoordinationDiff: Equatable, Identifiable {
-        let id: String
-        let label: String
-        let remoteValue: String
-        let localValue: String
-    }
-
-    struct SessionCoordinationConflictReview: Equatable {
-        let sessionID: UUID
-        let diffs: [SessionCoordinationDiff]
-    }
+    typealias SessionCoordinationDiff = CaptureSessionCoordinationDiff
+    typealias SessionCoordinationConflictReview = CaptureSessionCoordinationConflictReview
 
     struct SessionEntryCoordinationBlock: Equatable {
         let ownerDescription: String

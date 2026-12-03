@@ -360,7 +360,7 @@ struct ContentView: View {
     @State private var showSessionExportErrorPopup: Bool = false
     @State private var sessionExportErrorMessage: String? = nil
     @State private var isCheckingSessionCompletionConflicts: Bool = false
-    @State private var sessionCoordinationConflictReview: AppState.SessionCoordinationConflictReview? = nil
+    @State private var sessionCoordinationConflictReview: CaptureSessionCoordinationConflictReview? = nil
     @State private var isEndingSession: Bool = false
     @State private var endingSessionProgressTitle: String = "Closing..."
     @State private var didTriggerExitToHubForMissingSession: Bool = false
@@ -7988,7 +7988,7 @@ extension ContentView {
     }
 
     private func sessionCoordinationConflictMessage(
-        review: AppState.SessionCoordinationConflictReview
+        review: CaptureSessionCoordinationConflictReview
     ) -> String {
         review.diffs
             .prefix(3)
