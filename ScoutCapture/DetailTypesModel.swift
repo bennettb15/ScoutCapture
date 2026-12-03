@@ -42,6 +42,7 @@ final class DetailTypesModel: ObservableObject {
 
     private var pendingPersist: DispatchWorkItem?
     private let persistDebounceSeconds: Double = 0.22
+    private let preferences: any DetailTypePreferenceStoring
 
     private let defaultResidentialInteriorTypes: [String] = [
         "Overview",
@@ -134,7 +135,8 @@ final class DetailTypesModel: ObservableObject {
         "Leasing / Amenity Area"
     ]
 
-    init() {
+    init(preferences: any DetailTypePreferenceStoring = UserDefaultsDetailTypePreferenceStore(userDefaults: .standard)) {
+        self.preferences = preferences
         load()
         normalizeDefaultsIfNeeded()
         addNewResidentialInteriorPresetsIfNeeded()
@@ -143,16 +145,16 @@ final class DetailTypesModel: ObservableObject {
 
     private func addNewResidentialInteriorPresetsIfNeeded() {
         let migrationKey = "scout.detailTypes.residential.interior.additions.2026-10-09"
-        if !UserDefaults.standard.bool(forKey: migrationKey) {
+        if !preferences.hasCompletedMigration(key: migrationKey) {
             let additions = ["Sitting room", "Guest kitchen", "Primary bath", "Half bath", "Guest bathroom", "Basement stairs", "Secondary stairs"]
             for name in additions where !residentialInteriorTypes.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
                 residentialInteriorTypes.append(DetailTypeItem(name: name))
             }
-            UserDefaults.standard.set(true, forKey: migrationKey)
+            preferences.markMigrationComplete(key: migrationKey)
         }
 
         let orderKey = "scout.detailTypes.residential.interior.additions.order.2026-10-09"
-        guard !UserDefaults.standard.bool(forKey: orderKey) else { return }
+        guard !preferences.hasCompletedMigration(key: orderKey) else { return }
         let placements = [
             ("Sitting room", "Living Room"),
             ("Guest kitchen", "Kitchen"),
@@ -168,7 +170,7 @@ final class DetailTypesModel: ObservableObject {
             let item = residentialInteriorTypes.remove(at: index)
             residentialInteriorTypes.insert(item, at: min(anchorIndex + (index < anchorIndex ? 0 : 1), residentialInteriorTypes.count))
         }
-        UserDefaults.standard.set(true, forKey: orderKey)
+        preferences.markMigrationComplete(key: orderKey)
     }
 
     func types(for mode: CaptureLocationMode, profile: CaptureProfile) -> [DetailTypeItem] {
@@ -290,47 +292,45 @@ final class DetailTypesModel: ObservableObject {
     }
 
     private func load() {
-        residentialInteriorTypes = loadItems(
+        residentialInteriorTypes = preferences.loadItems(
             key: residentialInteriorTypesKey,
             legacyKeys: [legacyResidentialInteriorTypesKey, legacyInteriorTypesKey]
         )
-        residentialExteriorTypes = loadItems(
+        residentialExteriorTypes = preferences.loadItems(
             key: residentialExteriorTypesKey,
             legacyKeys: [legacyResidentialExteriorTypesKey, legacyExteriorTypesKey]
         )
-        commercialInteriorTypes = loadItems(key: commercialInteriorTypesKey, legacyKeys: [])
-        commercialExteriorTypes = loadItems(key: commercialExteriorTypesKey, legacyKeys: [])
+        commercialInteriorTypes = preferences.loadItems(key: commercialInteriorTypesKey, legacyKeys: [])
+        commercialExteriorTypes = preferences.loadItems(key: commercialExteriorTypesKey, legacyKeys: [])
 
-        selectedResidentialInterior = UserDefaults.standard.string(forKey: selectedResidentialInteriorKey)
-            ?? UserDefaults.standard.string(forKey: legacySelectedResidentialInteriorKey)
-            ?? UserDefaults.standard.string(forKey: legacySelectedInteriorKey)
-            ?? ""
+        selectedResidentialInterior = preferences.selectedValue(
+            key: selectedResidentialInteriorKey,
+            legacyKeys: [legacySelectedResidentialInteriorKey, legacySelectedInteriorKey]
+        )
 
-        selectedResidentialExterior = UserDefaults.standard.string(forKey: selectedResidentialExteriorKey)
-            ?? UserDefaults.standard.string(forKey: legacySelectedResidentialExteriorKey)
-            ?? UserDefaults.standard.string(forKey: legacySelectedExteriorKey)
-            ?? ""
+        selectedResidentialExterior = preferences.selectedValue(
+            key: selectedResidentialExteriorKey,
+            legacyKeys: [legacySelectedResidentialExteriorKey, legacySelectedExteriorKey]
+        )
 
-        selectedCommercialInterior = UserDefaults.standard.string(forKey: selectedCommercialInteriorKey)
-            ?? ""
+        selectedCommercialInterior = preferences.selectedValue(key: selectedCommercialInteriorKey, legacyKeys: [])
 
-        selectedCommercialExterior = UserDefaults.standard.string(forKey: selectedCommercialExteriorKey)
-            ?? ""
+        selectedCommercialExterior = preferences.selectedValue(key: selectedCommercialExteriorKey, legacyKeys: [])
     }
 
     private func persistAll() {
-        saveItems(residentialInteriorTypes, key: residentialInteriorTypesKey)
-        saveItems(residentialExteriorTypes, key: residentialExteriorTypesKey)
-        saveItems(commercialInteriorTypes, key: commercialInteriorTypesKey)
-        saveItems(commercialExteriorTypes, key: commercialExteriorTypesKey)
+        preferences.saveItems(residentialInteriorTypes, key: residentialInteriorTypesKey)
+        preferences.saveItems(residentialExteriorTypes, key: residentialExteriorTypesKey)
+        preferences.saveItems(commercialInteriorTypes, key: commercialInteriorTypesKey)
+        preferences.saveItems(commercialExteriorTypes, key: commercialExteriorTypesKey)
         persistSelected()
     }
 
     private func persistSelected() {
-        UserDefaults.standard.set(selectedResidentialInterior, forKey: selectedResidentialInteriorKey)
-        UserDefaults.standard.set(selectedResidentialExterior, forKey: selectedResidentialExteriorKey)
-        UserDefaults.standard.set(selectedCommercialInterior, forKey: selectedCommercialInteriorKey)
-        UserDefaults.standard.set(selectedCommercialExterior, forKey: selectedCommercialExteriorKey)
+        preferences.saveSelectedValue(selectedResidentialInterior, key: selectedResidentialInteriorKey)
+        preferences.saveSelectedValue(selectedResidentialExterior, key: selectedResidentialExteriorKey)
+        preferences.saveSelectedValue(selectedCommercialInterior, key: selectedCommercialInteriorKey)
+        preferences.saveSelectedValue(selectedCommercialExterior, key: selectedCommercialExteriorKey)
     }
 
     private func normalizeDefaultsIfNeeded() {
@@ -354,29 +354,4 @@ final class DetailTypesModel: ObservableObject {
         list.first(where: { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.name
     }
 
-    private func loadItems(key: String, legacyKeys: [String]) -> [DetailTypeItem] {
-        if let data = UserDefaults.standard.data(forKey: key),
-           let decoded = try? JSONDecoder().decode([DetailTypeItem].self, from: data) {
-            return decoded
-        }
-
-        for legacyKey in legacyKeys {
-            if let legacyData = UserDefaults.standard.data(forKey: legacyKey),
-               let decodedItems = try? JSONDecoder().decode([DetailTypeItem].self, from: legacyData) {
-                return decodedItems
-            }
-
-            if let legacyData = UserDefaults.standard.data(forKey: legacyKey),
-               let decodedStrings = try? JSONDecoder().decode([String].self, from: legacyData) {
-                return decodedStrings.map { DetailTypeItem(name: $0) }
-            }
-        }
-
-        return []
-    }
-
-    private func saveItems(_ items: [DetailTypeItem], key: String) {
-        guard let data = try? JSONEncoder().encode(items) else { return }
-        UserDefaults.standard.set(data, forKey: key)
-    }
 }
