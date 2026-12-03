@@ -11,8 +11,8 @@ final class GalleryLinkedRecordCleanupUseCaseTests: XCTestCase {
         let store = CleanupStore(guided: [row], observations: [issue])
 
         GalleryLinkedRecordCleanupUseCase(store: store).cleanup(
-            propertyID: propertyID, localIdentifiers: [" deleted "],
-            isBaselineSession: true, currentSessionID: sessionID,
+            propertyID: propertyID, sessionID: sessionID,
+            localIdentifiers: [" deleted "], isBaselineSession: true,
             baselineSessionID: nil
         )
 
@@ -21,18 +21,22 @@ final class GalleryLinkedRecordCleanupUseCaseTests: XCTestCase {
         XCTAssertTrue(store.savedIssues.isEmpty)
         XCTAssertEqual(store.guidedPropertyIDs, [propertyID])
         XCTAssertEqual(store.issuePropertyIDs, [propertyID])
+        XCTAssertEqual(store.removedMetadata?.propertyID, propertyID)
+        XCTAssertEqual(store.removedMetadata?.sessionID, sessionID)
+        XCTAssertEqual(store.removedMetadata?.identifiers, [" deleted "])
     }
 
     func testEmptyIdentifiersSkipAllStoreWork() {
         let store = CleanupStore(guided: [], observations: [])
         GalleryLinkedRecordCleanupUseCase(store: store).cleanup(
-            propertyID: UUID(), localIdentifiers: [" ", ""],
-            isBaselineSession: true, currentSessionID: nil,
+            propertyID: UUID(), sessionID: UUID(), localIdentifiers: [" ", ""],
+            isBaselineSession: true,
             baselineSessionID: nil
         )
         XCTAssertTrue(store.guidedPropertyIDs.isEmpty)
         XCTAssertTrue(store.issuePropertyIDs.isEmpty)
         XCTAssertNil(store.savedGuided)
+        XCTAssertNil(store.removedMetadata)
     }
 }
 
@@ -44,6 +48,7 @@ private final class CleanupStore: GalleryLinkedRecordStore {
     var savedGuided: [GuidedShot]?
     var deletedIssueIDs: [UUID] = []
     var savedIssues: [Observation] = []
+    var removedMetadata: (propertyID: UUID, sessionID: UUID, identifiers: [String])?
 
     init(guided: [GuidedShot], observations: [Observation]) {
         self.guided = guided
@@ -64,6 +69,12 @@ private final class CleanupStore: GalleryLinkedRecordStore {
 
     func cameraSaveGuidedShots(_ shots: [GuidedShot], propertyID: UUID) throws {
         savedGuided = shots
+    }
+
+    func galleryRemoveShotMetadata(
+        propertyID: UUID, sessionID: UUID, originalFileIdentifiers: [String]
+    ) throws {
+        removedMetadata = (propertyID, sessionID, originalFileIdentifiers)
     }
 
     func galleryDeleteObservation(id: UUID, propertyID: UUID) throws {

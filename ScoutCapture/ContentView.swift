@@ -10301,13 +10301,9 @@ extension ContentView {
                 isDeletingSelection = false
                 if success {
                     if let propertyID, let sessionID {
-                        try? appState.galleryRemoveShotMetadata(
-                            propertyID: propertyID,
-                            sessionID: sessionID,
-                            originalFileIdentifiers: ids
-                        )
                         cleanupLocalLinkedRecords(
                             propertyID: propertyID,
+                            sessionID: sessionID,
                             localIdentifiers: ids
                         )
                         onAfterDelete()
@@ -10319,12 +10315,14 @@ extension ContentView {
             reportLibrary.deleteAssetsFromAlbum(localIdentifiers: ids, completion: completion)
         }
 
-        private func cleanupLocalLinkedRecords(propertyID: UUID, localIdentifiers: [String]) {
+        private func cleanupLocalLinkedRecords(
+            propertyID: UUID, sessionID: UUID, localIdentifiers: [String]
+        ) {
             GalleryLinkedRecordCleanupUseCase(store: appState).cleanup(
                 propertyID: propertyID,
+                sessionID: sessionID,
                 localIdentifiers: localIdentifiers,
                 isBaselineSession: !appState.propertyHasBaseline(propertyID),
-                currentSessionID: appState.currentSession?.id,
                 baselineSessionID: appState.selectedProperty?.baselineSessionID
             )
         }

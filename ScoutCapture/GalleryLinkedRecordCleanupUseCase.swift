@@ -1,6 +1,9 @@
 import Foundation
 
 protocol GalleryLinkedRecordStore: GalleryBaselineGuidedReading, CapturedIssueObservationReading {
+    func galleryRemoveShotMetadata(
+        propertyID: UUID, sessionID: UUID, originalFileIdentifiers: [String]
+    ) throws
     func cameraSaveGuidedShots(_ shots: [GuidedShot], propertyID: UUID) throws
     func galleryDeleteObservation(id: UUID, propertyID: UUID) throws
     func galleryUpdateObservation(_ observation: Observation) throws -> Observation
@@ -11,15 +14,20 @@ struct GalleryLinkedRecordCleanupUseCase {
 
     func cleanup(
         propertyID: UUID,
+        sessionID: UUID,
         localIdentifiers: [String],
         isBaselineSession: Bool,
-        currentSessionID: UUID?,
         baselineSessionID: UUID?
     ) {
         let normalized = Set(localIdentifiers.map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines)
         }.filter { !$0.isEmpty })
         guard !normalized.isEmpty else { return }
+        try? store.galleryRemoveShotMetadata(
+            propertyID: propertyID,
+            sessionID: sessionID,
+            originalFileIdentifiers: localIdentifiers
+        )
         let deletedShotIDs = Set(normalized.compactMap { path -> UUID? in
             let stem = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
             return UUID(uuidString: stem)
@@ -48,7 +56,7 @@ struct GalleryLinkedRecordCleanupUseCase {
                deletedImageIDs: normalized,
                deletedShotIDs: deletedShotIDs,
                isBaselineSession: isBaselineSession,
-               currentSessionID: currentSessionID,
+               currentSessionID: sessionID,
                baselineGuidedKeys: baselineGuidedKeys,
                baselineFlaggedKeys: baselineFlaggedKeys
            ) {
