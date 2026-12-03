@@ -8681,18 +8681,11 @@ extension ContentView {
     }
 
     private func saveNormalizedGuidedShots(_ guidedShots: [GuidedShot], propertyID: UUID) throws -> [GuidedShot] {
-        let normalized = GuidedAnglePolicy.normalizedWithStableAngles(guidedShots)
-        try appState.cameraSaveGuidedShots(normalized, propertyID: propertyID)
-        syncGuidedShotsToCurrentSessionMetadataIfPersisted(
+        try GuidedChecklistPersistenceUseCase(store: appState).saveNormalized(
+            guidedShots,
             propertyID: propertyID,
-            sessionID: appState.activeCaptureTarget()?.sessionID,
-            guidedShots: normalized
+            activeSessionID: appState.activeCaptureTarget()?.sessionID
         )
-        return normalized
-    }
-
-    private func currentSessionIsPersisted(propertyID: UUID, sessionID: UUID) -> Bool {
-        appState.cameraLocalSessions(propertyID: propertyID).contains { $0.id == sessionID }
     }
 
     private func syncGuidedShotsToCurrentSessionMetadataIfPersisted(
@@ -8700,14 +8693,11 @@ extension ContentView {
         sessionID: UUID?,
         guidedShots: [GuidedShot]? = nil
     ) {
-        guard let sessionID, currentSessionIsPersisted(propertyID: propertyID, sessionID: sessionID) else {
-            return
-        }
         let source = guidedShots ?? self.guidedShots
-        try? appState.cameraSyncGuidedShotsToSessionMetadata(
+        GuidedChecklistPersistenceUseCase(store: appState).syncIfPersisted(
+            source,
             propertyID: propertyID,
-            sessionID: sessionID,
-            guidedShots: source
+            sessionID: sessionID
         )
     }
 
