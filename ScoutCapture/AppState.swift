@@ -1497,16 +1497,7 @@ final class AppState: ObservableObject {
         let captureProfile: String?
     }
 
-    struct PropertyOpenFreshnessSnapshot: Equatable {
-        let propertyID: UUID
-        let status: PropertyOpenFreshnessStatus
-        let checkedAt: Date
-        let localUpdatedAt: Date?
-        let remoteUpdatedAt: Date?
-        let remoteRevision: Int64?
-        let hasUnsyncedLocalPropertyWork: Bool
-        let reason: String
-    }
+    typealias PropertyOpenFreshnessSnapshot = PropertyFreshnessSnapshot
 
     struct OfflineQueueDiagnosticItem: Equatable, Identifiable {
         let id: UUID

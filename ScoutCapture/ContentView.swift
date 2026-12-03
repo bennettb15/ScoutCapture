@@ -3155,7 +3155,7 @@ struct ContentView: View {
         .frame(height: topBarH + 6)
     }
 
-    private var propertyOpenFreshnessHUDSnapshot: AppState.PropertyOpenFreshnessSnapshot? {
+    private var propertyOpenFreshnessHUDSnapshot: PropertyFreshnessSnapshot? {
         guard let propertyID = appState.selectedPropertyID else { return nil }
         return appState.propertyOpenFreshness(for: propertyID)
     }
