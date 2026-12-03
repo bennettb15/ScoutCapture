@@ -7299,10 +7299,10 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
 
         do {
-            let allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             let expectedRetakeShotID = retakeShotIDAtCapture ?? armedGuidedRetakeShotID
-            guard let applied = GuidedCaptureRowPolicy.apply(
-                to: allGuidedShots,
+            guard let applied = try GuidedCapturedRowUseCase(store: appState).apply(
+                propertyID: propertyID,
+                sessionID: captureTarget.sessionID,
                 guidedShotID: armedID,
                 shot: shot,
                 referenceImagePath: referenceImagePath,
@@ -7315,10 +7315,9 @@ extension ContentView {
                 currentCaptureIntent = .free
                 return false
             }
-            let normalizedGuidedShots = try saveNormalizedGuidedShots(applied.rows, propertyID: propertyID)
-            guidedShots = visibleGuidedShots(from: normalizedGuidedShots)
+            guidedShots = visibleGuidedShots(from: applied.rows)
             retiredGuidedShots = restorableRetiredGuidedShots(
-                from: normalizedGuidedShots,
+                from: applied.rows,
                 propertyID: propertyID
             )
             if let localIdentifier = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
