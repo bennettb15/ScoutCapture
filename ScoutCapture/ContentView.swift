@@ -830,76 +830,27 @@ struct ContentView: View {
         guidedShot: GuidedShot,
         orderedSessions: [Session],
         metadataCache: inout [UUID: SessionMetadata]
-    ) -> AppState.OperationalMediaHydrationRequest? {
-        let key = guidedKey(for: guidedShot)
-        let priorSessions = GuidedReferenceSessionOrder().priorSessions(
+    ) -> FastLaneMediaRestoreRequest? {
+        GuidedHistoricalMediaHydrationPlan().request(
+            propertyID: propertyID,
             currentSession: currentSession,
             baselineSessionID: baselineSessionID,
-            orderedSessions: orderedSessions
-        )
-
-        func requestForBestHistoricalShot(in session: Session) -> AppState.OperationalMediaHydrationRequest? {
-            guard let metadata = metadataForSession(propertyID: propertyID, sessionID: session.id, cache: &metadataCache) else {
-                return nil
-            }
-
-            let matchingShots = metadata.shots
-                .filter {
-                    LocalConflictRules.shotMetadataIsOrdinaryGuidedWork($0) &&
-                    shotMetadata($0, matches: guidedShot, guidedKey: key)
-                }
-                .sorted { lhs, rhs in
-                    if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
-                    return lhs.createdAt > rhs.createdAt
-                }
-
-            let hasMatchingShots = !matchingShots.isEmpty
-            for shot in matchingShots {
+            guidedShot: guidedShot,
+            orderedSessions: orderedSessions,
+            metadataForSession: { sessionID in
+                metadataForSession(propertyID: propertyID, sessionID: sessionID, cache: &metadataCache)
+            },
+            imageAvailability: { shot, sessionID in
                 let resolved = guidedHistoricalResolvedSessionImagePath(
-                    for: shot,
-                    propertyID: propertyID,
-                    sessionID: session.id
+                    for: shot, propertyID: propertyID, sessionID: sessionID
                 )
-                if resolved.exists {
-                    return nil
-                }
-                if resolved.absolutePath != nil {
-                    return AppState.OperationalMediaHydrationRequest(
-                        propertyID: propertyID,
-                        sessionID: session.id,
-                        shotID: shot.shotID,
-                        relativePathOverride: resolved.relativePath.isEmpty ? nil : resolved.relativePath
-                    )
-                }
+                return GuidedHistoricalImageAvailability(
+                    absolutePath: resolved.absolutePath,
+                    relativePath: resolved.relativePath,
+                    exists: resolved.exists
+                )
             }
-
-            guard !hasMatchingShots else {
-                return nil
-            }
-
-            for snapshot in metadata.guidedShots where guidedSnapshot(snapshot, matches: guidedShot, guidedKey: key) {
-                if resolvedGuidedSnapshotImagePath(snapshot) != nil {
-                    return nil
-                }
-            }
-
-            return nil
-        }
-
-        for prior in priorSessions {
-            if let request = requestForBestHistoricalShot(in: prior) {
-                return request
-            }
-        }
-
-        if let baselineSessionID,
-           let baselineSession = orderedSessions.first(where: { $0.id == baselineSessionID }),
-           baselineSession.id != currentSession?.id,
-           let request = requestForBestHistoricalShot(in: baselineSession) {
-            return request
-        }
-
-        return nil
+        )
     }
 
     private func scheduleCurrentGuidedHydrationIfNeeded(
