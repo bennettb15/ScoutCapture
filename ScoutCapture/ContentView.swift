@@ -7162,28 +7162,14 @@ extension ContentView {
         let sessionID = captureTarget.sessionID
 
         do {
-            let allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let reclassified = GuidedShotReclassificationPolicy.reclassify(
-                allGuidedShots,
+            guard try GuidedShotReclassificationUseCase(store: appState).reclassify(
+                propertyID: propertyID,
+                sessionID: sessionID,
                 guidedShotID: guidedShot.id,
                 building: building,
                 elevation: elevation,
-                detailType: detailType,
-                sessionID: sessionID
+                detailType: detailType
             ) else { return }
-
-            _ = try saveNormalizedGuidedShots(reclassified.shots, propertyID: propertyID)
-            if let shotID = reclassified.updatedShot.shot?.id {
-                updateShotMetadataLocation(
-                    propertyID: propertyID,
-                    shotID: shotID,
-                    building: reclassified.building,
-                    elevation: reclassified.elevation,
-                    detailType: reclassified.detailType,
-                    angleIndex: reclassified.angleIndex,
-                    isGuided: true
-                )
-            }
             refreshGuidedShots()
             guidedThumbnailRefreshToken = UUID()
             refreshSessionActionsSummaryIfVisible()
