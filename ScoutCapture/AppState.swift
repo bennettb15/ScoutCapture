@@ -93,17 +93,8 @@ final class AppState: ObservableObject {
 
     typealias SessionSnapshotCloudState = SnapshotCloudState
 
-    enum PropertyRowCloudGlyphState: String, Equatable {
-        case current
-        case uploading
-        case uploadingElsewhere
-        case warning
-    }
-
-    enum PropertyRowStatusChipState: String, Equatable {
-        case pendingExport = "pending_export"
-        case uploading
-    }
+    typealias PropertyRowCloudGlyphState = PropertyCloudGlyphState
+    typealias PropertyRowStatusChipState = PropertyStatusChipState
 
     typealias SessionSnapshotCloudStatus = SnapshotCloudStatus
 

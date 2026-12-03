@@ -1697,7 +1697,7 @@ struct SessionHubView: View {
         _ property: Property,
         hasDraft: Bool,
         subtitleLine: String?,
-        cloudGlyph: AppState.PropertyRowCloudGlyphState?
+        cloudGlyph: PropertyCloudGlyphState?
     ) -> some View {
         if diagnosticMinimalHomeRows {
             minimalPropertyRow(
@@ -1715,7 +1715,7 @@ struct SessionHubView: View {
         _ property: Property,
         hasDraft: Bool,
         subtitleLine: String?,
-        cloudGlyph: AppState.PropertyRowCloudGlyphState?
+        cloudGlyph: PropertyCloudGlyphState?
     ) -> some View {
         let addressLine = propertyAddressLine(property) ?? property.address
         let uploadProgressLabel = appState.propertyRowOriginalUploadProgressLabel(propertyID: property.id)
@@ -1825,8 +1825,8 @@ struct SessionHubView: View {
         rowDraftBadges: [UUID: Bool],
         rowLockBadges: [UUID: Bool],
         rowSubtitles: [UUID: String],
-        rowCloudGlyphs: [UUID: AppState.PropertyRowCloudGlyphState],
-        rowStatusChips: [UUID: AppState.PropertyRowStatusChipState]
+        rowCloudGlyphs: [UUID: PropertyCloudGlyphState],
+        rowStatusChips: [UUID: PropertyStatusChipState]
     ) -> [PropertyListTableRowModel] {
         properties.map { property in
             let cloudGlyph = appState.propertyRowOriginalUploadCloudGlyphState(propertyID: property.id)
@@ -1875,7 +1875,7 @@ struct SessionHubView: View {
     }
 
     @ViewBuilder
-    private func propertyRowStatusChip(_ state: AppState.PropertyRowStatusChipState) -> some View {
+    private func propertyRowStatusChip(_ state: PropertyStatusChipState) -> some View {
         Text(state == .uploading ? "Uploading" : "Pending Export")
             .font(.system(size: 12, weight: .semibold))
             .foregroundColor(.blue)
@@ -1885,7 +1885,7 @@ struct SessionHubView: View {
 
     private func propertyRowTitleText(
         _ title: String,
-        cloudGlyph: AppState.PropertyRowCloudGlyphState?
+        cloudGlyph: PropertyCloudGlyphState?
     ) -> Text {
         guard let cloudGlyph else {
             return Text(title).foregroundColor(.primary)
@@ -1900,7 +1900,7 @@ struct SessionHubView: View {
                 .foregroundColor(propertyRowCloudGlyphColor(cloudGlyph))
     }
 
-    private func propertyRowCloudGlyphText(_ state: AppState.PropertyRowCloudGlyphState) -> String {
+    private func propertyRowCloudGlyphText(_ state: PropertyCloudGlyphState) -> String {
         switch state {
         case .current:
             return "✓"
@@ -1913,7 +1913,7 @@ struct SessionHubView: View {
         }
     }
 
-    private func propertyRowCloudGlyphColor(_ state: AppState.PropertyRowCloudGlyphState) -> Color {
+    private func propertyRowCloudGlyphColor(_ state: PropertyCloudGlyphState) -> Color {
         switch state {
         case .current, .uploading, .uploadingElsewhere:
             return .blue
@@ -5157,7 +5157,7 @@ private struct PropertyListTableRowModel: Identifiable {
     let isDraftLocked: Bool
     let draftRecoveryLabel: String?
     let isArchived: Bool
-    let cloudGlyph: AppState.PropertyRowCloudGlyphState?
+    let cloudGlyph: PropertyCloudGlyphState?
     let pendingUploadCount: Int
     let uploadProgressLabel: String?
     let canRetryUpload: Bool
@@ -5633,7 +5633,7 @@ private final class PropertyListTableCell: UITableViewCell {
 
     private func attributedTitle(
         _ title: String,
-        cloudGlyph: AppState.PropertyRowCloudGlyphState?
+        cloudGlyph: PropertyCloudGlyphState?
     ) -> NSAttributedString {
         let result = NSMutableAttributedString(
             string: title,
