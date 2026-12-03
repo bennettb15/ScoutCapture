@@ -18306,40 +18306,17 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         keepingShotID: UUID,
         storageRoot: URL?
     ) async {
-        let root = storageRoot ?? fastStorageRoot ?? self.storageRoot ?? prototypeResult.tempStorageRoot
-        guard let root else { return }
-        let metadataURL = root
-            .appendingPathComponent("Metadata", isDirectory: true)
-            .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
-        let propertyID = context.propertyID
-        let sessionID = context.sessionID
-
-        await Task.detached(priority: .utility) {
-            guard let data = try? Data(contentsOf: metadataURL) else { return }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            guard var shots = try? decoder.decode([FastRuntimeShotRecord].self, from: data) else {
-                return
-            }
-
-            let originalCount = shots.count
-            shots.removeAll { shot in
-                guard shot.id != keepingShotID,
-                      shot.propertyID == propertyID,
-                      shot.sessionID == sessionID,
-                      shot.metadataContext?.isFlagged == true,
-                      shot.metadataContext?.issueID == issueID else {
-                    return false
-                }
-                return true
-            }
-            guard shots.count != originalCount else { return }
-
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            guard let updated = try? encoder.encode(shots) else { return }
-            try? updated.write(to: metadataURL, options: .atomic)
+        guard let root = storageRoot ?? fastStorageRoot ?? self.storageRoot ?? prototypeResult.tempStorageRoot else { return }
+        let request = FastRuntimeIssueRetakePruneRequest(
+            metadataURL: root.appendingPathComponent("Metadata/fast-lane-shots.json"),
+            propertyID: context.propertyID,
+            sessionID: context.sessionID,
+            issueID: issueID,
+            keepingShotID: keepingShotID
+        )
+        let pruner = appState.makeFastRuntimeRetakeRecordPruner()
+        _ = await Task.detached(priority: .utility) {
+            pruner.pruneIssue(request)
         }.value
     }
 

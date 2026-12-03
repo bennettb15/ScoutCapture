@@ -6030,6 +6030,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeCaptureContextStore: any FastRuntimeCaptureContextStoring
     private let fastRuntimeDraftResumeReader: any FastRuntimeDraftResumeReading
     private let fastRuntimeIssueShotUpdater: any FastRuntimeIssueShotUpdating
+    private let fastRuntimeRetakeRecordPruner: any FastRuntimeRetakeRecordPruning
     private let fastRuntimeDraftStorageCleaner: any FastRuntimeDraftStorageCleaning
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
@@ -6344,6 +6345,10 @@ final class AppState: ObservableObject {
 
     func makeFastRuntimeIssueShotUpdater() -> any FastRuntimeIssueShotUpdating {
         fastRuntimeIssueShotUpdater
+    }
+
+    func makeFastRuntimeRetakeRecordPruner() -> any FastRuntimeRetakeRecordPruning {
+        fastRuntimeRetakeRecordPruner
     }
 
     func makeFastLanePreviousGalleryReader() -> any FastLanePreviousGalleryReading {
@@ -6728,6 +6733,7 @@ final class AppState: ObservableObject {
         fastRuntimeCaptureContextStore: (any FastRuntimeCaptureContextStoring)? = nil,
         fastRuntimeDraftResumeReader: (any FastRuntimeDraftResumeReading)? = nil,
         fastRuntimeIssueShotUpdater: (any FastRuntimeIssueShotUpdating)? = nil,
+        fastRuntimeRetakeRecordPruner: (any FastRuntimeRetakeRecordPruning)? = nil,
         fastRuntimeDraftStorageCleaner: (any FastRuntimeDraftStorageCleaning)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
@@ -6875,6 +6881,8 @@ final class AppState: ObservableObject {
             ?? FileFastRuntimeDraftResumeReader()
         self.fastRuntimeIssueShotUpdater = fastRuntimeIssueShotUpdater
             ?? LocalFastRuntimeIssueShotUpdater()
+        self.fastRuntimeRetakeRecordPruner = fastRuntimeRetakeRecordPruner
+            ?? LocalFastRuntimeRetakeRecordPruner()
         self.fastRuntimeDraftStorageCleaner = fastRuntimeDraftStorageCleaner
             ?? FileFastRuntimeDraftStorageCleaner()
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()

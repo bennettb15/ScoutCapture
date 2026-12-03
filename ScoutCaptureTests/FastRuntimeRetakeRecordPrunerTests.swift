@@ -1,0 +1,72 @@
+import XCTest
+@testable import ScoutCapture
+
+private final class RecordingRetakePruner: FastRuntimeRetakeRecordPruning, @unchecked Sendable {
+    private(set) var requests: [FastRuntimeIssueRetakePruneRequest] = []
+
+    func pruneIssue(_ request: FastRuntimeIssueRetakePruneRequest) -> Bool {
+        requests.append(request)
+        return true
+    }
+}
+
+@MainActor
+final class FastRuntimeRetakeRecordPrunerTests: XCTestCase {
+    func testLocalIssuePrunerKeepsReplacementAndUnrelatedShot() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("IssueRetakePrune-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let metadataURL = root.appendingPathComponent("fast-lane-shots.json")
+        let propertyID = UUID()
+        let sessionID = UUID()
+        let issueID = UUID()
+        func record(id: UUID, issue: UUID?) -> FastRuntimeShotRecord {
+            FastRuntimeShotRecord(
+                id: id, sessionID: sessionID, propertyID: propertyID, orgID: UUID(),
+                sessionType: .fullDocumentation, capturedAt: Date(timeIntervalSince1970: 100),
+                localFilePath: "/photo.jpg", originalRelativePath: "Originals/photo.jpg",
+                captureKind: "flagged", firstCaptureKind: "flagged", captureLocationMode: "Exterior",
+                metadataContext: FastRuntimeCaptureMetadata(
+                    locationMode: "Exterior", building: "B1", elevation: "North",
+                    detailType: "Overview", isFlagged: true, issueID: issue
+                )
+            )
+        }
+        let old = record(id: UUID(), issue: issueID)
+        let replacement = record(id: UUID(), issue: issueID)
+        let unrelated = record(id: UUID(), issue: UUID())
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode([old, replacement, unrelated]).write(to: metadataURL)
+
+        XCTAssertTrue(LocalFastRuntimeRetakeRecordPruner().pruneIssue(FastRuntimeIssueRetakePruneRequest(
+            metadataURL: metadataURL, propertyID: propertyID, sessionID: sessionID,
+            issueID: issueID, keepingShotID: replacement.id
+        )))
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let saved = try decoder.decode([FastRuntimeShotRecord].self, from: Data(contentsOf: metadataURL))
+        XCTAssertEqual(saved.map(\.id), [replacement.id, unrelated.id])
+    }
+
+    func testAppStateSuppliesInjectedPruner() {
+        let pruner = RecordingRetakePruner()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("InjectedRetakePruner-\(UUID().uuidString)", isDirectory: true)
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            fastRuntimeRetakeRecordPruner: pruner,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        let request = FastRuntimeIssueRetakePruneRequest(
+            metadataURL: root.appendingPathComponent("fast-lane-shots.json"),
+            propertyID: UUID(), sessionID: UUID(), issueID: UUID(), keepingShotID: UUID()
+        )
+
+        XCTAssertTrue(app.makeFastRuntimeRetakeRecordPruner().pruneIssue(request))
+        XCTAssertEqual(pruner.requests.map(\.keepingShotID), [request.keepingShotID])
+    }
+}
