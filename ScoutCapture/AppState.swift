@@ -1,8 +1,7 @@
 import Foundation
 import Combine
 import CryptoKit
-import Functions
-import Storage
+import Supabase
 #if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
 #endif
@@ -5746,6 +5745,7 @@ final class AppState: ObservableObject {
     private lazy var localRepositoryComposition = LocalRepositoryComposition(store: localStore)
     private let backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding
     private let backendBootstrapPlanner: any BackendBootstrapPlanning
+    private let backendErrorClassifier: any BackendErrorClassifying
     private let authenticationDiagnosticReader: any AuthenticationDiagnosticReading
     private var repositorySet: AppRepositorySet?
     private let repositorySetOverride: AppRepositorySet?
@@ -6797,6 +6797,7 @@ final class AppState: ObservableObject {
         backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding = SupabaseBackendRuntimeBuilder(),
         backendFeatureFlagLoader: any BackendFeatureFlagLoading = BackendFeatureFlagLoader(),
         backendBootstrapPlanner: any BackendBootstrapPlanning = BackendBootstrapPlanner(),
+        backendErrorClassifier: any BackendErrorClassifying = SupabaseBackendErrorClassifier(),
         authenticationDiagnosticReader: any AuthenticationDiagnosticReading = RepositoryAuthenticationDiagnosticReader(),
         syncDeltaReader: (any SyncDeltaReading)? = nil,
         propertyListRepository: (any PropertyListRepository)? = nil,
@@ -6860,6 +6861,7 @@ final class AppState: ObservableObject {
         self.repositorySetOverride = repositorySetOverride
         self.backendRuntimeBuilder = backendRuntimeBuilder
         self.backendBootstrapPlanner = backendBootstrapPlanner
+        self.backendErrorClassifier = backendErrorClassifier
         self.authenticationDiagnosticReader = authenticationDiagnosticReader
         self.offlineMutationQueueStoreOverride = offlineMutationQueueStore
         self.snapshotUploadWorkStoreOverride = snapshotUploadWorkStore
@@ -17507,7 +17509,7 @@ final class AppState: ObservableObject {
                 do {
                     data = try await downloadSessionSnapshotMediaObject(bucket: bucket, path: path)
                 } catch {
-                    guard Self.isConfirmedMissingDraftOriginal(error) else { throw error }
+                    guard backendErrorClassifier.isMissingStorageObject(error) else { throw error }
                     missingShotIDs.insert(shot.shotID)
                     continue
                 }
@@ -17543,13 +17545,6 @@ final class AppState: ObservableObject {
             ),
             missingShotIDs: missingShotIDs
         )
-    }
-
-    private static func isConfirmedMissingDraftOriginal(_ error: Error) -> Bool {
-        guard let storageError = error as? StorageError else { return false }
-        if storageError.statusCode == "404" { return true }
-        return storageError.statusCode == "400" &&
-            storageError.message.localizedCaseInsensitiveContains("not found")
     }
 
     private func applyAutomaticPropertyOpenSnapshotMetadataRecall(
@@ -33702,8 +33697,7 @@ final class AppState: ObservableObject {
     }
 
     private func isDuplicateKeyError(_ error: Error) -> Bool {
-        guard let postgrestError = error as? PostgrestError else { return false }
-        return postgrestError.code == "23505"
+        backendErrorClassifier.isDuplicateKey(error)
     }
 
     private func makeCaptureProfileUpdatePayload(
@@ -38501,8 +38495,7 @@ final class AppState: ObservableObject {
                         lastUploadError: nil
                     )
                 } catch {
-                    if let postgrestError = error as? PostgrestError,
-                       postgrestError.code == "23505" {
+                    if backendErrorClassifier.isDuplicateKey(error) {
                         let pathOwner = try await fetchShotFinalizeReadinessRecordByStoragePath(
                             storageBucket: expectedBucket,
                             storagePath: expectedStoragePath,
@@ -39053,73 +39046,8 @@ final class AppState: ObservableObject {
             }
         }
 
-        if let httpError = error as? HTTPError {
-            switch httpError.response.statusCode {
-            case 408, 425, 429:
-                return "transient_transport_failure"
-            case 500 ... 599:
-                return "transient_transport_failure"
-            case 401, 403:
-                return "permission_denied"
-            case 400 ... 499:
-                return "request_rejected"
-            default:
-                return fallback
-            }
-        }
-
-        if let postgrestError = error as? PostgrestError {
-            let code = postgrestError.code?.uppercased() ?? ""
-            let message = postgrestError.message.lowercased()
-
-            if code == "42501" {
-                return "permission_denied"
-            }
-            if code == "57014" || code == "57P03" || code == "53300" || code == "53400" || code == "40001" || code == "40P01" || code.hasPrefix("08") {
-                return "transient_transport_failure"
-            }
-            if message.contains("timeout")
-                || message.contains("timed out")
-                || message.contains("temporar")
-                || message.contains("try again")
-                || message.contains("rate limit")
-                || message.contains("too many requests")
-                || message.contains("connection") && message.contains("closed")
-            {
-                return "transient_transport_failure"
-            }
-            if code.hasPrefix("22") || code.hasPrefix("23") || code.hasPrefix("42") {
-                return "request_rejected"
-            }
-            return fallback
-        }
-
-        if let storageError = error as? StorageError {
-            if let statusCode = Int(storageError.statusCode ?? "") {
-                switch statusCode {
-                case 408, 425, 429:
-                    return "transient_transport_failure"
-                case 500 ... 599:
-                    return "transient_transport_failure"
-                case 401, 403:
-                    return "permission_denied"
-                case 400 ... 499:
-                    return "request_rejected"
-                default:
-                    break
-                }
-            }
-
-            let message = storageError.message.lowercased()
-            if message.contains("timeout")
-                || message.contains("temporar")
-                || message.contains("try again")
-                || message.contains("rate limit")
-                || message.contains("too many requests")
-            {
-                return "transient_transport_failure"
-            }
-            return fallback
+        if let category = backendErrorClassifier.legacyMigrationCategory(for: error) {
+            return category
         }
 
         let nsError = error as NSError
