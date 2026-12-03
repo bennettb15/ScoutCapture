@@ -8281,53 +8281,22 @@ extension ContentView {
 
         let flaggedRemaining = flaggedPendingCaptureCount
         let guidedRemaining = guidedRemainingForCompass
-        let hasBaseline = appState.propertyHasBaseline(propertyID)
-        let currentSessionCaptureCount = currentSessionCaptureCountForSummary(
+        let summary = SessionActionsSummaryUseCase(reader: appState).summary(
+            for: currentSession,
             propertyID: propertyID,
-            session: currentSession
-        )
-        let currentSessionShots = currentSession.fullDocumentationMode == .followUp
-            ? ((try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: currentSession.id))?.shots
-                .filter { $0.sessionID == currentSession.id } ?? [])
-            : []
-        let priorPhotoIdentities = currentSession.fullDocumentationMode == .followUp
-            ? appState.fastRuntimePriorPhotoIdentities(propertyID: propertyID, currentSessionID: currentSession.id)
-            : (guidedShotKeys: Set<String>(), guidedShotIDs: Set<UUID>(), flaggedIssueIDs: Set<UUID>())
-        let guidedReplacementShotIDs = currentSession.fullDocumentationMode == .followUp
-            ? appState.fastRuntimeCurrentGuidedReplacementShotIDs(
-                propertyID: propertyID,
-                priorGuidedShotIDs: priorPhotoIdentities.guidedShotIDs
-            )
-            : Set<UUID>()
-        let retakenPhotoCount = FollowUpPhotoCountPolicy.retakenCount(
-            shots: currentSessionShots,
-            guidedReplacementShotIDs: guidedReplacementShotIDs,
-            priorFlaggedIssueIDs: priorPhotoIdentities.flaggedIssueIDs,
-            priorGuidedShotKeys: priorPhotoIdentities.guidedShotKeys
+            guidedRemainingCount: guidedRemaining,
+            flaggedRemainingCount: flaggedRemaining,
+            hasPendingSelectedPhoto: armedGuidedShotID != nil || armedUpdateObservationID != nil
         )
 
         print(
             "[EndSession] sessionID=\(currentSession.id.uuidString) " +
-            "metadataShots=\(currentSessionCaptureCount) guidedCount=\(guidedShots.count) guidedRemaining=\(guidedRemaining) flaggedRemaining=\(flaggedRemaining)"
+            "metadataShots=\(summary.currentSessionCaptureCount) guidedCount=\(guidedShots.count) guidedRemaining=\(guidedRemaining) flaggedRemaining=\(flaggedRemaining)"
         )
         let liveGuidedCount = guidedRemainingForCompass
         verboseLog("[Badge] beforeOpen guidedCount=\(liveGuidedCount) flaggedCount=\(flaggedPendingCaptureCount)")
 
-        sessionActionsSummary = SessionActionsSummary(
-            guidedRemainingCount: guidedRemaining,
-            flaggedRemainingCount: flaggedRemaining,
-            hasBaseline: hasBaseline,
-            currentSessionCaptureCount: currentSessionCaptureCount,
-            addedPhotoCount: max(0, currentSessionCaptureCount - retakenPhotoCount),
-            retakenPhotoCount: retakenPhotoCount,
-            isSessionSealed: currentSession.isSealed,
-            firstDeliveredAt: currentSession.firstDeliveredAt,
-            reExportExpiresAt: currentSession.reExportExpiresAt,
-            reExportEligibleNow: false,
-            sessionType: currentSession.sessionType,
-            fullDocumentationMode: currentSession.fullDocumentationMode,
-            hasPendingSelectedPhoto: armedGuidedShotID != nil || armedUpdateObservationID != nil
-        )
+        sessionActionsSummary = summary
         if let reason = sessionActionsSummary?.exportDisabledReason {
             print("[ExportEligibility] sessionID=\(currentSession.id.uuidString) enabled=false reason=\(reason)")
         } else {
@@ -8355,10 +8324,6 @@ extension ContentView {
             let isPendingDelivery = appState.isPendingDeliveryLocallyAvailable(session)
             print("[ExportUI] sessionID=\(session.id.uuidString) isPendingDelivery=\(isPendingDelivery) isReExportEligible=\(reExportEligibleNow)")
         }
-    }
-
-    private func currentSessionCaptureCountForSummary(propertyID: UUID, session: Session) -> Int {
-        appState.materialDraftCaptureCount(for: session)
     }
 
     private func carryoverFlaggedRemainingCount(observations: [Observation]) -> Int {
