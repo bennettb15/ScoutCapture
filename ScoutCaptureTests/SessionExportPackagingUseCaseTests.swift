@@ -29,6 +29,16 @@ final class SessionExportPackagingUseCaseTests: XCTestCase {
         XCTAssertEqual(packager.filename, "camera.zip")
         XCTAssertEqual(packager.expectedPaths, ["session.json", "validation.txt"])
         XCTAssertEqual(result.file.finalURL.lastPathComponent, "camera.zip")
+
+        let galleryURL = try SessionExportPackagingUseCase(
+            formatter: formatter, packager: packager
+        ).packageGallery(
+            exportRoot: root, propertyName: "Test",
+            propertyID: propertyID, sessionID: sessionID
+        )
+        XCTAssertEqual(packager.galleryRoot, root)
+        XCTAssertEqual(packager.galleryFilename, "camera.zip")
+        XCTAssertEqual(galleryURL.lastPathComponent, "camera.zip")
     }
 }
 
@@ -54,6 +64,8 @@ private final class PackagingRecorder: SessionExportZipPackaging {
     var root: URL?
     var filename: String?
     var expectedPaths: Set<String>?
+    var galleryRoot: URL?
+    var galleryFilename: String?
 
     func package(
         exportRoot: URL, filename: String, expectedPaths: Set<String>
@@ -70,6 +82,8 @@ private final class PackagingRecorder: SessionExportZipPackaging {
     }
 
     func packageGallery(exportRoot: URL, filename: String) throws -> URL {
-        throw NSError(domain: "Unused", code: 1)
+        galleryRoot = exportRoot
+        galleryFilename = filename
+        return exportRoot.appendingPathComponent(filename)
     }
 }

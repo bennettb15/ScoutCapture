@@ -23,4 +23,19 @@ struct SessionExportPackagingUseCase {
             expectedPaths: expectedPaths
         )
     }
+
+    func packageGallery(
+        exportRoot: URL,
+        propertyName: String,
+        propertyID: UUID?,
+        sessionID: UUID?
+    ) throws -> URL {
+        let filename = formatter.filename(
+            propertyName: propertyName,
+            propertyID: propertyID,
+            sessionID: sessionID,
+            style: .cameraAndGallery
+        )
+        return try packager.packageGallery(exportRoot: exportRoot, filename: filename)
+    }
 }

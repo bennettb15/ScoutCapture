@@ -10270,14 +10270,14 @@ extension ContentView {
             
             let zipURL: URL
             do {
-                zipURL = try appState.makeSessionExportZipPackager().packageGallery(
+                zipURL = try SessionExportPackagingUseCase(
+                    formatter: appState.makeSessionExportZipFilenameFormatter(),
+                    packager: appState.makeSessionExportZipPackager()
+                ).packageGallery(
                     exportRoot: exportRoot,
-                    filename: appState.makeSessionExportZipFilenameFormatter().filename(
-                        propertyName: appState.selectedProperty?.name ?? reportLibrary.albumTitle,
-                        propertyID: appState.selectedProperty?.id,
-                        sessionID: appState.currentSession?.id,
-                        style: .cameraAndGallery
-                    )
+                    propertyName: appState.selectedProperty?.name ?? reportLibrary.albumTitle,
+                    propertyID: appState.selectedProperty?.id,
+                    sessionID: appState.currentSession?.id
                 )
             } catch SessionExportZipPackageError.finalWriteFailed {
                 throw ExportError.zipCreationFailed
