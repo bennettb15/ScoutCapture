@@ -5002,19 +5002,6 @@ struct SessionHubView: View {
     ) throws -> URL {
         let validationArtifacts = try pendingExportDataPreparer.validatedSessionExportArtifacts(for: session)
         let propertyFolderName = try pendingExportDataPreparer.exportPropertyFolderName(propertyID: property.id)
-        let exportRoot = try appState.makeSessionExportRootPreparer().createRoot(
-            propertyFolderName: propertyFolderName,
-            sessionID: session.id
-        )
-        let coreExpectedPaths: Set<String> = [
-            "session.json",
-            "validation.txt",
-            "sessions.csv",
-            "shots.csv",
-            "issues.csv",
-            "issue_history.csv",
-            "guided_rows.csv"
-        ]
         let sessionMetadata = try pendingExportDataPreparer.loadSessionMetadata(propertyID: property.id, sessionID: session.id)
 #if DEBUG
         print("Pending export sessionStartedAt: \(sessionMetadata.startedAt)")
@@ -5030,24 +5017,31 @@ struct SessionHubView: View {
             print("Pending export reExportExpiresAt: \(reExportExpiresAt)")
         }
 #endif
-        let expectedPaths = coreExpectedPaths.union(
-            try appState.makeSessionExportOriginalFileStager().stage(validationArtifacts.originalFiles, in: exportRoot)
-        )
-        progress?(.originals)
-        try appState.makeSessionExportArtifactFileWriter().write(
-            sessionData: validationArtifacts.sessionData,
-            validationData: validationArtifacts.validationData,
-            csvFiles: pendingExportDataPreparer.exportCSVFiles(for: validationArtifacts.metadata),
-            in: exportRoot
-        )
-        if !validationArtifacts.prewritePassed || !validationArtifacts.postwritePassed {
-            let message = String(data: validationArtifacts.validationData, encoding: .utf8) ?? "Export validation failed."
+        let staged: SessionExportArtifactStagingResult
+        do {
+            staged = try appState.makeSessionExportArtifactStager().stage(
+                SessionExportArtifactStagingRequest(
+                    propertyFolderName: propertyFolderName,
+                    sessionID: session.id,
+                    originalFiles: validationArtifacts.originalFiles,
+                    sessionData: validationArtifacts.sessionData,
+                    validationData: validationArtifacts.validationData,
+                    csvFiles: pendingExportDataPreparer.exportCSVFiles(for: validationArtifacts.metadata),
+                    validationPassed: validationArtifacts.prewritePassed && validationArtifacts.postwritePassed
+                ),
+                progress: { phase in
+                    if case .originals = phase { progress?(.originals) }
+                }
+            )
+        } catch SessionExportArtifactStagingError.validationFailed(let message) {
             throw NSError(
                 domain: "ScoutCapture.PendingExport",
                 code: 11,
                 userInfo: [NSLocalizedDescriptionKey: "Export validation failed before ZIP creation.\n\n\(message)"]
             )
         }
+        let exportRoot = staged.root
+        let expectedPaths = staged.expectedPaths
 #if DEBUG
         print("EXPORT ROOT: \(exportRoot.path)")
         print("EXPORT ROOT FILES: \((try? StorageRoot.exportRootFilenames(exportRoot)) ?? [])")

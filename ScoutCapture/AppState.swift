@@ -5877,6 +5877,7 @@ final class AppState: ObservableObject {
     private let sessionExportZipEntryCollector: any SessionExportZipEntryCollecting
     private let sessionExportZipPackagerOverride: (any SessionExportZipPackaging)?
     private let sessionExportZipFilenameFormatter: any SessionExportZipFilenameFormatting
+    private let sessionExportArtifactStagerOverride: (any SessionExportArtifactStaging)?
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6319,6 +6320,14 @@ final class AppState: ObservableObject {
         sessionExportZipFilenameFormatter
     }
 
+    func makeSessionExportArtifactStager() -> any SessionExportArtifactStaging {
+        sessionExportArtifactStagerOverride ?? DefaultSessionExportArtifactStager(
+            rootPreparer: sessionExportRootPreparer,
+            originalStager: sessionExportOriginalFileStager,
+            artifactWriter: sessionExportArtifactFileWriter
+        )
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6684,6 +6693,7 @@ final class AppState: ObservableObject {
         sessionExportZipEntryCollector: any SessionExportZipEntryCollecting = LocalSessionExportZipEntryCollector(),
         sessionExportZipPackager: (any SessionExportZipPackaging)? = nil,
         sessionExportZipFilenameFormatter: any SessionExportZipFilenameFormatting = DefaultSessionExportZipFilenameFormatter(),
+        sessionExportArtifactStager: (any SessionExportArtifactStaging)? = nil,
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
@@ -6815,6 +6825,7 @@ final class AppState: ObservableObject {
         self.sessionExportZipEntryCollector = sessionExportZipEntryCollector
         self.sessionExportZipPackagerOverride = sessionExportZipPackager
         self.sessionExportZipFilenameFormatter = sessionExportZipFilenameFormatter
+        self.sessionExportArtifactStagerOverride = sessionExportArtifactStager
         self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter
