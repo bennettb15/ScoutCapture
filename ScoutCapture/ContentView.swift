@@ -7299,51 +7299,23 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
 
         do {
-            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let idx = allGuidedShots.firstIndex(where: { $0.id == armedID }) else {
-                armedGuidedShotID = nil
-                armedGuidedRetakeShotID = nil
-                retakeContext = nil
-                currentCaptureIntent = .free
-                return false
-            }
-
+            let allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             let expectedRetakeShotID = retakeShotIDAtCapture ?? armedGuidedRetakeShotID
-            let isRetake = expectedRetakeShotID != nil
-            if isRetake {
-                guard allGuidedShots[idx].shot?.id == expectedRetakeShotID else {
-                    armedGuidedShotID = nil
-                    armedGuidedRetakeShotID = nil
-                    retakeContext = nil
-                    currentCaptureIntent = .free
-                    return false
-                }
-            } else if isGuidedShotCapturedInCurrentSession(allGuidedShots[idx].shot) {
+            guard let applied = GuidedCaptureRowPolicy.apply(
+                to: allGuidedShots,
+                guidedShotID: armedID,
+                shot: shot,
+                referenceImagePath: referenceImagePath,
+                expectedRetakeShotID: expectedRetakeShotID,
+                capturedInCurrentSession: isGuidedShotCapturedInCurrentSession
+            ) else {
                 armedGuidedShotID = nil
                 armedGuidedRetakeShotID = nil
                 retakeContext = nil
                 currentCaptureIntent = .free
                 return false
             }
-
-            allGuidedShots[idx].shot = shot
-            allGuidedShots[idx].isCompleted = true
-            let existingReferencePath = allGuidedShots[idx].referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let existingReferenceID = allGuidedShots[idx].referenceImageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if existingReferencePath.isEmpty && existingReferenceID.isEmpty {
-                let fallbackReference = (referenceImagePath ?? shot.imageLocalIdentifier)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if !fallbackReference.isEmpty {
-                    allGuidedShots[idx].referenceImageLocalIdentifier = fallbackReference
-                    allGuidedShots[idx].referenceImagePath = fallbackReference
-                }
-            }
-            allGuidedShots[idx].skipReason = nil
-            allGuidedShots[idx].skipReasonNote = nil
-            allGuidedShots[idx].skipSessionID = nil
-            if allGuidedShots[idx].angleIndex == nil || allGuidedShots[idx].angleIndex == 0 {
-                allGuidedShots[idx].angleIndex = 1
-            }
-            let normalizedGuidedShots = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
+            let normalizedGuidedShots = try saveNormalizedGuidedShots(applied.rows, propertyID: propertyID)
             guidedShots = visibleGuidedShots(from: normalizedGuidedShots)
             retiredGuidedShots = restorableRetiredGuidedShots(
                 from: normalizedGuidedShots,
@@ -7356,7 +7328,7 @@ extension ContentView {
             activeSessionShotIDs.insert(shot.id)
             refreshSessionActionsSummaryIfVisible()
 
-            if isRetake {
+            if applied.isRetake {
                 refreshLinkedIssuePhotos(for: shot, propertyID: propertyID)
             }
 
