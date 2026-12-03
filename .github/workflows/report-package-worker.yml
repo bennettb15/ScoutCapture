@@ -7,6 +7,10 @@ on:
         description: "Optional authorized on-demand tenant comparison request UUID."
         required: false
         type: string
+      follow_up_property_request_id:
+        description: "Optional authorized on-demand Follow Up Property Report request UUID."
+        required: false
+        type: string
       reviewed_report_request_id:
         description: "Optional authorized on-demand reviewed report request UUID."
         required: false
@@ -44,7 +48,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: report-package-worker-${{ inputs.reviewed_report_request_id || inputs.tenant_comparison_request_id || inputs.session_id || 'poll' }}
+  group: report-package-worker-${{ inputs.reviewed_report_request_id || inputs.tenant_comparison_request_id || inputs.follow_up_property_request_id || inputs.session_id || 'poll' }}
   cancel-in-progress: false
 
 jobs:
@@ -66,6 +70,7 @@ jobs:
       REVIEWED_REPORT_REQUEST_ID: ${{ inputs.reviewed_report_request_id || '' }}
       REVIEWED_CONTENT_PACKAGE_ID: ${{ inputs.reviewed_content_package_id || '' }}
       TENANT_COMPARISON_REQUEST_ID: ${{ inputs.tenant_comparison_request_id || '' }}
+      FOLLOW_UP_PROPERTY_REQUEST_ID: ${{ inputs.follow_up_property_request_id || '' }}
       REPORT_WORKER_SNAPSHOT_ID: ${{ inputs.snapshot_id || '' }}
       REPORT_WORKER_TRIGGER_SOURCE: ${{ inputs.trigger_source || github.event_name }}
       REPORT_WORKER_EXPECTED_PROPERTY_PHOTO_COUNT: ${{ inputs.expect_property_photo_count || '' }}
@@ -87,7 +92,7 @@ jobs:
           fi
 
       - name: Finish background uploads in Test Org
-        if: inputs.reviewed_report_request_id == '' && inputs.tenant_comparison_request_id == '' && (github.event_name == 'schedule' || inputs.session_id == '')
+        if: inputs.reviewed_report_request_id == '' && inputs.tenant_comparison_request_id == '' && inputs.follow_up_property_request_id == '' && (github.event_name == 'schedule' || inputs.session_id == '')
         continue-on-error: true
         shell: bash
         run: |
@@ -125,6 +130,8 @@ jobs:
             fi
           elif [[ -n "${TENANT_COMPARISON_REQUEST_ID}" ]]; then
             worker_args+=(--tenant-comparison-request-id "${TENANT_COMPARISON_REQUEST_ID}")
+          elif [[ -n "${FOLLOW_UP_PROPERTY_REQUEST_ID}" ]]; then
+            worker_args+=(--follow-up-property-request-id "${FOLLOW_UP_PROPERTY_REQUEST_ID}")
           elif [[ -n "${REPORT_WORKER_SESSION_ID}" ]]; then
             echo "Report worker trigger source: ${REPORT_WORKER_TRIGGER_SOURCE}"
             echo "Restricting worker to session_id=${REPORT_WORKER_SESSION_ID}"

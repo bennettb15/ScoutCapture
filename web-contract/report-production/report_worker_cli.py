@@ -79,6 +79,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reviewed-report-request-id", help="Process an authorized on-demand reviewed report request.")
     parser.add_argument("--reviewed-content-package-id", help="Use a later automatic package for a completed review.")
     parser.add_argument("--tenant-comparison-request-id", help="Process an authorized on-demand tenant comparison request.")
+    parser.add_argument("--follow-up-property-request-id", help="Process an authorized on-demand Follow Up Property Report request.")
     parser.add_argument(
         "--snapshot-id",
         help="Specific completed sealed session_snapshots.id to process with --session-id.",
@@ -327,7 +328,8 @@ def execution_environment(url: str, args: argparse.Namespace) -> str:
         raise WorkerError("--expected-project-ref does not match SUPABASE_URL project ref.")
     has_allowlist = bool(args.allow_session_id or args.allow_org_property or args.allow_org_id)
     has_scoped_request = bool(
-        getattr(args, "tenant_comparison_request_id", None) or getattr(args, "reviewed_report_request_id", None)
+        getattr(args, "tenant_comparison_request_id", None) or getattr(args, "follow_up_property_request_id", None)
+        or getattr(args, "reviewed_report_request_id", None)
     )
     if not args.poll_once and not has_scoped_request and not has_allowlist:
         raise WorkerError("Remote validation requires at least one --allow-session-id, --allow-org-property, or --allow-org-id.")
@@ -3307,6 +3309,12 @@ def main() -> int:
         uuid.UUID(args.tenant_comparison_request_id)
         from tenant_comparison import process_request
         process_request(args, client, repo, args.tenant_comparison_request_id, sys.modules[__name__])
+        return 0
+
+    if args.follow_up_property_request_id:
+        uuid.UUID(args.follow_up_property_request_id)
+        from tenant_comparison import process_request
+        process_request(args, client, repo, args.follow_up_property_request_id, sys.modules[__name__], kind='follow_up_property')
         return 0
 
     if args.stamped_zip_poll_once:
