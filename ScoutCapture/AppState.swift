@@ -5878,6 +5878,7 @@ final class AppState: ObservableObject {
     private let sessionExportZipPackagerOverride: (any SessionExportZipPackaging)?
     private let sessionExportZipFilenameFormatter: any SessionExportZipFilenameFormatting
     private let sessionExportArtifactStagerOverride: (any SessionExportArtifactStaging)?
+    private let originalPhotoDataReader: any OriginalPhotoDataReading
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6328,6 +6329,10 @@ final class AppState: ObservableObject {
         )
     }
 
+    func makeOriginalPhotoDataReader() -> any OriginalPhotoDataReading {
+        originalPhotoDataReader
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6694,6 +6699,7 @@ final class AppState: ObservableObject {
         sessionExportZipPackager: (any SessionExportZipPackaging)? = nil,
         sessionExportZipFilenameFormatter: any SessionExportZipFilenameFormatting = DefaultSessionExportZipFilenameFormatter(),
         sessionExportArtifactStager: (any SessionExportArtifactStaging)? = nil,
+        originalPhotoDataReader: any OriginalPhotoDataReading = LocalOriginalPhotoDataReader(),
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
@@ -6826,6 +6832,7 @@ final class AppState: ObservableObject {
         self.sessionExportZipPackagerOverride = sessionExportZipPackager
         self.sessionExportZipFilenameFormatter = sessionExportZipFilenameFormatter
         self.sessionExportArtifactStagerOverride = sessionExportArtifactStager
+        self.originalPhotoDataReader = originalPhotoDataReader
         self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter

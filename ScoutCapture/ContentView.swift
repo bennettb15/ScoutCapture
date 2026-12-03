@@ -12682,7 +12682,7 @@ extension ContentView {
                                allGuidedShots[index].shot?.imageLocalIdentifier)?
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 guard !localID.isEmpty else { continue }
-                guard let imageData = originalImageData(for: localID) else { continue }
+                guard let imageData = appState.makeOriginalPhotoDataReader().data(for: localID) else { continue }
                 guard let path = writeGuidedReferenceImage(data: imageData, guidedShotID: allGuidedShots[index].id) else { continue }
 
                 allGuidedShots[index].referenceImagePath = path
@@ -12705,12 +12705,6 @@ extension ContentView {
         } catch {
             // Keep export flow resilient if reference backfill fails.
         }
-    }
-
-    private func originalImageData(for localIdentifier: String) -> Data? {
-        let trimmed = localIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return try? Data(contentsOf: URL(fileURLWithPath: trimmed))
     }
 
     private func prepareSessionExportReferences() {
