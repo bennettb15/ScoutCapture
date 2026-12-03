@@ -1461,7 +1461,7 @@ struct RetiredGuidedChecklistRow: View {
         guard source != loadedID || (thumbnail == nil && !isThumbnailLoading) else { return }
         loadedID = source
 
-        guard !source.isEmpty, let asset = ContentView.reportAsset(from: source) ?? ContentView.reportAsset(fromPath: source) else {
+        guard !source.isEmpty, let asset = ReportAssetPathResolver.reportAsset(from: source) ?? ReportAssetPathResolver.reportAsset(fromPath: source) else {
             thumbnail = nil
             isThumbnailLoading = false
             return
@@ -1486,7 +1486,7 @@ struct RetiredGuidedChecklistRow: View {
     private func cachedThumbnailForCurrentSource(pixelSize: CGFloat) -> UIImage? {
         let source = thumbnailPath ?? ""
         guard !source.isEmpty,
-              let asset = ContentView.reportAsset(from: source) ?? ContentView.reportAsset(fromPath: source) else {
+              let asset = ReportAssetPathResolver.reportAsset(from: source) ?? ReportAssetPathResolver.reportAsset(fromPath: source) else {
             return nil
         }
         return cache.cachedThumbnail(for: asset, pixelSize: pixelSize)
@@ -1836,7 +1836,7 @@ struct GuidedChecklistRow: View {
             self.isThumbnailLoading = false
         }
 
-        if let asset = ContentView.reportAsset(fromPath: chosenPath) {
+        if let asset = ReportAssetPathResolver.reportAsset(fromPath: chosenPath) {
             let px = max(120, 56 * UIScreen.currentScale * 2.0)
             if let cached = cache.cachedThumbnail(for: asset, pixelSize: px) {
                 thumbnail = cached
@@ -1860,18 +1860,18 @@ struct GuidedChecklistRow: View {
 
         isThumbnailLoading = true
         DispatchQueue.global(qos: .utility).async {
-            ContentView.requestUbiquitousDownloadIfNeeded(path: chosenPath)
+            ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenPath)
             let maxAttempts = 25
             for attempt in 0..<maxAttempts {
                 if FileManager.default.fileExists(atPath: chosenPath) { break }
                 if attempt % 5 == 0 {
-                    ContentView.requestUbiquitousDownloadIfNeeded(path: chosenPath)
+                    ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenPath)
                 }
                 Thread.sleep(forTimeInterval: 0.20)
             }
             DispatchQueue.main.async {
                 guard self.thumbnailLoadToken == requestToken else { return }
-                guard let asset = ContentView.reportAsset(fromPath: chosenPath) else {
+                guard let asset = ReportAssetPathResolver.reportAsset(fromPath: chosenPath) else {
                     self.thumbnail = nil
                     self.isThumbnailLoading = false
                     verboseLog("[GuidedThumbLoad] sessionID=\(sessionIDText) guidedID=\(guidedShot.id.uuidString) outcome=fileUnavailable path=\(chosenPath)")
@@ -1909,7 +1909,7 @@ struct GuidedChecklistRow: View {
     private func cachedThumbnailForCurrentSource(pixelSize: CGFloat) -> UIImage? {
         let chosenPath = thumbnailPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !chosenPath.isEmpty,
-              let asset = ContentView.reportAsset(from: chosenPath) ?? ContentView.reportAsset(fromPath: chosenPath) else {
+              let asset = ReportAssetPathResolver.reportAsset(from: chosenPath) ?? ReportAssetPathResolver.reportAsset(fromPath: chosenPath) else {
             return nil
         }
         return cache.cachedThumbnail(for: asset, pixelSize: pixelSize)
@@ -2792,7 +2792,7 @@ struct ActiveIssuesSheet: View {
             guard path != loadedPath || (image == nil && !isLoading) else { return }
             loadedPath = path
 
-            guard let asset = ContentView.reportAsset(from: path) else {
+            guard let asset = ReportAssetPathResolver.reportAsset(from: path) else {
                 isLoading = false
                 return
             }
@@ -3226,7 +3226,7 @@ struct ActiveIssuesSheet: View {
             }
             loadedID = chosenID
 
-            if let asset = ContentView.reportAsset(from: chosenID) ?? ContentView.reportAsset(fromPath: chosenID) {
+            if let asset = ReportAssetPathResolver.reportAsset(from: chosenID) ?? ReportAssetPathResolver.reportAsset(fromPath: chosenID) {
                 let px = max(120, 56 * UIScreen.currentScale * 2.0)
                 if let cached = cache.cachedThumbnail(for: asset, pixelSize: px) {
                     thumbnail = cached
@@ -3247,18 +3247,18 @@ struct ActiveIssuesSheet: View {
 
             isThumbnailLoading = true
             DispatchQueue.global(qos: .utility).async {
-                ContentView.requestUbiquitousDownloadIfNeeded(path: chosenID)
+                ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenID)
                 let maxAttempts = 75
                 for attempt in 0..<maxAttempts {
                     if FileManager.default.fileExists(atPath: chosenID) { break }
                     if attempt % 5 == 0 {
-                        ContentView.requestUbiquitousDownloadIfNeeded(path: chosenID)
+                        ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenID)
                     }
                     Thread.sleep(forTimeInterval: 0.20)
                 }
                 DispatchQueue.main.async {
                     guard self.loadedID == chosenID else { return }
-                    guard let asset = ContentView.reportAsset(from: chosenID) ?? ContentView.reportAsset(fromPath: chosenID) else {
+                    guard let asset = ReportAssetPathResolver.reportAsset(from: chosenID) ?? ReportAssetPathResolver.reportAsset(fromPath: chosenID) else {
                         self.thumbnail = nil
                         self.isThumbnailLoading = false
                         return
@@ -3284,7 +3284,7 @@ struct ActiveIssuesSheet: View {
         private func cachedThumbnailForCurrentSource(pixelSize: CGFloat) -> UIImage? {
             let chosenID = thumbnailPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !chosenID.isEmpty,
-                  let asset = ContentView.reportAsset(from: chosenID) ?? ContentView.reportAsset(fromPath: chosenID) else {
+                  let asset = ReportAssetPathResolver.reportAsset(from: chosenID) ?? ReportAssetPathResolver.reportAsset(fromPath: chosenID) else {
                 return nil
             }
             return cache.cachedThumbnail(for: asset, pixelSize: pixelSize)

@@ -55,7 +55,7 @@ struct LocalGuidedPhotoResolver: GuidedPhotoResolving {
             return false
         }
         guard let path = trimmed(shot.imageLocalIdentifier) else { return false }
-        return ContentView.reportAsset(from: path) != nil
+        return ReportAssetPathResolver.reportAsset(from: path) != nil
     }
 
     func resolve(
@@ -86,8 +86,8 @@ struct LocalGuidedPhotoResolver: GuidedPhotoResolving {
             missingMessage = "No captured image yet."
         }
         guard let source else { return .unavailable(missingMessage) }
-        let asset = ContentView.reportAsset(from: source) ??
-            (target == .retired ? ContentView.reportAsset(fromPath: source) : nil)
+        let asset = ReportAssetPathResolver.reportAsset(from: source) ??
+            (target == .retired ? ReportAssetPathResolver.reportAsset(fromPath: source) : nil)
         guard let asset else { return .unavailable("Image not available yet") }
         return .preview(GuidedPhotoPreview(
             title: title,

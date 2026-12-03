@@ -3894,44 +3894,6 @@ struct ContentView: View {
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func reportAsset(from localIdentifier: String?) -> ReportAsset? {
-        let trimmed = localIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !trimmed.isEmpty else { return nil }
-        if let byPath = reportAsset(fromPath: trimmed) {
-            return byPath
-        }
-        if let resolvedPath = resolveLegacyAssetPath(for: trimmed) {
-            return reportAsset(fromPath: resolvedPath)
-        }
-        return nil
-    }
-
-    static func reportAsset(fromPath path: String) -> ReportAsset? {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: trimmed)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        let created = (attrs?[.creationDate] as? Date) ?? (attrs?[.modificationDate] as? Date)
-        return ReportAsset(
-            localIdentifier: url.path,
-            fileURL: url,
-            creationDate: created,
-            pixelWidth: 0,
-            pixelHeight: 0,
-            originalFilename: url.lastPathComponent
-        )
-    }
-
-    static func requestUbiquitousDownloadIfNeeded(path: String) {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let url = URL(fileURLWithPath: trimmed)
-        let fm = FileManager.default
-        guard fm.isUbiquitousItem(at: url) else { return }
-        try? fm.startDownloadingUbiquitousItem(at: url)
-    }
-
     private static func resolveGuidedThumbnail(
         guidedShot: GuidedShot,
         isCapturedInCurrentSession: Bool,
@@ -4005,41 +3967,6 @@ struct ContentView: View {
             stampedPath: stampedPath,
             stampedExists: stampedExists
         )
-    }
-
-    private static func resolveLegacyAssetPath(for identifier: String) -> String? {
-        let fm = FileManager.default
-        let needle = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        let needleStem = URL(fileURLWithPath: needle).deletingPathExtension().lastPathComponent
-        guard !needleStem.isEmpty else { return nil }
-
-        for scoutRoot in StorageRoot.scoutRootCandidates() {
-            let propertiesRoot = scoutRoot.appendingPathComponent("Properties", isDirectory: true)
-            guard let propertyDirs = try? fm.contentsOfDirectory(at: propertiesRoot, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
-                continue
-            }
-
-            for propertyDir in propertyDirs {
-                let sessionsDir = propertyDir.appendingPathComponent("Sessions", isDirectory: true)
-                guard let sessionDirs = try? fm.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
-                    continue
-                }
-                for sessionDir in sessionDirs {
-                    let originals = sessionDir.appendingPathComponent("Originals", isDirectory: true)
-                    guard let files = try? fm.contentsOfDirectory(at: originals, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
-                        continue
-                    }
-                    if let match = files.first(where: { file in
-                        let name = file.lastPathComponent
-                        let stem = file.deletingPathExtension().lastPathComponent
-                        return name == needle || stem == needle || stem == needleStem
-                    }) {
-                        return match.path
-                    }
-                }
-            }
-        }
-        return nil
     }
 
     private struct SessionActionsSummary {
@@ -5040,7 +4967,7 @@ struct ContentView: View {
                 }
             }
             .fullScreenCover(item: $armedReferenceViewerState) { state in
-                let assets = Self.reportAsset(from: state.localIdentifier).map { [$0] } ?? []
+                let assets = ReportAssetPathResolver.reportAsset(from: state.localIdentifier).map { [$0] } ?? []
                 ReportPhotoViewer(
                     title: state.title,
                     assets: assets,
@@ -9668,7 +9595,7 @@ extension ContentView {
                         if let endedAt = currentSession?.endedAt, existingShot.capturedAt > endedAt { return false }
                         return true
                     }()
-                    if isCurrentSessionCapture, !existingPath.isEmpty, Self.reportAsset(from: existingPath) != nil {
+                    if isCurrentSessionCapture, !existingPath.isEmpty, ReportAssetPathResolver.reportAsset(from: existingPath) != nil {
                         fetchedGuidedShots[index].isCompleted = true
                         sessionShotIDs.insert(existingShot.id)
                     } else {
@@ -9957,7 +9884,7 @@ extension ContentView {
                     shot.capturedAt >= session.startedAt &&
                     (session.endedAt.map { shot.capturedAt <= $0 } ?? true) &&
                     !rawPath.isEmpty &&
-                    Self.reportAsset(from: rawPath) != nil
+                    ReportAssetPathResolver.reportAsset(from: rawPath) != nil
                 if belongsToSession {
                     scoped.isCompleted = true
                 } else {
@@ -11002,7 +10929,7 @@ extension ContentView {
         if !path.isEmpty {
             guidedReferenceAssetLocalID = path
             let px = max(180, 88 * UIScreen.currentScale * 2.0)
-            if let asset = Self.reportAsset(fromPath: path) {
+            if let asset = ReportAssetPathResolver.reportAsset(fromPath: path) {
                 if let cached = imageCache.cachedThumbnail(for: asset, pixelSize: px) {
                     guidedReferenceThumbnail = cached
                     return
@@ -11040,7 +10967,7 @@ extension ContentView {
             return
         }
         guidedReferenceAssetLocalID = id
-        guard let asset = Self.reportAsset(from: id) else {
+        guard let asset = ReportAssetPathResolver.reportAsset(from: id) else {
             guidedReferenceThumbnail = nil
             return
         }
@@ -11269,7 +11196,7 @@ extension ContentView {
         guard let shot else { return false }
         guard activeSessionShotIDs.contains(shot.id) else { return false }
         let path = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !path.isEmpty, Self.reportAsset(from: path) != nil else {
+        guard !path.isEmpty, ReportAssetPathResolver.reportAsset(from: path) != nil else {
             return false
         }
         return true
@@ -11286,7 +11213,7 @@ extension ContentView {
             return false
         }
         let path = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !path.isEmpty, Self.reportAsset(from: path) != nil else {
+        guard !path.isEmpty, ReportAssetPathResolver.reportAsset(from: path) != nil else {
             return false
         }
         return true

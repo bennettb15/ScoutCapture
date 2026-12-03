@@ -73,7 +73,7 @@ struct LocalIssuePhotoResolver: IssuePhotoResolving {
             ? "No captured image yet." : "No reference available"
         guard let path = availablePath(
             for: target, observation: observation, context: context
-        ), let asset = ContentView.reportAsset(from: path) else {
+        ), let asset = ReportAssetPathResolver.reportAsset(from: path) else {
             return .unavailable(missingMessage)
         }
         let metadataSessionID: UUID?
