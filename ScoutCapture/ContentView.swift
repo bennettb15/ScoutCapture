@@ -7639,62 +7639,25 @@ extension ContentView {
     }
 
     private func persistedGuidedSummary(propertyID: UUID, sessionID: UUID) -> (remaining: Int, metadataShotCount: Int) {
-        guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
-            let fallbackGuided = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
-            let activeFlaggedObservations = activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
-            let suppressionEvidence = activeFlaggedGuidedSuppressionEvidence(
-                propertyID: propertyID,
-                observations: activeFlaggedObservations
-            )
-            let visibleFallback = visibleGuidedShots(
-                from: fallbackGuided,
-                activeFlaggedObservations: activeFlaggedObservations,
-                suppressionEvidence: suppressionEvidence
-            )
-            let fallbackRemaining = visibleFallback.filter {
-                !isGuidedShotSkippedInCurrentSession($0) && !isShotCapturedInCurrentSession($0.shot)
-            }.count
-            return (fallbackRemaining, 0)
-        }
-
-        let capturedShotKeys = Set(metadata.shots.compactMap { shot -> String? in
-            guard shot.sessionID == sessionID else { return nil }
-            let originalRelative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !originalRelative.isEmpty else { return nil }
-            guard appState.cameraSessionRelativeFileURL(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                relativePath: originalRelative
-            ) != nil else { return nil }
-            return shot.shotKey
-        })
-
-        let allGuided = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
-        let activeFlaggedObservations = activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
-        let suppressionEvidence = activeFlaggedGuidedSuppressionEvidence(
+        let result = PersistedGuidedSummaryUseCase(reader: appState).summary(
             propertyID: propertyID,
-            observations: activeFlaggedObservations
+            sessionID: sessionID,
+            visibleRows: { rows in
+                let activeFlaggedObservations = activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
+                let suppressionEvidence = activeFlaggedGuidedSuppressionEvidence(
+                    propertyID: propertyID,
+                    observations: activeFlaggedObservations
+                )
+                return visibleGuidedShots(
+                    from: rows,
+                    activeFlaggedObservations: activeFlaggedObservations,
+                    suppressionEvidence: suppressionEvidence
+                )
+            },
+            isSkipped: isGuidedShotSkippedInCurrentSession,
+            isCapturedInCurrentSession: isShotCapturedInCurrentSession
         )
-        let guided = visibleGuidedShots(
-            from: allGuided,
-            activeFlaggedObservations: activeFlaggedObservations,
-            suppressionEvidence: suppressionEvidence
-        )
-        let remaining = guided.filter { guidedShot in
-            if isGuidedShotSkippedInCurrentSession(guidedShot) {
-                return false
-            }
-            let angle = max(1, guidedShot.angleIndex ?? 1)
-            let shotKey = ShotMetadata.makeShotKey(
-                building: guidedShot.building ?? "",
-                elevation: guidedShot.targetElevation ?? "",
-                detailType: guidedShot.detailType ?? "",
-                angleIndex: angle
-            )
-            return !capturedShotKeys.contains(shotKey)
-        }.count
-
-        return (remaining, capturedShotKeys.count)
+        return (result.remaining, result.metadataShotCount)
     }
 
     private func isGuidedShotSkippedInCurrentSession(_ guidedShot: GuidedShot) -> Bool {
