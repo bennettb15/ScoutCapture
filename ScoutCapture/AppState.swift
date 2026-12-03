@@ -44310,9 +44310,6 @@ final class AppState: ObservableObject {
     private func fastRuntimeCompletionRecoveryCandidates(
         propertyID: UUID
     ) -> [FastRuntimeCompletionRecoveryCandidate] {
-        let fileManager = FileManager.default
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         var candidates: [FastRuntimeCompletionRecoveryCandidate] = []
         var seenKeys: Set<String> = []
 
@@ -44321,7 +44318,7 @@ final class AppState: ObservableObject {
             let key = "\(context.sessionID.uuidString.lowercased())|\(standardizedRoot.path)"
             guard context.propertyID == propertyID,
                   seenKeys.insert(key).inserted,
-                  fileManager.fileExists(atPath: standardizedRoot.path) else {
+                  fastRuntimeCompletionFileInspector.pathExists(standardizedRoot) else {
                 return
             }
 
@@ -44331,16 +44328,14 @@ final class AppState: ObservableObject {
             }
 
             let metadataURL = Self.fastRuntimeDraftMetadataURL(root: standardizedRoot)
-            guard let data = try? Data(contentsOf: metadataURL),
-                  let shots = try? decoder.decode([FastRuntimePrototypeShotRecord].self, from: data) else {
+            guard let shots = try? fastRuntimeCaptureRecordStore.loadShotsForCheckpoint(at: metadataURL) else {
                 return
             }
             let scopedShots = shots.filter {
                 $0.propertyID == propertyID && $0.sessionID == context.sessionID
             }
             guard !scopedShots.isEmpty else { return }
-            let metadataModifiedAt = (try? metadataURL.resourceValues(forKeys: [.contentModificationDateKey]))
-                .flatMap(\.contentModificationDate)
+            let metadataModifiedAt = fastRuntimeCompletionFileInspector.modificationDate(metadataURL)
             candidates.append(FastRuntimeCompletionRecoveryCandidate(
                 context: ActiveCaptureContext(
                     sessionID: context.sessionID,

@@ -15,6 +15,11 @@ final class FastRuntimeCompletionFileInspectorTests: XCTestCase {
         try Data([1, 2, 3, 4, 5]).write(to: direct)
         let inspector = LocalFastRuntimeCompletionFileInspector()
 
+        XCTAssertTrue(inspector.pathExists(root))
+        XCTAssertNotNil(inspector.modificationDate(direct))
+        XCTAssertFalse(inspector.pathExists(root.appendingPathComponent("absent")))
+        XCTAssertNil(inspector.modificationDate(root.appendingPathComponent("absent")))
+
         let preferred = inspector.inspectOriginal(
             localPath: direct.path, relativePath: "Originals/photo.jpg", root: root
         )

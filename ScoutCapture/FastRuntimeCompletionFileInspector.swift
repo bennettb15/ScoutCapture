@@ -9,9 +9,19 @@ struct FastRuntimeOriginalInspection: Sendable {
 /// Resolves originals and file sizes for the completion preflight.
 protocol FastRuntimeCompletionFileInspecting: Sendable {
     func inspectOriginal(localPath: String, relativePath: String, root: URL?) -> FastRuntimeOriginalInspection
+    func pathExists(_ url: URL) -> Bool
+    func modificationDate(_ url: URL) -> Date?
 }
 
 struct LocalFastRuntimeCompletionFileInspector: FastRuntimeCompletionFileInspecting {
+    func pathExists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path)
+    }
+
+    func modificationDate(_ url: URL) -> Date? {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    }
+
     func inspectOriginal(localPath: String, relativePath: String, root: URL?) -> FastRuntimeOriginalInspection {
         let fileManager = FileManager.default
         let directURL = URL(fileURLWithPath: localPath, isDirectory: false)
