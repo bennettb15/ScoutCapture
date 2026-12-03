@@ -1,7 +1,6 @@
 import Foundation
 import Combine
 import CryptoKit
-import Supabase
 #if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
 #endif
@@ -3664,7 +3663,7 @@ final class AppState: ObservableObject {
         String,
         UUID?,
         UUID?,
-        [String: AnyJSON]
+        [String: ActivityPayloadValue]
     ) async throws -> Void
     private typealias SessionCoordinationFetchOverride = (
         UUID,
@@ -4382,7 +4381,7 @@ final class AppState: ObservableObject {
         let propertyID: UUID?
         let actorUserID: UUID?
         let eventType: String
-        let payload: [String: AnyJSON]
+        let payload: [String: ActivityPayloadValue]
         let createdAt: Date
     }
 
@@ -4581,7 +4580,7 @@ final class AppState: ObservableObject {
         let sessionID: UUID?
         let actorUserID: UUID?
         let eventType: String
-        let payload: [String: AnyJSON]
+        let payload: [String: ActivityPayloadValue]
         let createdAt: Date
     }
 #endif
@@ -8313,7 +8312,7 @@ final class AppState: ObservableObject {
             )
         }
         let decodedEventRecords = try eventRecords.map { record in
-            (record, try JSONDecoder().decode([String: AnyJSON].self, from: record.payloadJSON))
+            (record, try JSONDecoder().decode([String: ActivityPayloadValue].self, from: record.payloadJSON))
         }
 
         let localRecords = cachedLocalActivityFeedRecords().filter { record in
@@ -8519,7 +8518,7 @@ final class AppState: ObservableObject {
         propertyID: UUID?,
         actorUserID: UUID?,
         eventType: String,
-        payload: [String: AnyJSON]
+        payload: [String: ActivityPayloadValue]
     ) {
         let record = LocalActivityFeedRecord(
             id: id,
@@ -8558,7 +8557,7 @@ final class AppState: ObservableObject {
         propertyID: UUID?,
         actorUserID: UUID?,
         eventType: String,
-        payload: [String: AnyJSON],
+        payload: [String: ActivityPayloadValue],
         createdAt: Date,
         sessionLookup: SessionActivityLookupRecord?
     ) -> ActivityFeedItem {
@@ -8592,7 +8591,7 @@ final class AppState: ObservableObject {
         )
     }
 
-    private func activityFeedTitle(for eventType: String, payload: [String: AnyJSON]) -> String {
+    private func activityFeedTitle(for eventType: String, payload: [String: ActivityPayloadValue]) -> String {
         switch eventType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "session.started":
             return "Session started"
@@ -8647,7 +8646,7 @@ final class AppState: ObservableObject {
     private func activityFeedSubtitle(
         eventType: String,
         actorUserID: UUID?,
-        payload: [String: AnyJSON],
+        payload: [String: ActivityPayloadValue],
         propertyName: String?,
         sessionTitle: String?,
         sessionID: UUID?
@@ -8821,7 +8820,7 @@ final class AppState: ObservableObject {
 
     private func activityActorDisplayName(
         actorUserID: UUID?,
-        payload: [String: AnyJSON]
+        payload: [String: ActivityPayloadValue]
     ) -> String {
         if let payloadActor = activityPayloadString(
             payload,
@@ -8835,7 +8834,7 @@ final class AppState: ObservableObject {
         return ""
     }
 
-    private func activityTargetDisplayName(payload: [String: AnyJSON]) -> String? {
+    private func activityTargetDisplayName(payload: [String: ActivityPayloadValue]) -> String? {
         if let target = activityPayloadString(
             payload,
             keys: [
@@ -8866,13 +8865,13 @@ final class AppState: ObservableObject {
         return nil
     }
 
-    private func activityRoleDisplayName(payload: [String: AnyJSON]) -> String? {
+    private func activityRoleDisplayName(payload: [String: ActivityPayloadValue]) -> String? {
         guard let role = activityPayloadString(payload, keys: ["role"]) else { return nil }
         return role.trimmingCharacters(in: .whitespacesAndNewlines).capitalized
     }
 
     private func activityPayloadString(
-        _ payload: [String: AnyJSON],
+        _ payload: [String: ActivityPayloadValue],
         keys: [String]
     ) -> String? {
         for key in keys {
@@ -8885,7 +8884,7 @@ final class AppState: ObservableObject {
     }
 
     private func activityPayloadUUID(
-        _ payload: [String: AnyJSON],
+        _ payload: [String: ActivityPayloadValue],
         keys: [String]
     ) -> UUID? {
         for key in keys {
@@ -8899,7 +8898,7 @@ final class AppState: ObservableObject {
     }
 
     private func activityPayloadBool(
-        _ payload: [String: AnyJSON],
+        _ payload: [String: ActivityPayloadValue],
         keys: [String]
     ) -> Bool? {
         for key in keys {
@@ -8918,7 +8917,7 @@ final class AppState: ObservableObject {
         return nil
     }
 
-    private func normalizedActivityPayloadValue(_ value: AnyJSON) -> String? {
+    private func normalizedActivityPayloadValue(_ value: ActivityPayloadValue) -> String? {
         switch value {
         case let .string(string):
             return normalizedSupabaseText(string)
@@ -8971,17 +8970,17 @@ final class AppState: ObservableObject {
         return payload
     }
 
-    private func normalizedAuditEventPayload(_ payload: [String: Any]) -> [String: AnyJSON] {
-        payload.reduce(into: [String: AnyJSON]()) { result, entry in
+    private func normalizedAuditEventPayload(_ payload: [String: Any]) -> [String: ActivityPayloadValue] {
+        payload.reduce(into: [String: ActivityPayloadValue]()) { result, entry in
             if let normalized = anyJSONValue(from: entry.value) {
                 result[entry.key] = normalized
             }
         }
     }
 
-    private func anyJSONValue(from value: Any) -> AnyJSON? {
+    private func anyJSONValue(from value: Any) -> ActivityPayloadValue? {
         switch value {
-        case let value as AnyJSON:
+        case let value as ActivityPayloadValue:
             return value
         case let value as String:
             return .string(value)
@@ -8994,7 +8993,7 @@ final class AppState: ObservableObject {
         case let value as Bool:
             return .bool(value)
         case let value as [String: Any]:
-            let object = value.reduce(into: [String: AnyJSON]()) { result, entry in
+            let object = value.reduce(into: [String: ActivityPayloadValue]()) { result, entry in
                 if let normalized = anyJSONValue(from: entry.value) {
                     result[entry.key] = normalized
                 }
