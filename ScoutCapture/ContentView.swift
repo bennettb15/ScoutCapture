@@ -616,38 +616,17 @@ struct ContentView: View {
         )
 
         let allObservations = appState.localObservations(propertyID: propertyID)
-        let newFlaggedReferenceIDs = Set(
-            allObservations.compactMap { observation -> UUID? in
-                guard observation.createdAt < currentSession.startedAt else { return nil }
-                if observation.status == .active || observation.status == .resolutionRequired ||
-                    observation.updatedInSessionID == currentSession.id || observation.resolvedInSessionID == currentSession.id {
-                    return observation.id
-                }
-                return nil
-            }
-        )
-        let newFlaggedUpdatedIDs = Set(
-            allObservations.compactMap { observation -> UUID? in
-                guard newFlaggedReferenceIDs.contains(observation.id) else { return nil }
-                if observation.resolvedInSessionID == currentSession.id {
-                    return observation.id
-                }
-                let currentSessionEvents = observation.historyEvents.filter { $0.sessionID == currentSession.id }
-                let hasCurrentSessionCaptureEvent = currentSessionEvents.contains {
-                    $0.kind == .captured || $0.kind == .retake
-                }
-                if hasCurrentSessionCaptureEvent {
-                    return observation.id
-                }
-                return nil
-            }
+        let flaggedProgress = FlaggedReferenceProgressPolicy().snapshot(
+            from: allObservations,
+            currentSessionID: currentSession.id,
+            currentSessionStart: currentSession.startedAt
         )
 
         guidedReferenceKeys = newGuidedReferenceKeys
-        flaggedReferenceIDs = newFlaggedReferenceIDs
+        flaggedReferenceIDs = flaggedProgress.referenceIDs
         guidedUpdatedKeysThisSession = newGuidedUpdatedKeys
-        flaggedUpdatedIDsThisSession = newFlaggedUpdatedIDs
-        flaggedPendingCaptureCount = max(0, newFlaggedReferenceIDs.subtracting(newFlaggedUpdatedIDs).count)
+        flaggedUpdatedIDsThisSession = flaggedProgress.updatedIDs
+        flaggedPendingCaptureCount = flaggedProgress.pendingCount
 
         verboseLog("[ReferenceSet] sessionID=\(currentSession.id.uuidString) guidedRefCount=\(guidedReferenceKeys.count) flaggedRefCount=\(flaggedReferenceIDs.count)")
         verboseLog("[PendingUpdate] intent=\(captureIntentDebugLabel) guidedUpdated=\(guidedUpdatedKeysThisSession.count) flaggedUpdated=\(flaggedUpdatedIDsThisSession.count)")
