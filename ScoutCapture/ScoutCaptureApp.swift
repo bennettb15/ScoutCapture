@@ -5002,7 +5002,7 @@ struct SessionHubView: View {
     ) throws -> URL {
         let validationArtifacts = try pendingExportDataPreparer.validatedSessionExportArtifacts(for: session)
         let propertyFolderName = try pendingExportDataPreparer.exportPropertyFolderName(propertyID: property.id)
-        let exportRoot = try StorageRoot.makeSessionExportRootFolder(
+        let exportRoot = try appState.makeSessionExportRootPreparer().createRoot(
             propertyFolderName: propertyFolderName,
             sessionID: session.id
         )

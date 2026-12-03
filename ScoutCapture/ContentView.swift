@@ -12735,7 +12735,7 @@ extension ContentView {
         let exportData = appState.makePendingExportDataPreparer()
         let exportArtifacts = try exportData.validatedSessionExportArtifacts(for: session)
         let propertyFolderName = try exportData.exportPropertyFolderName(propertyID: propertyID)
-        let exportRoot = try StorageRoot.makeSessionExportRootFolder(
+        let exportRoot = try appState.makeSessionExportRootPreparer().createRoot(
             propertyFolderName: propertyFolderName,
             sessionID: sessionID
         )
@@ -15493,7 +15493,6 @@ extension ContentView {
         }
         
         private func buildExportArchive() throws -> URL {
-            let fileManager = FileManager.default
             guard let propertyID = appState.selectedPropertyID,
                   let session = appState.currentSession else {
                 throw ExportError.zipCreationFailed
@@ -15502,14 +15501,13 @@ extension ContentView {
             let exportData = appState.makePendingExportDataPreparer()
             let exportArtifacts = try exportData.validatedSessionExportArtifacts(for: session)
             let propertyFolderName = try exportData.exportPropertyFolderName(propertyID: propertyID)
-            let exportRoot = try StorageRoot.makeSessionExportRootFolder(
+            let exportRoot = try appState.makeSessionExportRootPreparer().createRoot(
                 propertyFolderName: propertyFolderName,
                 sessionID: sessionID
             )
-            let originalsRoot = exportRoot.appendingPathComponent("Originals", isDirectory: true)
-            let stampedRoot = exportRoot.appendingPathComponent("Stamped", isDirectory: true)
-            try fileManager.createDirectory(at: originalsRoot, withIntermediateDirectories: true)
-            try fileManager.createDirectory(at: stampedRoot, withIntermediateDirectories: true)
+            let galleryDirectories = try appState.makeSessionExportRootPreparer().prepareGalleryDirectories(in: exportRoot)
+            let originalsRoot = galleryDirectories.originals
+            let stampedRoot = galleryDirectories.stamped
 
 #if DEBUG
             let sourceURL = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
