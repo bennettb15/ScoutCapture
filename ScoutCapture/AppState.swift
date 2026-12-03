@@ -5872,6 +5872,7 @@ final class AppState: ObservableObject {
     private let sessionExportZipIntegrityChecker: any SessionExportZipIntegrityChecking
     private let sessionExportZipFileWriter: any SessionExportZipFileWriting
     private let sessionExportOriginalFileStager: any SessionExportOriginalFileStaging
+    private let sessionExportArtifactFileWriter: any SessionExportArtifactFileWriting
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6288,6 +6289,10 @@ final class AppState: ObservableObject {
         sessionExportOriginalFileStager
     }
 
+    func makeSessionExportArtifactFileWriter() -> any SessionExportArtifactFileWriting {
+        sessionExportArtifactFileWriter
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6648,6 +6653,7 @@ final class AppState: ObservableObject {
         sessionExportZipIntegrityChecker: any SessionExportZipIntegrityChecking = DefaultSessionExportZipIntegrityChecker(),
         sessionExportZipFileWriter: any SessionExportZipFileWriting = StagedSessionExportZipFileWriter(),
         sessionExportOriginalFileStager: any SessionExportOriginalFileStaging = LocalSessionExportOriginalFileStager(),
+        sessionExportArtifactFileWriter: any SessionExportArtifactFileWriting = LocalSessionExportArtifactFileWriter(),
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
@@ -6774,6 +6780,7 @@ final class AppState: ObservableObject {
         self.sessionExportZipIntegrityChecker = sessionExportZipIntegrityChecker
         self.sessionExportZipFileWriter = sessionExportZipFileWriter
         self.sessionExportOriginalFileStager = sessionExportOriginalFileStager
+        self.sessionExportArtifactFileWriter = sessionExportArtifactFileWriter
         self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter

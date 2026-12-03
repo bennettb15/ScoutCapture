@@ -12749,11 +12749,12 @@ extension ContentView {
             "guided_rows.csv"
         ]).union(try appState.makeSessionExportOriginalFileStager().stage(exportArtifacts.originalFiles, in: exportRoot))
         progress?(.originals)
-        try exportArtifacts.sessionData.write(to: exportRoot.appendingPathComponent("session.json"), options: .atomic)
-        try exportArtifacts.validationData.write(to: exportRoot.appendingPathComponent("validation.txt"), options: .atomic)
-        for csvFile in exportData.exportCSVFiles(for: exportArtifacts.metadata) {
-            try csvFile.data.write(to: exportRoot.appendingPathComponent(csvFile.filename), options: .atomic)
-        }
+        try appState.makeSessionExportArtifactFileWriter().write(
+            sessionData: exportArtifacts.sessionData,
+            validationData: exportArtifacts.validationData,
+            csvFiles: exportData.exportCSVFiles(for: exportArtifacts.metadata),
+            in: exportRoot
+        )
         if !exportArtifacts.prewritePassed || !exportArtifacts.postwritePassed {
             let message = String(data: exportArtifacts.validationData, encoding: .utf8) ?? "Export validation failed."
             throw NSError(
@@ -15538,11 +15539,12 @@ extension ContentView {
             }
             print("EXPORT ROOT: \(exportRoot.path)")
 #endif
-            try exportArtifacts.sessionData.write(to: exportRoot.appendingPathComponent("session.json"), options: .atomic)
-            try exportArtifacts.validationData.write(to: exportRoot.appendingPathComponent("validation.txt"), options: .atomic)
-            for csvFile in exportData.exportCSVFiles(for: exportArtifacts.metadata) {
-                try csvFile.data.write(to: exportRoot.appendingPathComponent(csvFile.filename), options: .atomic)
-            }
+            try appState.makeSessionExportArtifactFileWriter().write(
+                sessionData: exportArtifacts.sessionData,
+                validationData: exportArtifacts.validationData,
+                csvFiles: exportData.exportCSVFiles(for: exportArtifacts.metadata),
+                in: exportRoot
+            )
             if !exportArtifacts.prewritePassed || !exportArtifacts.postwritePassed {
                 let message = String(data: exportArtifacts.validationData, encoding: .utf8) ?? "Export validation failed."
                 throw NSError(

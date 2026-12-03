@@ -5034,11 +5034,12 @@ struct SessionHubView: View {
             try appState.makeSessionExportOriginalFileStager().stage(validationArtifacts.originalFiles, in: exportRoot)
         )
         progress?(.originals)
-        try validationArtifacts.sessionData.write(to: exportRoot.appendingPathComponent("session.json"), options: .atomic)
-        try validationArtifacts.validationData.write(to: exportRoot.appendingPathComponent("validation.txt"), options: .atomic)
-        for csvFile in pendingExportDataPreparer.exportCSVFiles(for: validationArtifacts.metadata) {
-            try csvFile.data.write(to: exportRoot.appendingPathComponent(csvFile.filename), options: .atomic)
-        }
+        try appState.makeSessionExportArtifactFileWriter().write(
+            sessionData: validationArtifacts.sessionData,
+            validationData: validationArtifacts.validationData,
+            csvFiles: pendingExportDataPreparer.exportCSVFiles(for: validationArtifacts.metadata),
+            in: exportRoot
+        )
         if !validationArtifacts.prewritePassed || !validationArtifacts.postwritePassed {
             let message = String(data: validationArtifacts.validationData, encoding: .utf8) ?? "Export validation failed."
             throw NSError(
