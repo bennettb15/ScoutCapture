@@ -17513,8 +17513,8 @@ final class AppState: ObservableObject {
             }
             let target = originalsFolder.appendingPathComponent(filename).standardizedFileURL
             let data: Data
-            if FileManager.default.fileExists(atPath: target.path) {
-                data = try Data(contentsOf: target, options: [.mappedIfSafe])
+            if downloadedMediaFileStore.exists(at: target) {
+                data = try downloadedMediaFileStore.loadMapped(at: target)
             } else {
                 do {
                     data = try await downloadSessionSnapshotMediaObject(bucket: bucket, path: path)
@@ -17527,11 +17527,8 @@ final class AppState: ObservableObject {
             guard sha256Hex(for: data) == checksum else {
                 throw SessionSnapshotUploadError.notPreviewable("draft_original_checksum_mismatch")
             }
-            if !FileManager.default.fileExists(atPath: target.path) {
-                try FileManager.default.createDirectory(
-                    at: originalsFolder, withIntermediateDirectories: true
-                )
-                try data.write(to: target, options: [.atomic])
+            if !downloadedMediaFileStore.exists(at: target) {
+                try downloadedMediaFileStore.save(data, to: target)
             }
             localPathsByShotID[shot.shotID] = target.path
         }

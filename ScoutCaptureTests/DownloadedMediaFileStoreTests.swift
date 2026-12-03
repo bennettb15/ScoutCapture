@@ -15,6 +15,7 @@ private final class FakeDownloadedMediaFileStore: DownloadedMediaFileStoring {
 
     func exists(at url: URL) -> Bool { presentPaths.contains(url.path) }
     func hasBytes(at url: URL) -> Bool { presentPaths.contains(url.path) }
+    func loadMapped(at url: URL) throws -> Data { Data() }
     func save(_ data: Data, to url: URL) throws { presentPaths.insert(url.path) }
 }
 
@@ -32,6 +33,7 @@ final class DownloadedMediaFileStoreTests: XCTestCase {
         XCTAssertTrue(store.exists(at: destination))
         XCTAssertTrue(store.hasBytes(at: destination))
         XCTAssertEqual(try Data(contentsOf: destination), Data([1, 2, 3]))
+        XCTAssertEqual(try store.loadMapped(at: destination), Data([1, 2, 3]))
         try store.save(Data(), to: destination)
         XCTAssertTrue(store.exists(at: destination))
         XCTAssertFalse(store.hasBytes(at: destination))

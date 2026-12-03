@@ -5,6 +5,7 @@ protocol DownloadedMediaFileStoring {
     func galleryCacheURL(propertyID: UUID, sessionID: UUID, shotID: UUID, filename: String) -> URL
     func exists(at url: URL) -> Bool
     func hasBytes(at url: URL) -> Bool
+    func loadMapped(at url: URL) throws -> Data
     func save(_ data: Data, to url: URL) throws
 }
 
@@ -26,6 +27,10 @@ struct LocalDownloadedMediaFileStore: DownloadedMediaFileStoring {
 
     func hasBytes(at url: URL) -> Bool {
         ((try? fileManager.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0) > 0
+    }
+
+    func loadMapped(at url: URL) throws -> Data {
+        try Data(contentsOf: url, options: [.mappedIfSafe])
     }
 
     func save(_ data: Data, to url: URL) throws {
