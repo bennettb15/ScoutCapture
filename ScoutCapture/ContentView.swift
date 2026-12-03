@@ -981,20 +981,6 @@ struct ContentView: View {
         "\(sessionID.uuidString.lowercased())|\(shotID.uuidString.lowercased())"
     }
 
-    private func shotMetadataMatchKind(
-        _ shot: ShotMetadata,
-        observation: Observation,
-        observationShotIDs: Set<UUID>
-    ) -> String? {
-        if let issueID = shot.issueID, issueID == observation.id {
-            return "issueID"
-        }
-        if observationShotIDs.contains(shot.shotID) {
-            return "shotID"
-        }
-        return nil
-    }
-
     private struct FlaggedShotResolutionCandidate {
         let shot: ShotMetadata
         let matchBy: String
@@ -1008,23 +994,9 @@ struct ContentView: View {
         observation: Observation,
         observationShotIDs: Set<UUID>
     ) -> (shot: ShotMetadata, matchBy: String)? {
-        guard let metadata else { return nil }
-        return metadata.shots
-            .compactMap { shot -> (ShotMetadata, String)? in
-                guard shot.sessionID == metadata.sessionID else { return nil }
-                guard let matchBy = shotMetadataMatchKind(shot, observation: observation, observationShotIDs: observationShotIDs) else {
-                    return nil
-                }
-                return (shot, matchBy)
-            }
-            .sorted { lhs, rhs in
-                LocalConflictRules.currentIssueShotSortPrecedes(
-                    lhs.0,
-                    rhs.0,
-                    linkedShotID: observation.linkedShotID
-                )
-            }
-            .first
+        FlaggedHistoricalShotMatchPolicy().mostRecent(
+            in: metadata, observation: observation, observationShotIDs: observationShotIDs
+        )
     }
 
     private func flaggedResolvedSessionImagePath(
