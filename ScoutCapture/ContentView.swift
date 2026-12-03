@@ -7502,38 +7502,17 @@ extension ContentView {
         )
     }
 
-    private func retiredGuidedShots(from guidedShots: [GuidedShot]) -> [GuidedShot] {
-        guidedShots.filter { $0.isRetired || $0.status == .retired }
-    }
-
     private func restorableRetiredGuidedShots(
         from guidedShots: [GuidedShot],
         propertyID: UUID
     ) -> [GuidedShot] {
-        let retiredRows = retiredGuidedShots(from: guidedShots)
-        guard !retiredRows.isEmpty else { return [] }
-        let observations = (try? appState.cameraObservations(propertyID: propertyID)) ?? []
-        let issueLinkedGuidedShots = appState.cameraLocalSessions(propertyID: propertyID)
-            .flatMap { session -> [ShotMetadata] in
-                guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
-                    return []
-                }
-                return metadata.shots.filter { shot in
-                    shot.isGuided && !LocalConflictRules.shotMetadataIsOrdinaryGuidedWork(shot)
-                }
-            }
-        let promotionEvidence = LocalConflictRules.flaggedGuidedPromotionEvidence(
-            observations: observations,
-            issueLinkedGuidedShots: issueLinkedGuidedShots,
-            includeResolved: true
+        GuidedRetiredRestoreUseCase(
+            observationReader: appState,
+            metadataReader: appState
+        ).restorableRows(
+            from: guidedShots,
+            propertyID: propertyID
         )
-        return retiredRows.filter {
-            LocalConflictRules.retiredGuidedShotIsRestorable(
-                $0,
-                promotionEvidence: promotionEvidence,
-                retiredGuidedShots: retiredRows
-            )
-        }
     }
 
     private func retiredGuidedShotsForProperty(_ propertyID: UUID) -> [GuidedShot] {
