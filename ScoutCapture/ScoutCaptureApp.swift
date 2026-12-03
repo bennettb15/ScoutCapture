@@ -13979,10 +13979,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @State private var isRunningReportHandoff: Bool = false
     @State private var didCompleteUpload: Bool = false
     @State private var productionCompleteState: FastRuntimeProductionCompleteState = .idle
-    @State private var completeDryRunResult: AppState.FastRuntimeCompleteDryRunResult?
-    @State private var completeUploadResult: AppState.FastRuntimeCompleteUploadResult?
-    @State private var reportPackageDryRunResult: AppState.FastRuntimeReportPackageDryRunResult?
-    @State private var reportHandoffResult: AppState.FastRuntimeReportHandoffResult?
+    @State private var completeDryRunResult: FastRuntimeResults.FastRuntimeCompleteDryRunResult?
+    @State private var completeUploadResult: FastRuntimeResults.FastRuntimeCompleteUploadResult?
+    @State private var reportPackageDryRunResult: FastRuntimeResults.FastRuntimeReportPackageDryRunResult?
+    @State private var reportHandoffResult: FastRuntimeResults.FastRuntimeReportHandoffResult?
     @State private var chromeLocationMode: CameraChromeLocationMode = .exterior
     @StateObject private var fastDetailTypesModel = FastLaneDetailTypesModel()
     @StateObject private var fastPanelDetailTypesModel = DetailTypesModel()
@@ -21751,7 +21751,7 @@ private struct FastRuntimePreviewCaptureTiming {
 
 private struct FastRuntimeCompleteDryRunResultView: View {
     @Environment(\.dismiss) private var dismiss
-    let result: AppState.FastRuntimeCompleteDryRunResult
+    let result: FastRuntimeResults.FastRuntimeCompleteDryRunResult
 
     var body: some View {
         NavigationStack {
@@ -21843,7 +21843,7 @@ private struct FastRuntimeCompleteDryRunResultView: View {
 
 private struct FastRuntimeCompleteUploadResultView: View {
     @Environment(\.dismiss) private var dismiss
-    let result: AppState.FastRuntimeCompleteUploadResult
+    let result: FastRuntimeResults.FastRuntimeCompleteUploadResult
 
     var body: some View {
         NavigationStack {
@@ -21932,7 +21932,7 @@ private struct FastRuntimeCompleteUploadResultView: View {
 
 private struct FastRuntimeReportPackageDryRunResultView: View {
     @Environment(\.dismiss) private var dismiss
-    let result: AppState.FastRuntimeReportPackageDryRunResult
+    let result: FastRuntimeResults.FastRuntimeReportPackageDryRunResult
 
     var body: some View {
         NavigationStack {
@@ -22062,7 +22062,7 @@ private struct FastRuntimeReportPackageDryRunResultView: View {
 
 private struct FastRuntimeReportHandoffResultView: View {
     @Environment(\.dismiss) private var dismiss
-    let result: AppState.FastRuntimeReportHandoffResult
+    let result: FastRuntimeResults.FastRuntimeReportHandoffResult
 
     var body: some View {
         NavigationStack {
@@ -22171,13 +22171,13 @@ private struct DebugToolsView: View {
     @State private var fastLaneLauncherPreviewRequest: FastRuntimeCameraPreviewRequest? = nil
     @State private var fastLaneLauncherCloseResult: FastRuntimeDraftCloseResult? = nil
     @State private var isRunningFastLaneReportDryRun: Bool = false
-    @State private var fastLaneReportDryRunResult: AppState.FastRuntimeReportPackageDryRunResult? = nil
+    @State private var fastLaneReportDryRunResult: FastRuntimeResults.FastRuntimeReportPackageDryRunResult? = nil
     @State private var isRunningFastLaneReportHandoff: Bool = false
-    @State private var fastLaneReportHandoffResult: AppState.FastRuntimeReportHandoffResult? = nil
+    @State private var fastLaneReportHandoffResult: FastRuntimeResults.FastRuntimeReportHandoffResult? = nil
     @State private var isMarkingFastLanePendingExportDelivered: Bool = false
-    @State private var fastLanePendingExportCleanupResult: AppState.FastRuntimePendingExportCleanupResult? = nil
+    @State private var fastLanePendingExportCleanupResult: FastRuntimeResults.FastRuntimePendingExportCleanupResult? = nil
     @State private var isClearingFastRuntimeDrafts: Bool = false
-    @State private var fastRuntimeCleanupResult: AppState.FastRuntimePrototypeCleanupResult? = nil
+    @State private var fastRuntimeCleanupResult: FastRuntimeResults.FastRuntimePrototypeCleanupResult? = nil
     @State private var showCaptureProfileMaintenanceBackfillConfirm: Bool = false
 
     private var fastLaneLauncherProperties: [Property] {
@@ -23065,7 +23065,7 @@ private struct DebugToolsView: View {
     }
 
     private func fastLaneReportPackageDryRunResultBlock(
-        _ result: AppState.FastRuntimeReportPackageDryRunResult
+        _ result: FastRuntimeResults.FastRuntimeReportPackageDryRunResult
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Report Package Dry Run")
@@ -23102,7 +23102,7 @@ private struct DebugToolsView: View {
     }
 
     private func fastLaneReportHandoffResultBlock(
-        _ result: AppState.FastRuntimeReportHandoffResult
+        _ result: FastRuntimeResults.FastRuntimeReportHandoffResult
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Fast Report Handoff")
@@ -23139,7 +23139,7 @@ private struct DebugToolsView: View {
     }
 
     private func fastLanePendingExportCleanupResultBlock(
-        _ result: AppState.FastRuntimePendingExportCleanupResult
+        _ result: FastRuntimeResults.FastRuntimePendingExportCleanupResult
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(result.success ? "Pending Export Cleanup Complete" : "Pending Export Cleanup Failed")
@@ -23251,7 +23251,7 @@ private struct DebugToolsView: View {
     }
 
     private func fastRuntimeCleanupResultBlock(
-        _ result: AppState.FastRuntimePrototypeCleanupResult
+        _ result: FastRuntimeResults.FastRuntimePrototypeCleanupResult
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Fast-Lane Cleanup Result")
