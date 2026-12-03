@@ -14469,7 +14469,7 @@ final class AppState: ObservableObject {
             storagePath: storagePath,
             generatedAt: attemptedAt,
             sourceDeviceID: currentDeviceIdentifier(),
-            idempotencyKey: Self.sessionSnapshotAutoUploadCheckpointKey(session: session, triggerSource: triggerSource)
+            idempotencyKey: SessionSnapshotCheckpointIdentity.key(session: session, triggerSource: triggerSource)
         )
         let queuedItem: SnapshotUploadRetryWorkItem
         do {
@@ -15054,7 +15054,7 @@ final class AppState: ObservableObject {
             snapshotKind: SessionSnapshotKind.completed.rawValue,
             trigger: "auto_completed_sealed_archive:\(triggerSource)",
             triggerSource: triggerSource,
-            idempotencyKey: Self.sessionSnapshotAutoUploadCheckpointKey(session: session, triggerSource: triggerSource),
+            idempotencyKey: SessionSnapshotCheckpointIdentity.key(session: session, triggerSource: triggerSource),
             storagePath: storagePath,
             generatedAt: generatedAt,
             status: status,
@@ -15134,24 +15134,6 @@ final class AppState: ObservableObject {
             .replacingOccurrences(of: " ", with: "_")
     }
 
-    private static func sessionSnapshotAutoUploadCheckpointKey(session: Session, triggerSource: String) -> String {
-        let formatter = ISO8601DateFormatter()
-        let endedAt = session.endedAt.map { formatter.string(from: $0) } ?? "no-ended-at"
-        let exportedAt = session.exportedAt.map { formatter.string(from: $0) } ?? "no-exported-at"
-        let firstDeliveredAt = session.firstDeliveredAt.map { formatter.string(from: $0) } ?? "no-first-delivered-at"
-        let sealedState = session.isSealed ? "sealed" : "unsealed"
-        let parts: [String] = [
-            session.propertyID.uuidString.lowercased(),
-            session.id.uuidString.lowercased(),
-            triggerSource,
-            session.status.rawValue,
-            sealedState,
-            endedAt,
-            exportedAt,
-            firstDeliveredAt
-        ]
-        return parts.joined(separator: "|")
-    }
 
     @MainActor
     @discardableResult
@@ -60036,7 +60018,7 @@ final class AppState: ObservableObject {
             storagePath: storagePath,
             generatedAt: generatedAt,
             sourceDeviceID: currentDeviceIdentifier(),
-            idempotencyKey: Self.sessionSnapshotAutoUploadCheckpointKey(session: session, triggerSource: triggerSource)
+            idempotencyKey: SessionSnapshotCheckpointIdentity.key(session: session, triggerSource: triggerSource)
         )
 
         do {
