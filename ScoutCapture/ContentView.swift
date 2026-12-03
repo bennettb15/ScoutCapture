@@ -6981,28 +6981,16 @@ extension ContentView {
             if let observationPriority = observation.priority {
                 priorityValue = Self.normalizedPriority(observationPriority)
             }
-            let isNewFlaggedIssueCapture = createdFlaggedObservationID == observation.id
-            if observation.status == .pendingReview || observation.status == .resolved {
-                issueStatus = observation.status.issueStatusValue
-                captureKind = "resolved_capture"
-                firstCaptureKind = "captured"
-            } else if isNewFlaggedIssueCapture {
-                issueStatus = Observation.Status.active.issueStatusValue
-                captureKind = "captured"
-                firstCaptureKind = "captured"
-            } else if retakeContext != nil {
-                issueStatus = Observation.Status.active.issueStatusValue
-                captureKind = "retake"
-                firstCaptureKind = "captured"
-            } else if observation.updatedInSessionID == sessionID || flaggedObservationIDAtCapture == observation.id {
-                issueStatus = observation.status.issueStatusValue
-                captureKind = "follow_up_capture"
-                firstCaptureKind = "captured"
-            } else {
-                issueStatus = observation.status.issueStatusValue
-                captureKind = "reference"
-                firstCaptureKind = "captured"
-            }
+            let classification = FlaggedCaptureClassification.classify(
+                status: observation.status,
+                isNewIssue: createdFlaggedObservationID == observation.id,
+                isRetake: retakeContext != nil,
+                isFollowUp: observation.updatedInSessionID == sessionID ||
+                    flaggedObservationIDAtCapture == observation.id
+            )
+            issueStatus = classification.issueStatus
+            captureKind = classification.captureKind
+            firstCaptureKind = classification.firstCaptureKind
             let obsBuilding = observation.building?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let obsElevation = CanonicalElevation.normalize(observation.targetElevation) ?? ""
             let obsDetail = observation.detailType?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
