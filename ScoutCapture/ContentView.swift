@@ -7668,12 +7668,11 @@ extension ContentView {
         activeFlaggedObservations: [Observation]? = nil,
         suppressionEvidence: LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence = LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence()
     ) -> [GuidedShot] {
-        let activeRows = guidedShots.filter { !$0.isRetired && $0.status != .retired }
         let observations = activeFlaggedObservations ?? activeObservations
-        return LocalConflictRules.suppressGuidedShotsRepresentedByActiveFlaggedObservations(
-            activeRows,
-            observations: observations,
-            evidence: suppressionEvidence
+        return GuidedChecklistVisibilityPolicy().visible(
+            from: guidedShots,
+            activeFlaggedObservations: observations,
+            suppressionEvidence: suppressionEvidence
         )
     }
 
@@ -7682,13 +7681,11 @@ extension ContentView {
         activeFlaggedObservations: [Observation],
         suppressionEvidence: LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence
     ) -> [GuidedShot] {
-        let retainedRetired = retiredGuidedShots(from: guidedShots)
-        let visibleActive = visibleGuidedShots(
+        GuidedChecklistVisibilityPolicy().persistable(
             from: guidedShots,
             activeFlaggedObservations: activeFlaggedObservations,
             suppressionEvidence: suppressionEvidence
         )
-        return GuidedAnglePolicy.normalizedWithStableAngles(retainedRetired + visibleActive)
     }
 
     private func retiredGuidedShots(from guidedShots: [GuidedShot]) -> [GuidedShot] {
