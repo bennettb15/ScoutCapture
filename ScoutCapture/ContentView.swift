@@ -786,7 +786,7 @@ struct ContentView: View {
         metadataCache: inout [UUID: SessionMetadata]
     ) -> GuidedSessionThumbnailResolution? {
         let key = guidedKey(for: guidedShot)
-        let priorSessions = guidedHistoricalReferenceSessions(
+        let priorSessions = GuidedReferenceSessionOrder().priorSessions(
             currentSession: currentSession,
             baselineSessionID: baselineSessionID,
             orderedSessions: orderedSessions
@@ -829,8 +829,8 @@ struct ContentView: View {
                     verboseLog(
                         "[GuidedReferenceSelect] propertyID=\(propertyID.uuidString) " +
                         "guidedKey=\(key) sourceSessionID=\(session.id.uuidString) " +
-                        "sourceFinalized=\(isGuidedFinalizedReferenceSession(session)) " +
-                        "sourceDate=\(guidedReferenceSortDate(session)) " +
+                        "sourceFinalized=\(GuidedReferenceSessionOrder().isFinalized(session)) " +
+                        "sourceDate=\(GuidedReferenceSessionOrder().sortDate(session)) " +
                         "exists=false hydrationRequested=\(alreadyRequested)"
                     )
                     return GuidedSessionThumbnailResolution(
@@ -880,7 +880,7 @@ struct ContentView: View {
         metadataCache: inout [UUID: SessionMetadata]
     ) -> AppState.OperationalMediaHydrationRequest? {
         let key = guidedKey(for: guidedShot)
-        let priorSessions = guidedHistoricalReferenceSessions(
+        let priorSessions = GuidedReferenceSessionOrder().priorSessions(
             currentSession: currentSession,
             baselineSessionID: baselineSessionID,
             orderedSessions: orderedSessions
@@ -948,45 +948,6 @@ struct ContentView: View {
         }
 
         return nil
-    }
-
-    private func guidedHistoricalReferenceSessions(
-        currentSession: Session?,
-        baselineSessionID: UUID?,
-        orderedSessions: [Session]
-    ) -> [Session] {
-        guard let currentSession else { return [] }
-        return orderedSessions
-            .filter { session in
-                session.id != currentSession.id &&
-                session.id != baselineSessionID &&
-                session.deletedAt == nil &&
-                session.startedAt < currentSession.startedAt
-            }
-            .sorted { lhs, rhs in
-                let lhsFinalized = isGuidedFinalizedReferenceSession(lhs)
-                let rhsFinalized = isGuidedFinalizedReferenceSession(rhs)
-                if lhsFinalized != rhsFinalized {
-                    return lhsFinalized && !rhsFinalized
-                }
-                let lhsDate = guidedReferenceSortDate(lhs)
-                let rhsDate = guidedReferenceSortDate(rhs)
-                if lhsDate != rhsDate {
-                    return lhsDate > rhsDate
-                }
-                return lhs.startedAt > rhs.startedAt
-            }
-    }
-
-    private func isGuidedFinalizedReferenceSession(_ session: Session) -> Bool {
-        session.status == .completed ||
-        session.isSealed ||
-        session.exportedAt != nil ||
-        session.firstDeliveredAt != nil
-    }
-
-    private func guidedReferenceSortDate(_ session: Session) -> Date {
-        session.firstDeliveredAt ?? session.exportedAt ?? session.endedAt ?? session.startedAt
     }
 
     private func scheduleCurrentGuidedHydrationIfNeeded(
@@ -1270,7 +1231,7 @@ struct ContentView: View {
             return currentCandidate
         }
 
-        let priorSessions = guidedHistoricalReferenceSessions(
+        let priorSessions = GuidedReferenceSessionOrder().priorSessions(
             currentSession: currentSession,
             baselineSessionID: baselineSessionID,
             orderedSessions: orderedSessions
@@ -1291,8 +1252,8 @@ struct ContentView: View {
                 verboseLog(
                     "[FlaggedReferenceSelect] propertyID=\(propertyID.uuidString) " +
                     "issueID=\(observation.id.uuidString) sourceSessionID=\(prior.id.uuidString) " +
-                    "sourceFinalized=\(isGuidedFinalizedReferenceSession(prior)) " +
-                    "sourceDate=\(guidedReferenceSortDate(prior)) " +
+                    "sourceFinalized=\(GuidedReferenceSessionOrder().isFinalized(prior)) " +
+                    "sourceDate=\(GuidedReferenceSessionOrder().sortDate(prior)) " +
                     "pathExists=\(candidate.resolution.exists)"
                 )
                 return candidate
