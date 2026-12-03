@@ -8304,9 +8304,6 @@ extension ContentView {
         detailType: String,
         excludingShotID: UUID?
     ) -> Int {
-        let normalizedElevation = CanonicalElevation.normalize(elevation) ?? elevation
-        let trimmedBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedDetailType = detailType.trimmingCharacters(in: .whitespacesAndNewlines)
         let sessions = appState.cameraLocalSessions(propertyID: propertyID)
             .sorted { lhs, rhs in
                 if lhs.startedAt == rhs.startedAt {
@@ -8320,24 +8317,17 @@ extension ContentView {
         } else {
             sessionIDs = sessions.map(\.id)
         }
-        let usedAngles = Set(
-            sessionIDs.flatMap { id in
-                ((try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: id))?.shots ?? [])
-                    .compactMap { shot -> Int? in
-                        guard shot.shotID != excludingShotID else { return nil }
-                        guard shot.building.caseInsensitiveCompare(trimmedBuilding) == .orderedSame else { return nil }
-                        guard (CanonicalElevation.normalize(shot.elevation) ?? shot.elevation) == normalizedElevation else { return nil }
-                        guard shot.detailType.caseInsensitiveCompare(trimmedDetailType) == .orderedSame else { return nil }
-                        return max(1, shot.angleIndex)
-                    }
-            }
-        )
-
-        var nextAngle = 1
-        while usedAngles.contains(nextAngle) {
-            nextAngle += 1
+        let candidates = sessionIDs.flatMap { id in
+            ((try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: id))?.shots ?? [])
+                .map(FlaggedAnglePolicy.Candidate.init)
         }
-        return nextAngle
+        return FlaggedAnglePolicy.nextAvailableAngle(
+            among: candidates,
+            building: building,
+            elevation: elevation,
+            detailType: detailType,
+            excludingShotID: excludingShotID
+        )
     }
 
     private func updateShotMetadataLocation(
