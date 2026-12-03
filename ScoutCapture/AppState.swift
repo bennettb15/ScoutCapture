@@ -9345,12 +9345,10 @@ final class AppState: ObservableObject {
               !requiresAuthentication || (isAuthenticationReady && isOrganizationContextReady) else { return }
         // The authenticated property list has already been scoped to the active
         // organization. Local property files can still carry a pre-cutover org ID.
-        for property in properties {
-            guard canAccessOrganization(property.orgId) else { continue }
-            for session in (try? sessionCatalogReader.fetchSessions(propertyID: property.id)) ?? []
-                where session.status == .draft && session.deletedAt == nil {
-                scheduleDraftCheckpoint(propertyID: property.id, sessionID: session.id, delay: 3)
-            }
+        let candidates = DraftCheckpointDiscoveryUseCase(sessionCatalogReader: sessionCatalogReader)
+            .discover(properties: properties, canAccessOrganization: canAccessOrganization)
+        for candidate in candidates {
+            scheduleDraftCheckpoint(propertyID: candidate.propertyID, sessionID: candidate.sessionID, delay: 3)
         }
     }
 
