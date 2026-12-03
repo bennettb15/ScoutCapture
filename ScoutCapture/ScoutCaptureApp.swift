@@ -5066,38 +5066,21 @@ struct SessionHubView: View {
 
         let zipEntries = try StorageRoot.zipEntriesForExportRoot(exportRoot)
         let zipData = appState.makeSessionExportZipEncoder().encode(entries: zipEntries)
-        let fileManager = FileManager.default
-        let finalURL = fileManager.temporaryDirectory.appendingPathComponent(exportZipFilename(for: property, session: session))
-        let tempURL = fileManager.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).tmp.zip")
-#if DEBUG
-        print("Pending export ZIP temp path: \(tempURL.path)")
-        print("Pending export ZIP final path: \(finalURL.path)")
-#endif
-        if fileManager.fileExists(atPath: tempURL.path) {
-            try fileManager.removeItem(at: tempURL)
-        }
-        if fileManager.fileExists(atPath: finalURL.path) {
-            try fileManager.removeItem(at: finalURL)
-        }
-        try zipData.write(to: tempURL, options: [.atomic])
-        let tempExists = fileManager.fileExists(atPath: tempURL.path)
-        let tempSize = ((try? fileManager.attributesOfItem(atPath: tempURL.path)[.size] as? NSNumber) ?? nil)?.intValue ?? 0
-#if DEBUG
-        print("Pending export ZIP temp exists: \(tempExists ? "YES" : "NO"), bytes: \(tempSize)")
-#endif
-        guard tempExists, tempSize > 0 else {
+        let writeReceipt: SessionExportZipFileWriteReceipt
+        do {
+            writeReceipt = try appState.makeSessionExportZipFileWriter().write(zipData, filename: exportZipFilename(for: property, session: session))
+        } catch SessionExportZipFileWriteError.temporaryWriteFailed {
             throw NSError(domain: "ScoutCapture.PendingExport", code: 5, userInfo: [NSLocalizedDescriptionKey: "Temporary ZIP write failed."])
-        }
-
-        try fileManager.moveItem(at: tempURL, to: finalURL)
-        let finalExists = fileManager.fileExists(atPath: finalURL.path)
-        let finalSize = ((try? fileManager.attributesOfItem(atPath: finalURL.path)[.size] as? NSNumber) ?? nil)?.intValue ?? 0
-#if DEBUG
-        print("Pending export ZIP final exists: \(finalExists ? "YES" : "NO"), bytes: \(finalSize)")
-#endif
-        guard finalExists, finalSize > 0 else {
+        } catch SessionExportZipFileWriteError.finalWriteFailed {
             throw NSError(domain: "ScoutCapture.PendingExport", code: 6, userInfo: [NSLocalizedDescriptionKey: "Final ZIP write failed."])
         }
+        let finalURL = writeReceipt.finalURL
+#if DEBUG
+        print("Pending export ZIP temp path: \(writeReceipt.temporaryURL.path)")
+        print("Pending export ZIP final path: \(finalURL.path)")
+        print("Pending export ZIP temp exists: YES, bytes: \(writeReceipt.temporarySize)")
+        print("Pending export ZIP final exists: YES, bytes: \(writeReceipt.finalSize)")
+#endif
 
         let listedEntries = try listPendingExportZipEntryPaths(at: finalURL)
 #if DEBUG
