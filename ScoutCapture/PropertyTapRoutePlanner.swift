@@ -11,6 +11,7 @@ struct PropertyTapRouteState {
     let hasPendingExportBadge: Bool
     let hasFastDraftResumeState: Bool
     let hasDraftBadge: Bool
+    let hasLocalDraftSession: Bool
 }
 
 enum PropertyTapRoute: Equatable {
@@ -20,6 +21,7 @@ enum PropertyTapRoute: Equatable {
     case resumeFastDraft
     case chooseSessionType
     case openExistingDraft
+    case draftUnavailable
 
     var logAction: String {
         switch self {
@@ -28,7 +30,8 @@ enum PropertyTapRoute: Equatable {
         case .openPendingExportGate: return "openPendingExportGate"
         case .resumeFastDraft: return "resumeFastLaneDraft"
         case .chooseSessionType: return "showSessionTypePicker"
-        case .openExistingDraft: return "openCamera"
+        case .openExistingDraft: return "openLegacyDraft"
+        case .draftUnavailable: return "draftUnavailable"
         }
     }
 }
@@ -40,6 +43,6 @@ struct PropertyTapRoutePlanner: PropertyTapRoutePlanning {
         if state.hasPendingExportBadge { return .openPendingExportGate }
         if state.hasFastDraftResumeState { return .resumeFastDraft }
         if !state.hasDraftBadge { return .chooseSessionType }
-        return .openExistingDraft
+        return state.hasLocalDraftSession ? .openExistingDraft : .draftUnavailable
     }
 }

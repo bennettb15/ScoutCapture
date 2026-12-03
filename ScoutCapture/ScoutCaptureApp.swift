@@ -1334,14 +1334,12 @@ struct SessionHubView: View {
             }
             .alert(item: $fastLaneDraftIssue) { issue in
                 Alert(
-                    title: Text("Fast-Lane Draft Needs Cleanup"),
+                    title: Text("Draft Not Ready"),
                     message: Text(issue.message),
-                    primaryButton: .destructive(Text("Clear Fast-Lane Drafts")) {
-                        clearFastLaneDraftsFromIssue()
+                    primaryButton: .default(Text("Retry Draft")) {
+                        retryFastLaneDraftAfterIssue(issue.property)
                     },
-                    secondaryButton: .default(Text("Use Legacy Path")) {
-                        openLegacyPathAfterFastLaneIssue(issue.property)
-                    }
+                    secondaryButton: .cancel(Text("Back"))
                 )
             }
             .alert("No Network Connection", isPresented: $showOfflinePropertyEntryAlert) {
@@ -4333,7 +4331,9 @@ struct SessionHubView: View {
             hasPendingDeliverySession: pendingSession != nil,
             hasPendingExportBadge: hasPendingExport,
             hasFastDraftResumeState: fastDraftResumeState != nil,
-            hasDraftBadge: hasDraft
+            hasDraftBadge: hasDraft,
+            hasLocalDraftSession: hasDraft && fastDraftResumeState == nil &&
+                appState.sessions(for: property.id).contains { $0.status == .draft }
         ))
         let action = route.logAction
         verboseLog("[PropertyTap] propertyID=\(property.id.uuidString) latestSessionID=\(latestID) isBaseline=\(isBaseline) sealed=\(sealed) firstDeliveredAt=\(firstDelivered) pending=\(pendingSession != nil) cachedPendingExport=\(hasPendingExport) draft=\(hasDraft) action=\(action) badgeSource=\(badgeModel.badgeSource)")
@@ -4385,7 +4385,7 @@ struct SessionHubView: View {
                 fastLaneOpeningProperty = nil
                 fastLaneDraftIssue = FastLaneDraftIssue(
                     property: property,
-                    message: fastDraftResumeState.errorMessage ?? "Fast-lane draft resume state is unavailable."
+                    message: "This saved draft is not ready to open here. Your photos remain saved. Retry its verified recovery."
                 )
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
@@ -4413,7 +4413,15 @@ struct SessionHubView: View {
             return
         }
         fastLaneOpeningProperty = nil
-        openProperty(property)
+        if route == .draftUnavailable {
+            isOpeningProperty = false
+            fastLaneDraftIssue = FastLaneDraftIssue(
+                property: property,
+                message: "This draft is not ready on this device. Your saved photos remain untouched. Retry after refreshing."
+            )
+        } else {
+            openProperty(property)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
             guard tapToken == propertyTapToken else { return }
             if pressedPropertyID == property.id { pressedPropertyID = nil }
@@ -4501,35 +4509,25 @@ struct SessionHubView: View {
         )
     }
 
-    private func clearFastLaneDraftsFromIssue() {
-        fastLaneCloseResult = nil
-        Task {
-            let result = await appState.clearFastRuntimePrototypeState()
-            await MainActor.run {
-                fastLaneCloseResult = FastRuntimeDraftCloseResult(
-                    propertyID: UUID(),
-                    propertyName: "Fast-Lane Cleanup",
-                    sessionID: UUID(),
-                    draftPersisted: false,
-                    photoCount: 0,
-                    lockAction: "cleanup \(result.claimReleaseSuccessCount)/\(result.claimReleaseAttemptCount)",
-                    tempDiscarded: result.draftFolderDeleted || result.tempFoldersDeletedCount > 0,
-                    draftRootPath: nil,
-                    errorMessage: result.summary,
-                    timings: FastRuntimeDraftCloseTimings(
-                        persistMilliseconds: nil,
-                        releaseMilliseconds: nil,
-                        cleanupMilliseconds: nil,
-                        totalMilliseconds: 0
-                    )
+    private func retryFastLaneDraftAfterIssue(_ property: Property) {
+        Task { @MainActor in
+            await appState.refreshVisiblePropertyStatusForHome(reason: "draft_resume_retry")
+            guard appState.activeOrganizationID == property.orgId,
+                  let resume = await appState.prepareVerifiedFastRuntimeDraftResume(propertyID: property.id),
+                  resume.canResume,
+                  let context = resume.context,
+                  let summary = resume.summary,
+                  let storageRoot = resume.storageRoot else {
+                appState.showHubTransientStatusMessage(
+                    "This draft is still not ready on this device. Its saved photos were not changed."
                 )
+                return
             }
+            beginFastLaneDraftResume(
+                property: property, context: context,
+                summary: summary, storageRoot: storageRoot
+            )
         }
-    }
-
-    private func openLegacyPathAfterFastLaneIssue(_ property: Property) {
-        isOpeningProperty = true
-        openProperty(property)
     }
 
     @ViewBuilder
