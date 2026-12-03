@@ -10503,39 +10503,16 @@ final class AppState: ObservableObject {
         }
 
         let orgMutations = queuedMutations.filter { $0.organizationID == orgID && $0.status != .completed }
-        let now = Date()
-        var skippedBackoffCount = 0
-        let replayableCandidates = orgMutations.filter { mutation in
-            if source.hasPrefix("app_issue_note") && mutation.operation != "add_issue_note" {
-                return false
-            }
-            if mutation.isAcknowledgedHistoricalDebt {
-                return false
-            }
-            if mutation.status == .failed,
-               let nextAttemptAt = mutation.nextAttemptAt,
-               now < nextAttemptAt {
-                skippedBackoffCount += 1
-                return false
-            }
-            return shouldReplayMutation(mutation, now: now)
-        }
-        .sorted { lhs, rhs in
-            if lhs.createdAt != rhs.createdAt {
-                return lhs.createdAt < rhs.createdAt
-            }
-            return lhs.id.uuidString < rhs.id.uuidString
-        }
-        let replayLimit = automaticOfflineReplayAttemptLimit(for: source)
-        let replayable: [OfflineQueuedMutation]
-        let cappedReplayCount: Int
-        if let replayLimit, replayableCandidates.count > replayLimit {
-            replayable = Array(replayableCandidates.prefix(replayLimit))
-            cappedReplayCount = replayableCandidates.count - replayLimit
-        } else {
-            replayable = replayableCandidates
-            cappedReplayCount = 0
-        }
+        let selection = OfflineReplaySelectionPolicy.select(
+            orgMutations,
+            source: source,
+            now: Date(),
+            automaticLaunchAttemptLimit: automaticLaunchOfflineReplayAttemptLimit
+        )
+        let replayable = selection.replayable
+        let replayLimit = selection.attemptLimit
+        let cappedReplayCount = selection.cappedReplayCount
+        let skippedBackoffCount = selection.skippedBackoffCount
         let acknowledgedHistoricalDebtCount = orgMutations.filter(\.isAcknowledgedHistoricalDebt).count
         if acknowledgedHistoricalDebtCount > 0 {
             print(
@@ -10559,7 +10536,7 @@ final class AppState: ObservableObject {
             "source=\(source) " +
             "orgID=\(orgID.uuidString) " +
             "discoveredCount=\(orgMutations.count) " +
-            "eligibleCount=\(replayableCandidates.count) " +
+            "eligibleCount=\(selection.eligibleCount) " +
             "attemptLimit=\(replayLimit.map(String.init) ?? "none") " +
             "preAcknowledgedHistoricalDebtCount=\(preAcknowledgedHistoricalDebtCount) " +
             "normalizedInFlightCount=\(normalizedInFlightCount)"
@@ -10695,7 +10672,7 @@ final class AppState: ObservableObject {
                 failedItem.attemptCount += 1
                 failedItem.lastAttemptAt = Date()
                 failedItem.nextAttemptAt = failedItem.lastAttemptAt?.addingTimeInterval(
-                    offlineReplayBackoffInterval(forAttemptCount: failedItem.attemptCount)
+                    OfflineReplaySelectionPolicy.backoffInterval(forAttemptCount: failedItem.attemptCount)
                 )
                 failedItem.lastError = error.localizedDescription
                 failedItem.status = .failed
@@ -11118,25 +11095,6 @@ final class AppState: ObservableObject {
         return true
     }
 
-    private func offlineReplayBackoffInterval(forAttemptCount attemptCount: Int) -> TimeInterval {
-        switch attemptCount {
-        case ...0:
-            return 0
-        case 1:
-            return 30
-        case 2:
-            return 120
-        case 3:
-            return 600
-        default:
-            return 1800
-        }
-    }
-
-    private func automaticOfflineReplayAttemptLimit(for source: String) -> Int? {
-        source.hasPrefix("launch") ? automaticLaunchOfflineReplayAttemptLimit : nil
-    }
-
     private func beginOfflineReplayRun() -> Bool {
         offlineReplayStateQueue.sync {
             if isOfflineReplayInFlight {
@@ -11150,20 +11108,6 @@ final class AppState: ObservableObject {
     private func endOfflineReplayRun() {
         let _: Void = offlineReplayStateQueue.sync {
             isOfflineReplayInFlight = false
-        }
-    }
-
-    private func shouldReplayMutation(_ mutation: OfflineQueuedMutation, now: Date) -> Bool {
-        if mutation.isAcknowledgedHistoricalDebt {
-            return false
-        }
-        switch mutation.status {
-        case .pending:
-            return true
-        case .failed:
-            return mutation.nextAttemptAt.map { now >= $0 } ?? true
-        case .inFlight, .completed:
-            return false
         }
     }
 
@@ -16222,7 +16166,7 @@ final class AppState: ObservableObject {
             failed.status = terminal ? .terminalFailed : .failed
             failed.lastError = terminal ? terminalSessionSnapshotUploadRetryReason(error) : sanitized
             failed.lastAttemptAt = now
-            failed.nextAttemptAt = terminal ? nil : now.addingTimeInterval(offlineReplayBackoffInterval(forAttemptCount: failed.attemptCount))
+            failed.nextAttemptAt = terminal ? nil : now.addingTimeInterval(OfflineReplaySelectionPolicy.backoffInterval(forAttemptCount: failed.attemptCount))
             failed.updatedAt = Date()
             try? snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(failed)
             persistSessionSnapshotCloudStatus(
