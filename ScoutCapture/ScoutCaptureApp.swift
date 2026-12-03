@@ -2196,7 +2196,7 @@ struct SessionHubView: View {
         )
     }
 
-    private func sessionSnapshotCloudTint(_ tint: AppState.SessionSnapshotCloudStatus.Tint) -> Color {
+    private func sessionSnapshotCloudTint(_ tint: SnapshotCloudStatus.Tint) -> Color {
         switch tint {
         case .neutral:
             return .secondary
@@ -2210,7 +2210,7 @@ struct SessionHubView: View {
     }
 
     @ViewBuilder
-    private func sessionSnapshotCloudIcon(_ status: AppState.SessionSnapshotCloudStatus) -> some View {
+    private func sessionSnapshotCloudIcon(_ status: SnapshotCloudStatus) -> some View {
         Image(systemName: status.symbolName)
             .font(.system(size: 15, weight: .semibold))
             .foregroundColor(sessionSnapshotCloudTint(status.tint))
@@ -2219,7 +2219,7 @@ struct SessionHubView: View {
     }
 
     private func sessionSnapshotUploadStatusChip(
-        _ status: AppState.SessionSnapshotCloudStatus
+        _ status: SnapshotCloudStatus
     ) -> (title: String, tint: Color)? {
         if status.isConfigurationBlocked {
             return nil
@@ -7556,7 +7556,7 @@ private struct PropertySessionsManagerView: View {
     }
 
     @ViewBuilder
-    private func sessionSnapshotCloudIcon(_ status: AppState.SessionSnapshotCloudStatus) -> some View {
+    private func sessionSnapshotCloudIcon(_ status: SnapshotCloudStatus) -> some View {
         Image(systemName: status.symbolName)
             .font(.system(size: 14, weight: .semibold))
             .foregroundColor(sessionSnapshotCloudTint(status.tint))
@@ -7564,7 +7564,7 @@ private struct PropertySessionsManagerView: View {
             .help(status.helpText)
     }
 
-    private func sessionSnapshotCloudTint(_ tint: AppState.SessionSnapshotCloudStatus.Tint) -> Color {
+    private func sessionSnapshotCloudTint(_ tint: SnapshotCloudStatus.Tint) -> Color {
         switch tint {
         case .neutral:
             return .secondary
