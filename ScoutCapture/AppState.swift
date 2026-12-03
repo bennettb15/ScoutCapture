@@ -53695,55 +53695,20 @@ final class AppState: ObservableObject {
         priorPayload: FastRuntimePreviewSideControlPayload
     ) -> FastRuntimePreviewSideControlPayload {
         guard canAccessProperty(propertyID) else { return .empty }
-        let observations = ((try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? [])
-            .sorted { lhs, rhs in
-                if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
-                return lhs.id.uuidString < rhs.id.uuidString
-            }
-        let active = observations.filter { $0.appearsInFieldIssueList(currentSessionID: currentSessionID) }
-        guard sessionType != .punchlistVisit else {
-            return FastRuntimePreviewSideControlPayload(
-                resolutionRequiredObservations: [],
-                activeObservations: active,
-                guidedShots: [],
-                retiredGuidedShots: []
-            )
-        }
-
-        let otherDraftShotIDs = currentSessionID.map {
-            fastRuntimeShotIDsExclusiveToOtherDrafts(propertyID: propertyID, currentSessionID: $0)
-        } ?? []
-        let rows = ((try? guidedShotRepository.fetchForFastCapture(propertyID: propertyID)) ?? [])
-            .filter { guided in
-                guard let shotID = guided.shot?.id else { return true }
-                return !otherDraftShotIDs.contains(shotID)
-            }
-            .sorted { lhs, rhs in
-                let lhsTitle = lhs.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                let rhsTitle = rhs.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                if lhsTitle != rhsTitle {
-                    return lhsTitle.localizedCaseInsensitiveCompare(rhsTitle) == .orderedAscending
-                }
-                return lhs.id.uuidString < rhs.id.uuidString
-            }
-        let previousRetiredByID = priorPayload.retiredGuidedShots.reduce(into: [UUID: GuidedShot]()) {
-            $0[$1.id] = $1
-        }
-        return FastRuntimePreviewSideControlPayload(
-            resolutionRequiredObservations: [],
-            activeObservations: active,
-            guidedShots: rows.filter { !$0.isRetired && $0.status != .retired },
-            retiredGuidedShots: rows.filter { $0.isRetired || $0.status == .retired }
-                .map { current in
-                    var row = current
-                    if let previous = previousRetiredByID[current.id] {
-                        row.shot = row.shot ?? previous.shot
-                        row.referenceImagePath = row.referenceImagePath ?? previous.referenceImagePath
-                        row.referenceImageLocalIdentifier = row.referenceImageLocalIdentifier
-                            ?? previous.referenceImageLocalIdentifier
-                    }
-                    return row
-                }
+        let observations = (try? observationCatalogReader.fetchObservations(propertyID: propertyID)) ?? []
+        let includeGuided = sessionType != .punchlistVisit
+        let otherDraftShotIDs = includeGuided
+            ? (currentSessionID.map {
+                fastRuntimeShotIDsExclusiveToOtherDrafts(propertyID: propertyID, currentSessionID: $0)
+            } ?? [])
+            : []
+        let guidedRows = includeGuided
+            ? ((try? guidedShotRepository.fetchForFastCapture(propertyID: propertyID)) ?? [])
+            : []
+        return FastRuntimeSideControlProjector.projectCurrentRows(
+            observations: observations, guidedRows: guidedRows,
+            otherDraftShotIDs: otherDraftShotIDs, priorPayload: priorPayload,
+            currentSessionID: currentSessionID, includeGuided: includeGuided
         )
     }
 
@@ -53757,59 +53722,16 @@ final class AppState: ObservableObject {
         let otherDraftShotIDs = currentSessionID.map {
             fastRuntimeShotIDsExclusiveToOtherDrafts(propertyID: propertyID, currentSessionID: $0)
         } ?? []
-        let previousRetiredByID = priorPayload.retiredGuidedShots.reduce(into: [UUID: GuidedShot]()) {
-            $0[$1.id] = $1
-        }
         let rowReader = fastRuntimeSideControlRowsReader
         return await Task.detached(priority: .userInitiated) {
-                let currentRows = rowReader.fetchCurrentRows(
-                    propertyID: propertyID, includeGuided: sessionType != .punchlistVisit
-                )
-                let observations = currentRows.observations
-                    .sorted { lhs, rhs in
-                        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
-                        return lhs.id.uuidString < rhs.id.uuidString
-                    }
-                let active = observations.filter {
-                    $0.appearsInFieldIssueList(currentSessionID: currentSessionID)
-                }
-                guard sessionType != .punchlistVisit else {
-                    return FastRuntimePreviewSideControlPayload(
-                        resolutionRequiredObservations: [],
-                        activeObservations: active,
-                        guidedShots: [],
-                        retiredGuidedShots: []
-                    )
-                }
-                let rows = currentRows.guidedShots
-                    .filter { guided in
-                        guard let shotID = guided.shot?.id else { return true }
-                        return !otherDraftShotIDs.contains(shotID)
-                    }
-                    .sorted { lhs, rhs in
-                        let lhsTitle = lhs.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let rhsTitle = rhs.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if lhsTitle != rhsTitle {
-                            return lhsTitle.localizedCaseInsensitiveCompare(rhsTitle) == .orderedAscending
-                        }
-                        return lhs.id.uuidString < rhs.id.uuidString
-                    }
-                return FastRuntimePreviewSideControlPayload(
-                    resolutionRequiredObservations: [],
-                    activeObservations: active,
-                    guidedShots: rows.filter { !$0.isRetired && $0.status != .retired },
-                    retiredGuidedShots: rows.filter { $0.isRetired || $0.status == .retired }
-                        .map { current in
-                            var row = current
-                            if let previous = previousRetiredByID[current.id] {
-                                row.shot = row.shot ?? previous.shot
-                                row.referenceImagePath = row.referenceImagePath ?? previous.referenceImagePath
-                                row.referenceImageLocalIdentifier = row.referenceImageLocalIdentifier
-                                    ?? previous.referenceImageLocalIdentifier
-                            }
-                            return row
-                        }
-                )
+            let currentRows = rowReader.fetchCurrentRows(
+                propertyID: propertyID, includeGuided: sessionType != .punchlistVisit
+            )
+            return FastRuntimeSideControlProjector.projectCurrentRows(
+                observations: currentRows.observations, guidedRows: currentRows.guidedShots,
+                otherDraftShotIDs: otherDraftShotIDs, priorPayload: priorPayload,
+                currentSessionID: currentSessionID, includeGuided: sessionType != .punchlistVisit
+            )
         }.value
     }
 
