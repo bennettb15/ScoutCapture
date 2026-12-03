@@ -19839,7 +19839,8 @@ final class AppState: ObservableObject {
                         duplicateShotIDGroupSize: duplicateShotSessionIDs[shot.shotID]?.count ?? 1,
                         duplicateShotIDAcrossSessions: (duplicateShotSessionIDs[shot.shotID]?.count ?? 1) > 1,
                         sessionFileLocator: sessionFileLocator,
-                        sessionArchiveReader: sessionArchiveReader
+                        sessionArchiveReader: sessionArchiveReader,
+                        fileInspector: diagnosticFileInspector
                     )
                     shotStates.append(shotEvaluation.state)
                     freshnessStates.append(shotEvaluation.freshness)
@@ -20092,7 +20093,8 @@ final class AppState: ObservableObject {
         duplicateShotIDGroupSize: Int,
         duplicateShotIDAcrossSessions: Bool,
         sessionFileLocator: any SessionFileLocating,
-        sessionArchiveReader: any SessionArchiveReading
+        sessionArchiveReader: any SessionArchiveReading,
+        fileInspector: any DiagnosticFileInspecting
     ) -> ShotCompletenessEvaluation {
         var reasons: [String] = []
         if shot.propertyID != propertyID { reasons.append("shot_property_id_mismatch") }
@@ -20125,14 +20127,15 @@ final class AppState: ObservableObject {
             ) else {
                 return false
             }
-            return FileManager.default.fileExists(atPath: url.path)
+            return fileInspector.fileExists(url)
         }()
         let mediaComplete = localOriginalExists
         let resolverContext = missingOriginalResolverContext(
             shot: shot,
             propertyID: propertyID,
             sessionID: sessionID,
-            sessionFileLocator: sessionFileLocator
+            sessionFileLocator: sessionFileLocator,
+            fileInspector: fileInspector
         )
         let archiveContext = missingOriginalArchiveContext(
             shot: shot,
@@ -20245,7 +20248,8 @@ final class AppState: ObservableObject {
         shot: ShotMetadata,
         propertyID: UUID,
         sessionID: UUID,
-        sessionFileLocator: any SessionFileLocating
+        sessionFileLocator: any SessionFileLocating,
+        fileInspector: any DiagnosticFileInspecting
     ) -> [String: String] {
         let relative = trimmedNonEmpty(shot.originalRelativePath)
         let filename = safeDiagnosticsFilename(
@@ -20261,21 +20265,21 @@ final class AppState: ObservableObject {
                   ) else {
                 return false
             }
-            return FileManager.default.fileExists(atPath: url.path)
+            return fileInspector.fileExists(url)
         }()
         let originalsFilenameFallbackHit: Bool = {
             guard let filename else { return false }
             let url = sessionFileLocator
                 .originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
                 .appendingPathComponent(filename, isDirectory: false)
-            return FileManager.default.fileExists(atPath: url.path)
+            return fileInspector.fileExists(url)
         }()
         let activeScoutRootCandidateHit: Bool = {
             guard let relative else { return false }
             let url = sessionFileLocator
                 .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
                 .appendingPathComponent(relative, isDirectory: false)
-            return FileManager.default.fileExists(atPath: url.path)
+            return fileInspector.fileExists(url)
         }()
         let iCloudScoutRootCandidateHit: Bool = {
             guard let relative else { return false }
@@ -20289,7 +20293,7 @@ final class AppState: ObservableObject {
                         .appendingPathComponent("Sessions", isDirectory: true)
                         .appendingPathComponent(sessionID.uuidString, isDirectory: true)
                         .appendingPathComponent(relative, isDirectory: false)
-                    return FileManager.default.fileExists(atPath: candidate.path)
+                    return fileInspector.fileExists(candidate)
                 }
         }()
         return [
