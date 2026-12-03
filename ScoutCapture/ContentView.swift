@@ -7284,40 +7284,13 @@ extension ContentView {
         trade: String
     ) {
         let normalizedPriority = Self.normalizedPriority(priority)
-        let normalizedTrade = trade.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidateSessionIDs: [UUID] = {
-            if let sessionID {
-                return [sessionID]
-            }
-            return appState.cameraLocalSessions(propertyID: propertyID)
-                .sorted { $0.startedAt > $1.startedAt }
-                .map(\.id)
-        }()
-        for candidateSessionID in candidateSessionIDs {
-            guard var metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: candidateSessionID),
-                  let shotIndex = metadata.shots.firstIndex(where: { $0.shotID == shotID }) else {
-                continue
-            }
-            metadata.shots[shotIndex].priority = normalizedPriority.isEmpty ? nil : normalizedPriority
-            metadata.shots[shotIndex].trade = normalizedTrade.isEmpty ? nil : normalizedTrade
-            metadata.shots[shotIndex].updatedAt = Date()
-            do {
-                try appState.cameraSaveSessionMetadata(
-                    propertyID: propertyID,
-                    sessionID: candidateSessionID,
-                    metadata: metadata
-                )
-                appState.scheduleShotMetadataSupabaseWriteIfNeeded(
-                    propertyID: propertyID,
-                    sessionID: candidateSessionID,
-                    shotID: shotID,
-                    reason: "priority_trade_update"
-                )
-            } catch {
-                // Keep flagged update flow resilient if metadata persistence fails.
-            }
-            return
-        }
+        FlaggedShotFieldOverrideUseCase(store: appState).apply(
+            propertyID: propertyID,
+            sessionID: sessionID,
+            shotID: shotID,
+            normalizedPriority: normalizedPriority,
+            trade: trade
+        )
     }
 
     private func captureAngleContextKey(building: String, elevation: String, detailType: String) -> String {
