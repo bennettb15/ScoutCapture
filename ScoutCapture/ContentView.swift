@@ -8512,27 +8512,14 @@ extension ContentView {
                 return
             }
 
-            var updated = existing
-            if updated.priority?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-                updated.priority = Self.flaggedPriorityOrDefault(selectedPriority)
-            }
-            updated.linkedShotID = shot.id
-            upsertShot(shot, in: &updated)
-            updated.resolutionPhotoRef = pendingFlaggedDecisionPhotoRef ?? shot.imageLocalIdentifier
-            updated.resolutionStatement = "Condition no longer visibly present at time of documentation."
-            appendObservationHistoryEvent(
-                ObservationHistoryEvent(
-                    timestamp: shot.capturedAt,
-                    sessionID: sessionID,
-                    kind: retakeContext == nil ? .captured : .retake,
-                    shotID: shot.id
-                ),
-                to: &updated
-            )
-            updated.recordFieldResolution(
-                requiresReview: appState.requiresReviewForFieldResolution(propertyID: propertyID),
+            let updated = FlaggedFollowUpResolutionPolicy().updatedObservation(
+                from: existing,
+                shot: shot,
                 sessionID: sessionID,
-                shotID: shot.id
+                photoReference: pendingFlaggedDecisionPhotoRef,
+                defaultPriority: Self.flaggedPriorityOrDefault(selectedPriority),
+                requiresReview: appState.requiresReviewForFieldResolution(propertyID: propertyID),
+                isRetake: retakeContext != nil
             )
 
             let persisted = try FlaggedObservationFollowUpUseCase(store: appState).persist(
