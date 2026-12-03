@@ -18279,7 +18279,7 @@ final class AppState: ObservableObject {
                     snapshotID: snapshotID,
                     shot: shot
                 )
-                if FileManager.default.fileExists(atPath: targetURL.path) {
+                if downloadedMediaFileStore.exists(at: targetURL) {
                     itemResults.append(SessionSnapshotMediaRetrievalItemResult(
                         id: shot.shotID,
                         status: .skippedExisting,
@@ -18302,8 +18302,7 @@ final class AppState: ObservableObject {
                         ))
                         continue
                     }
-                    try FileManager.default.createDirectory(at: recoveredDirectory, withIntermediateDirectories: true)
-                    try data.write(to: targetURL, options: [.atomic])
+                    try downloadedMediaFileStore.save(data, to: targetURL)
                     itemResults.append(SessionSnapshotMediaRetrievalItemResult(
                         id: shot.shotID,
                         status: .downloaded,
@@ -18420,7 +18419,7 @@ final class AppState: ObservableObject {
                 item.status == .failed || item.status == .rejectedChecksumMismatch
             }.count,
             recoveredLocalPathCount: itemResults.filter(\.recoveredLocalPathPresent).count,
-            recoveredMediaDirectoryPathPresent: FileManager.default.fileExists(atPath: recoveredDirectory.path),
+            recoveredMediaDirectoryPathPresent: downloadedMediaFileStore.exists(at: recoveredDirectory),
             items: itemResults
         )
     }
