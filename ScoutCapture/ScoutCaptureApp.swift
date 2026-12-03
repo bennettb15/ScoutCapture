@@ -18221,29 +18221,21 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
         let sessionID = context.sessionID
         let propertyID = context.propertyID
-        let draftReader = appState.makeFastRuntimeDraftResumeReader()
+        let reader: any FastLaneCoreChecklistReading = FastLaneCoreChecklistReader(
+            draftReader: appState.makeFastRuntimeDraftResumeReader()
+        )
 
         DispatchQueue.global(qos: .utility).async {
-            let captures: [ElevationChecklistCapture] = {
-                let shots = draftReader.loadShots(at: metadataURL)
-                return shots.compactMap { shot in
-                    guard shot.sessionID == sessionID, shot.propertyID == propertyID,
-                          let metadata = shot.metadataContext,
-                          !shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                          ReportAssetPathResolver.fileExists(atPath: root.appendingPathComponent(shot.originalRelativePath).path) else { return nil }
-                    return ElevationChecklistCapture(
-                        shotID: shot.id, building: metadata.building, elevation: metadata.elevation,
-                        detailType: metadata.detailType, angleIndex: metadata.angleIndex
-                    )
-                }
-            }()
+            let rows = reader.rows(
+                metadataURL: metadataURL, storageRoot: root,
+                propertyID: propertyID, sessionID: sessionID,
+                building: building, elevation: elevation
+            )
             DispatchQueue.main.async {
                 guard fastLaneCoreChecklistRequestID == requestID,
                       fastMetadataContext.building == building,
                       fastMetadataContext.elevation == elevation else { return }
-                fastLaneCoreChecklistRows = ElevationChecklist.rows(
-                    captures: captures, building: building, elevation: elevation
-                )
+                fastLaneCoreChecklistRows = rows
             }
         }
     }
