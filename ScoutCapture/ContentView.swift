@@ -603,16 +603,11 @@ struct ContentView: View {
             }
         }
 
-        let newGuidedUpdatedKeys = Set(
-            guidedShots.compactMap { guidedShot -> String? in
-                let key = guidedKey(for: guidedShot)
-                guard newGuidedReferenceKeys.contains(key) else { return nil }
-                if isGuidedShotSkippedInCurrentSession(guidedShot) {
-                    return key
-                }
-                guard isGuidedShotCapturedInCurrentSession(guidedShot.shot) else { return nil }
-                return key
-            }
+        let newGuidedUpdatedKeys = GuidedReferenceProgressPolicy().updatedKeys(
+            guidedShots: guidedShots,
+            referenceKeys: newGuidedReferenceKeys,
+            currentSessionID: currentSession.id,
+            isCaptured: isGuidedShotCapturedInCurrentSession
         )
 
         let flaggedProgress = FlaggedReferenceProgressUseCase(reader: appState).load(
