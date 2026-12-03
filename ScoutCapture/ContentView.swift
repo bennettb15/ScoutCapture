@@ -2518,8 +2518,10 @@ struct ContentView: View {
                                 return
                             }
                             armedIssueNoteText = reason
-                            let updated = appState.localObservations(propertyID: captureTarget.propertyID)
-                                .first(where: { $0.id == issue.id })
+                            let updated = IssueViewerObservationUseCase(reader: appState).find(
+                                propertyID: captureTarget.propertyID,
+                                issueID: issue.id
+                            )
                             if flaggedActionTargetObservation?.id == issue.id {
                                 flaggedActionTargetObservation = updated
                             }
