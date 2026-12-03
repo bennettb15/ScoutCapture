@@ -6031,6 +6031,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeDraftResumeReader: any FastRuntimeDraftResumeReading
     private let fastRuntimeIssueShotUpdater: any FastRuntimeIssueShotUpdating
     private let fastRuntimeRetakeRecordPruner: any FastRuntimeRetakeRecordPruning
+    private let fastRuntimeCaptureRecordStore: any FastRuntimeCaptureRecordStoring
     private let fastLanePropertyImageIndexer: any FastLanePropertyImageIndexing
     private let fastLaneSavedShotPathResolver: any FastLaneSavedShotPathResolving
     private let diagnosticFileInspector: any DiagnosticFileInspecting
@@ -6352,6 +6353,10 @@ final class AppState: ObservableObject {
 
     func makeFastRuntimeRetakeRecordPruner() -> any FastRuntimeRetakeRecordPruning {
         fastRuntimeRetakeRecordPruner
+    }
+
+    func makeFastRuntimeCaptureRecordStore() -> any FastRuntimeCaptureRecordStoring {
+        fastRuntimeCaptureRecordStore
     }
 
     func makeFastLanePropertyImageIndexer() -> any FastLanePropertyImageIndexing {
@@ -6749,6 +6754,7 @@ final class AppState: ObservableObject {
         fastRuntimeDraftResumeReader: (any FastRuntimeDraftResumeReading)? = nil,
         fastRuntimeIssueShotUpdater: (any FastRuntimeIssueShotUpdating)? = nil,
         fastRuntimeRetakeRecordPruner: (any FastRuntimeRetakeRecordPruning)? = nil,
+        fastRuntimeCaptureRecordStore: (any FastRuntimeCaptureRecordStoring)? = nil,
         fastLanePropertyImageIndexer: (any FastLanePropertyImageIndexing)? = nil,
         fastLaneSavedShotPathResolver: (any FastLaneSavedShotPathResolving)? = nil,
         diagnosticFileInspector: (any DiagnosticFileInspecting)? = nil,
@@ -6901,6 +6907,8 @@ final class AppState: ObservableObject {
             ?? LocalFastRuntimeIssueShotUpdater()
         self.fastRuntimeRetakeRecordPruner = fastRuntimeRetakeRecordPruner
             ?? LocalFastRuntimeRetakeRecordPruner()
+        self.fastRuntimeCaptureRecordStore = fastRuntimeCaptureRecordStore
+            ?? FileFastRuntimeCaptureRecordStore()
         self.fastLanePropertyImageIndexer = fastLanePropertyImageIndexer
             ?? LocalFastLanePropertyImageIndexer()
         self.fastLaneSavedShotPathResolver = fastLaneSavedShotPathResolver
@@ -41736,6 +41744,7 @@ final class AppState: ObservableObject {
         }
         let storageMilliseconds = Date().timeIntervalSince(storageStartedAt) * 1_000
 
+        let captureRecordStore = fastRuntimeCaptureRecordStore
         let result = await Task.detached(priority: .userInitiated) {
             let shotID = UUID()
             let filename = "\(shotID.uuidString).jpg"
@@ -41748,7 +41757,7 @@ final class AppState: ObservableObject {
 
             let fileWriteStartedAt = Date()
             do {
-                try data.write(to: originalURL, options: .atomic)
+                try captureRecordStore.writeOriginal(data, to: originalURL)
             } catch {
                 return FastRuntimePrototypeCaptureSaveResult(
                     success: false,
@@ -41768,13 +41777,7 @@ final class AppState: ObservableObject {
             let metadataStartedAt = Date()
             var savedShot: FastRuntimePrototypeShotRecord?
             do {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                var shots: [FastRuntimePrototypeShotRecord] = []
-                if FileManager.default.fileExists(atPath: metadataURL.path) {
-                    let existingData = try Data(contentsOf: metadataURL)
-                    shots = (try? decoder.decode([FastRuntimePrototypeShotRecord].self, from: existingData)) ?? []
-                }
+                var shots = try captureRecordStore.loadShotsForAppend(at: metadataURL)
                 let normalizedMetadataContext = AppState.fastRuntimeMetadataContextForCapture(
                     metadataContext,
                     existingShots: shots
@@ -41796,11 +41799,7 @@ final class AppState: ObservableObject {
                 savedShot = shot
                 shots.append(shot)
 
-                let encoder = JSONEncoder()
-                encoder.dateEncodingStrategy = .iso8601
-                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                let metadataData = try encoder.encode(shots)
-                try metadataData.write(to: metadataURL, options: .atomic)
+                try captureRecordStore.saveShots(shots, at: metadataURL)
             } catch {
                 let fallbackMetadataContext = AppState.normalizedFastRuntimeMetadataContext(metadataContext)
                 let shot = FastRuntimePrototypeShotRecord(
@@ -41851,12 +41850,7 @@ final class AppState: ObservableObject {
         guard result.success, let storageRoot = result.storageRoot else { return result }
         do {
             let recordsURL = Self.fastRuntimeDraftMetadataURL(root: storageRoot)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let records = try decoder.decode(
-                [FastRuntimePrototypeShotRecord].self,
-                from: Data(contentsOf: recordsURL)
-            )
+            let records = try captureRecordStore.loadShotsForCheckpoint(at: recordsURL)
             let summary = try await Self.persistFastRuntimeDraftStorage(
                 context: context,
                 tempStorageRoot: storageRoot,
