@@ -9306,16 +9306,10 @@ final class AppState: ObservableObject {
     }
 
     func operationalMediaUploadStates(propertyID: UUID, sessionID: UUID) -> [UUID: String] {
-        guard let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
-            return [:]
-        }
-        return Dictionary(uniqueKeysWithValues: metadata.shots.map { shot in
-            let verifiedUploaded = shot.uploadState == "uploaded" &&
-                shot.storageBucket == supabaseOperationalMediaBucket &&
-                normalizedSupabaseText(shot.storagePath) != nil
-            return (shot.shotID, verifiedUploaded ? "uploaded" :
-                (shot.uploadState == "uploaded" ? "failed" : shot.uploadState))
-        })
+        OperationalMediaUploadStatesUseCase(
+            sessionMetadataReader: sessionMetadataReader,
+            expectedBucket: supabaseOperationalMediaBucket
+        ).states(propertyID: propertyID, sessionID: sessionID)
     }
 
     @MainActor
