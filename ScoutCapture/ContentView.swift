@@ -7460,9 +7460,9 @@ extension ContentView {
     }
 
     private func writeGuidedReferenceImage(data: Data, guidedShotID: UUID) -> String? {
-        guard let image = UIImage(data: data) else { return nil }
-        guard let jpeg = image.jpegData(compressionQuality: 0.60) else { return nil }
-        return try? appState.cameraSaveGuidedReferenceJPEG(jpeg, guidedShotID: guidedShotID).path
+        GuidedReferenceImageUseCase(
+            encoder: UIKitGuidedReferenceJPEGEncoder(), store: appState
+        ).save(imageData: data, guidedShotID: guidedShotID)
     }
 
     private func refreshLinkedIssuePhotos(for shot: Shot, propertyID: UUID) {
