@@ -13444,50 +13444,6 @@ final class AppState: ObservableObject {
         ).envelope
     }
 
-    private func sessionSnapshotActorIdentity(for metadata: SessionMetadata) -> SessionSnapshotActorIdentity? {
-        let firstShot = metadata.shots.sorted { lhs, rhs in
-            if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
-            return lhs.shotID.uuidString < rhs.shotID.uuidString
-        }.first
-        let userID = firstShot?.capturedByUserID
-            ?? firstShot?.uploadedByUserID
-            ?? metadata.capturedByUserID
-            ?? metadata.uploadedByUserID
-            ?? metadata.actorUserID
-            ?? authenticatedSupabaseUser?.id
-        let email = Self.trimmedNonEmpty(firstShot?.capturedByEmail)
-            ?? Self.trimmedNonEmpty(firstShot?.uploadedByEmail)
-            ?? Self.trimmedNonEmpty(metadata.capturedByEmail)
-            ?? Self.trimmedNonEmpty(metadata.uploadedByEmail)
-            ?? Self.trimmedNonEmpty(metadata.actorEmail)
-            ?? Self.trimmedNonEmpty(authenticatedSupabaseUser?.email)
-        guard userID != nil || email != nil else { return nil }
-        return SessionSnapshotActorIdentity(userID: userID, email: email)
-    }
-
-    private static func sessionSnapshotMetadata(
-        _ metadata: SessionMetadata,
-        stampedWith actor: SessionSnapshotActorIdentity?
-    ) -> SessionMetadata {
-        guard let actor else { return metadata }
-        var enriched = metadata
-        enriched.capturedByUserID = enriched.capturedByUserID ?? actor.userID
-        enriched.capturedByEmail = trimmedNonEmpty(enriched.capturedByEmail) ?? actor.email
-        enriched.uploadedByUserID = actor.userID ?? enriched.uploadedByUserID
-        enriched.uploadedByEmail = actor.email ?? trimmedNonEmpty(enriched.uploadedByEmail)
-        enriched.actorUserID = enriched.actorUserID ?? enriched.capturedByUserID ?? enriched.uploadedByUserID
-        enriched.actorEmail = trimmedNonEmpty(enriched.actorEmail) ?? enriched.capturedByEmail ?? enriched.uploadedByEmail
-        enriched.shots = enriched.shots.map { shot in
-            var stampedShot = shot
-            stampedShot.capturedByUserID = stampedShot.capturedByUserID ?? actor.userID
-            stampedShot.capturedByEmail = trimmedNonEmpty(stampedShot.capturedByEmail) ?? actor.email
-            stampedShot.uploadedByUserID = actor.userID ?? stampedShot.uploadedByUserID
-            stampedShot.uploadedByEmail = actor.email ?? trimmedNonEmpty(stampedShot.uploadedByEmail)
-            return stampedShot
-        }
-        return enriched
-    }
-
     private static func encodeSessionSnapshotRawSessionJSON(_ metadata: SessionMetadata) throws -> Data {
         do {
             let encoder = JSONEncoder()
@@ -13545,8 +13501,12 @@ final class AppState: ObservableObject {
             throw SessionSnapshotPreviewError.sessionJSONIDMismatch
         }
 
-        let actor = sessionSnapshotActorIdentity(for: metadata)
-        var enrichedMetadata = Self.sessionSnapshotMetadata(metadata, stampedWith: actor)
+        let actor = SessionSnapshotActorPolicy.resolve(
+            metadata: metadata,
+            fallbackUserID: authenticatedSupabaseUser?.id,
+            fallbackEmail: authenticatedSupabaseUser?.email
+        )
+        var enrichedMetadata = SessionSnapshotActorPolicy.stamp(metadata, with: actor)
         let isAutomaticDraftCheckpoint = session.status == .draft && trigger == "auto_draft_checkpoint"
         if isAutomaticDraftCheckpoint {
             enrichedMetadata = Self.cloudRecoverableDraftMetadata(
@@ -13670,8 +13630,12 @@ final class AppState: ObservableObject {
             throw SessionSnapshotPreviewError.sessionJSONIDMismatch
         }
 
-        let actor = sessionSnapshotActorIdentity(for: metadata)
-        let enrichedMetadata = Self.sessionSnapshotMetadata(metadata, stampedWith: actor)
+        let actor = SessionSnapshotActorPolicy.resolve(
+            metadata: metadata,
+            fallbackUserID: authenticatedSupabaseUser?.id,
+            fallbackEmail: authenticatedSupabaseUser?.email
+        )
+        let enrichedMetadata = SessionSnapshotActorPolicy.stamp(metadata, with: actor)
         let enrichedRawData = actor == nil ? rawData : try Self.encodeSessionSnapshotRawSessionJSON(enrichedMetadata)
         let rawSessionJSON = String(data: enrichedRawData, encoding: .utf8) ?? enrichedRawData.base64EncodedString()
         let rawChecksum = Self.sessionSnapshotSHA256Hex(for: enrichedRawData)
@@ -45270,8 +45234,12 @@ final class AppState: ObservableObject {
         generatedAt: Date,
         trigger: String
     ) throws -> SessionSnapshotBuildResult {
-        let actor = sessionSnapshotActorIdentity(for: rawMetadata)
-        let metadata = Self.sessionSnapshotMetadata(rawMetadata, stampedWith: actor)
+        let actor = SessionSnapshotActorPolicy.resolve(
+            metadata: rawMetadata,
+            fallbackUserID: authenticatedSupabaseUser?.id,
+            fallbackEmail: authenticatedSupabaseUser?.email
+        )
+        let metadata = SessionSnapshotActorPolicy.stamp(rawMetadata, with: actor)
         let rawData = try Self.encodeSessionSnapshotRawSessionJSON(metadata)
         let rawSessionJSON = String(data: rawData, encoding: .utf8) ?? rawData.base64EncodedString()
         let rawChecksum = Self.sessionSnapshotSHA256Hex(for: rawData)
