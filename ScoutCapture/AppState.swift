@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import CryptoKit
 import Functions
-import Supabase
+import Storage
 #if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
 #endif
@@ -5747,17 +5747,6 @@ final class AppState: ObservableObject {
     private let backendRuntimeBuilder: any SupabaseBackendRuntimeBuilding
     private let backendBootstrapPlanner: any BackendBootstrapPlanning
     private let authenticationDiagnosticReader: any AuthenticationDiagnosticReading
-    private var supabaseClient: SupabaseClient? {
-        didSet {
-            repositorySet = supabaseClient.map {
-                backendRuntimeBuilder.makeRepositories(
-                    client: $0, configuration: supabaseConfiguration,
-                    authenticationOverride: authenticationRepositoryOverride,
-                    userProfileReadOverride: userProfileReadRepositoryOverride
-                )
-            }
-        }
-    }
     private var repositorySet: AppRepositorySet?
     private let repositorySetOverride: AppRepositorySet?
     private var activeRepositorySet: AppRepositorySet? { repositorySetOverride ?? repositorySet }
@@ -7360,18 +7349,18 @@ final class AppState: ObservableObject {
         switch disposition {
         case .disabled:
             stopAllObservers()
-            supabaseClient = nil
+            repositorySet = nil
             isAuthenticationReady = true
             isOrganizationContextReady = true
             print("[Supabase] bootstrap skipped because supabase_enabled=false")
         case .authenticationOnly:
             stopAllObservers()
-            supabaseClient = nil
+            repositorySet = nil
             beginObservingAuthenticationState()
             print("[Authentication] using injected repository without a backend client")
         case .unavailable:
             stopAllObservers()
-            supabaseClient = nil
+            repositorySet = nil
             isAuthenticationReady = true
             isOrganizationContextReady = true
             print("[Supabase] bootstrap skipped because configuration is missing or targets an unapproved backend")
@@ -7383,8 +7372,12 @@ final class AppState: ObservableObject {
                 "propertyRead=\(backendFeatureFlags.supabasePropertyReadEnabled) " +
                 "mediaUpload=\(backendFeatureFlags.mediaSupabaseUploadEnabled)"
             )
-            if let client = backendRuntimeBuilder.makeClient(configuration: supabaseConfiguration) {
-                supabaseClient = client
+            if let repositories = backendRuntimeBuilder.makeRepositories(
+                configuration: supabaseConfiguration,
+                authenticationOverride: authenticationRepositoryOverride,
+                userProfileReadOverride: userProfileReadRepositoryOverride
+            ) {
+                repositorySet = repositories
                 beginObservingAuthenticationState()
             }
         }
@@ -50776,7 +50769,7 @@ final class AppState: ObservableObject {
                     "shadowWriteEnabled=\(backendFeatureFlags.shadowWriteEnabled) ",
                     "supabaseReadEnabled=\(backendFeatureFlags.supabaseReadEnabled) ",
                     "supabasePropertyReadEnabled=\(backendFeatureFlags.supabasePropertyReadEnabled) ",
-                    "supabaseClientExists=\(supabaseClient != nil) ",
+                    "supabaseClientExists=\(repositorySet != nil) ",
                     "organizationContextReady=\(isOrganizationContextReady) ",
                     "upsertConflictTarget=id"
                 ].joined())
@@ -54820,7 +54813,7 @@ final class AppState: ObservableObject {
             "activeOrganizationID=\(activeOrganizationID?.uuidString ?? "nil") " +
             "captureProfile=\(profile.rawValue) " +
             "updatedBy=\(authenticatedSupabaseUser?.id.uuidString ?? "nil") " +
-            "supabaseClientExists=\(supabaseClient != nil) " +
+            "supabaseClientExists=\(repositorySet != nil) " +
             "gateAllowed=\(canAttempt)"
         )
         guard canAttempt else { return }
@@ -54891,7 +54884,7 @@ final class AppState: ObservableObject {
             "activeOrganizationID=\(activeOrganizationID?.uuidString ?? "nil") " +
             "captureProfile=\(profile.rawValue) " +
             "updatedBy=\(authenticatedSupabaseUser?.id.uuidString ?? "nil") " +
-            "supabaseClientExists=\(supabaseClient != nil) " +
+            "supabaseClientExists=\(repositorySet != nil) " +
             "gateAllowed=\(canAttempt)"
         )
         guard canAttempt else { return }
@@ -59768,10 +59761,14 @@ final class AppState: ObservableObject {
     ) {
         self.activeOrganizationID = activeOrganizationID
         self.isOrganizationContextReady = ready
-        self.supabaseClient = clientConfigured
-            ? SupabaseClient(
-                supabaseURL: URL(string: "https://example.supabase.co")!,
-                supabaseKey: "debug-anon-key"
+        self.repositorySet = clientConfigured
+            ? backendRuntimeBuilder.makeRepositories(
+                configuration: SupabaseRuntimeConfiguration(
+                    url: URL(string: "https://example.supabase.co"),
+                    anonKey: "debug-anon-key"
+                ),
+                authenticationOverride: authenticationRepositoryOverride,
+                userProfileReadOverride: userProfileReadRepositoryOverride
             )
             : nil
         self.isAuthenticationReady = authenticationReady
@@ -59818,10 +59815,14 @@ final class AppState: ObservableObject {
     ) {
         self.activeOrganizationID = activeOrganizationID
         self.isOrganizationContextReady = ready
-        self.supabaseClient = clientConfigured
-            ? SupabaseClient(
-                supabaseURL: URL(string: "https://example.supabase.co")!,
-                supabaseKey: "debug-anon-key"
+        self.repositorySet = clientConfigured
+            ? backendRuntimeBuilder.makeRepositories(
+                configuration: SupabaseRuntimeConfiguration(
+                    url: URL(string: "https://example.supabase.co"),
+                    anonKey: "debug-anon-key"
+                ),
+                authenticationOverride: authenticationRepositoryOverride,
+                userProfileReadOverride: userProfileReadRepositoryOverride
             )
             : nil
     }

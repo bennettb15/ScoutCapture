@@ -30,24 +30,17 @@ private final class ComposedActivityReader: ActivityEventRepository {
 
 @MainActor
 private final class RecordingBackendRuntimeBuilder: SupabaseBackendRuntimeBuilding {
-    private(set) var clientBuildCount = 0
     private(set) var repositoryBuildCount = 0
     private let backend = SupabaseBackendRuntimeBuilder()
 
-    func makeClient(configuration: SupabaseRuntimeConfiguration) -> SupabaseClient? {
-        clientBuildCount += 1
-        return backend.makeClient(configuration: configuration)
-    }
-
     func makeRepositories(
-        client: SupabaseClient,
         configuration: SupabaseRuntimeConfiguration,
         authenticationOverride: (any AuthenticationRepository)?,
         userProfileReadOverride: (any UserProfileReadRepository)?
-    ) -> AppRepositorySet {
+    ) -> AppRepositorySet? {
         repositoryBuildCount += 1
         return backend.makeRepositories(
-            client: client, configuration: configuration,
+            configuration: configuration,
             authenticationOverride: authenticationOverride,
             userProfileReadOverride: userProfileReadOverride
         )
@@ -143,7 +136,6 @@ final class RepositoryCompositionTests: XCTestCase {
             disableCloudBackupForTests: true
         )
         defer { app.shutdown() }
-        XCTAssertEqual(builder.clientBuildCount, 0)
         XCTAssertEqual(builder.repositoryBuildCount, 0)
         XCTAssertTrue(app.isAuthenticationReady)
         XCTAssertTrue(app.isOrganizationContextReady)
@@ -168,7 +160,6 @@ final class RepositoryCompositionTests: XCTestCase {
             disableCloudBackupForTests: true
         )
         defer { app.shutdown() }
-        XCTAssertEqual(builder.clientBuildCount, 1)
         XCTAssertEqual(builder.repositoryBuildCount, 1)
     }
 
