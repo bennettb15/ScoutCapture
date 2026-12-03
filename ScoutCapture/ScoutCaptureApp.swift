@@ -17520,36 +17520,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let requestID = fastLaneMediaMapRequestID
         let index = fastLaneLocalImageIndex
         let sessionsURL = appState.cameraSessionsFolderURL(propertyID: propertyID)
-        let cacheURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("ScoutCaptureGallery", isDirectory: true)
-            .appendingPathComponent(propertyID.uuidString, isDirectory: true)
+        let indexer = appState.makeFastLanePropertyImageIndexer()
 
         DispatchQueue.global(qos: .utility).async {
-            var pathsByFilename: [String: String] = [:]
-            let fileManager = FileManager.default
-            for root in [sessionsURL, cacheURL] {
-                let sessionURLs = (try? fileManager.contentsOfDirectory(
-                    at: root,
-                    includingPropertiesForKeys: [.isDirectoryKey],
-                    options: [.skipsHiddenFiles]
-                )) ?? []
-                for sessionURL in sessionURLs {
-                    let imageFolder = root == sessionsURL
-                        ? sessionURL.appendingPathComponent("Originals", isDirectory: true)
-                        : sessionURL
-                    let imageURLs = (try? fileManager.contentsOfDirectory(
-                        at: imageFolder,
-                        includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-                        options: [.skipsHiddenFiles]
-                    )) ?? []
-                    for imageURL in imageURLs where fastLaneGalleryImageIsLocallyReadable(imageURL) {
-                        let filename = imageURL.lastPathComponent.lowercased()
-                        if pathsByFilename[filename] == nil {
-                            pathsByFilename[filename] = imageURL.path
-                        }
-                    }
-                }
-            }
+            let pathsByFilename = indexer.index(propertyID: propertyID, sessionsURL: sessionsURL)
             DispatchQueue.main.async {
                 guard fastLaneMediaMapRequestID == requestID else { return }
                 index.replace(with: pathsByFilename)
