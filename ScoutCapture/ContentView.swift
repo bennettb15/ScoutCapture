@@ -13436,8 +13436,9 @@ extension ContentView {
             throw NSError(domain: "ScoutCapture.Export", code: 1, userInfo: [NSLocalizedDescriptionKey: "No active session for export."])
         }
         let sessionID = session.id
-        let exportArtifacts = try localStore.validatedSessionExportArtifacts(for: session)
-        let propertyFolderName = try localStore.exportPropertyFolderName(propertyID: propertyID)
+        let exportData = appState.makePendingExportDataPreparer()
+        let exportArtifacts = try exportData.validatedSessionExportArtifacts(for: session)
+        let propertyFolderName = try exportData.exportPropertyFolderName(propertyID: propertyID)
         let exportRoot = try StorageRoot.makeSessionExportRootFolder(
             propertyFolderName: propertyFolderName,
             sessionID: sessionID
@@ -13469,7 +13470,7 @@ extension ContentView {
         progress?(.originals)
         try exportArtifacts.sessionData.write(to: exportRoot.appendingPathComponent("session.json"), options: .atomic)
         try exportArtifacts.validationData.write(to: exportRoot.appendingPathComponent("validation.txt"), options: .atomic)
-        for csvFile in localStore.exportCSVFiles(for: exportArtifacts.metadata) {
+        for csvFile in exportData.exportCSVFiles(for: exportArtifacts.metadata) {
             try csvFile.data.write(to: exportRoot.appendingPathComponent(csvFile.filename), options: .atomic)
         }
         if !exportArtifacts.prewritePassed || !exportArtifacts.postwritePassed {
@@ -13482,7 +13483,7 @@ extension ContentView {
         }
 
 #if DEBUG
-        let sourceURL = localStore.sessionJSONURL(propertyID: propertyID, sessionID: sessionID)
+        let sourceURL = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
         let exists = FileManager.default.fileExists(atPath: sourceURL.path)
         let sizeBytes = ((try? FileManager.default.attributesOfItem(atPath: sourceURL.path)[.size] as? NSNumber) ?? nil)?.intValue ?? 0
         print("Export session.json path source: \(sourceURL.path)")
@@ -17083,8 +17084,9 @@ extension ContentView {
                 throw ExportError.zipCreationFailed
             }
             let sessionID = session.id
-            let exportArtifacts = try localStore.validatedSessionExportArtifacts(for: session)
-            let propertyFolderName = try localStore.exportPropertyFolderName(propertyID: propertyID)
+            let exportData = appState.makePendingExportDataPreparer()
+            let exportArtifacts = try exportData.validatedSessionExportArtifacts(for: session)
+            let propertyFolderName = try exportData.exportPropertyFolderName(propertyID: propertyID)
             let exportRoot = try StorageRoot.makeSessionExportRootFolder(
                 propertyFolderName: propertyFolderName,
                 sessionID: sessionID
@@ -17095,7 +17097,7 @@ extension ContentView {
             try fileManager.createDirectory(at: stampedRoot, withIntermediateDirectories: true)
 
 #if DEBUG
-            let sourceURL = localStore.sessionJSONURL(propertyID: propertyID, sessionID: sessionID)
+            let sourceURL = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
             let exists = FileManager.default.fileExists(atPath: sourceURL.path)
             let sizeBytes = ((try? FileManager.default.attributesOfItem(atPath: sourceURL.path)[.size] as? NSNumber) ?? nil)?.intValue ?? 0
             print("Export session.json path source: \(sourceURL.path)")
@@ -17124,7 +17126,7 @@ extension ContentView {
 #endif
             try exportArtifacts.sessionData.write(to: exportRoot.appendingPathComponent("session.json"), options: .atomic)
             try exportArtifacts.validationData.write(to: exportRoot.appendingPathComponent("validation.txt"), options: .atomic)
-            for csvFile in localStore.exportCSVFiles(for: exportArtifacts.metadata) {
+            for csvFile in exportData.exportCSVFiles(for: exportArtifacts.metadata) {
                 try csvFile.data.write(to: exportRoot.appendingPathComponent(csvFile.filename), options: .atomic)
             }
             if !exportArtifacts.prewritePassed || !exportArtifacts.postwritePassed {
