@@ -4,6 +4,7 @@ import XCTest
 private struct StubDiagnosticFileInspector: DiagnosticFileInspecting {
     func fileExists(_ url: URL) -> Bool { true }
     func readDataIfPresent(_ url: URL) -> Data? { Data("stub".utf8) }
+    func regularFileDataRecursively(at root: URL) -> [(relativePath: String, data: Data)] { [] }
     func inspect(_ url: URL) -> DiagnosticFileSnapshot {
         DiagnosticFileSnapshot(exists: true, sizeBytes: 7, rawText: "stub")
     }
@@ -30,6 +31,7 @@ final class DiagnosticFileInspectorTests: XCTestCase {
         XCTAssertEqual(inspector.inspect(file).sizeBytes, 13)
         XCTAssertEqual(inspector.inspect(file).rawText, "{\"shotKey\":1}")
         XCTAssertEqual(try inspector.readText(file), "{\"shotKey\":1}")
+        XCTAssertEqual(inspector.regularFileDataRecursively(at: root).map { $0.relativePath }, ["session.json"])
     }
 
     func testAppStateSuppliesInjectedInspector() {

@@ -10,6 +10,7 @@ struct DiagnosticFileSnapshot {
 protocol DiagnosticFileInspecting {
     func fileExists(_ url: URL) -> Bool
     func readDataIfPresent(_ url: URL) -> Data?
+    func regularFileDataRecursively(at root: URL) -> [(relativePath: String, data: Data)]
     func inspect(_ url: URL) -> DiagnosticFileSnapshot
     func readText(_ url: URL) throws -> String
 }
@@ -22,6 +23,18 @@ struct LocalDiagnosticFileInspector: DiagnosticFileInspecting {
     func readDataIfPresent(_ url: URL) -> Data? {
         guard fileExists(url) else { return nil }
         return try? Data(contentsOf: url)
+    }
+
+    func regularFileDataRecursively(at root: URL) -> [(relativePath: String, data: Data)] {
+        let paths = ((try? FileManager.default.subpathsOfDirectory(atPath: root.path)) ?? []).sorted()
+        return paths.compactMap { relativePath in
+            let url = root.appendingPathComponent(relativePath, isDirectory: false)
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                  !isDirectory.boolValue,
+                  let data = try? Data(contentsOf: url) else { return nil }
+            return (relativePath, data)
+        }
     }
 
     func inspect(_ url: URL) -> DiagnosticFileSnapshot {

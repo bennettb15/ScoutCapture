@@ -29561,21 +29561,12 @@ final class AppState: ObservableObject {
         ]
         var lines: [String] = []
         for (label, root) in roots {
-            guard FileManager.default.fileExists(atPath: root.path) else {
+            guard diagnosticFileInspector.fileExists(root) else {
                 lines.append("\(label):missing")
                 continue
             }
-            let files = ((try? FileManager.default.subpathsOfDirectory(atPath: root.path)) ?? [])
-                .sorted()
             lines.append("\(label):present")
-            for relativePath in files {
-                let url = root.appendingPathComponent(relativePath, isDirectory: false)
-                var isDirectory: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
-                      !isDirectory.boolValue,
-                      let data = try? Data(contentsOf: url) else {
-                    continue
-                }
+            for (relativePath, data) in diagnosticFileInspector.regularFileDataRecursively(at: root) {
                 lines.append("\(label)/\(relativePath):\(sha256Hex(for: data))")
             }
         }
