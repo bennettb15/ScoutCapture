@@ -2512,7 +2512,8 @@ struct ContentView: View {
                         let reason = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
                         if let issue = flaggedActionTargetObservation ?? resolutionTargetObservation,
                            let captureTarget = appState.activeCaptureTarget() {
-                            guard appState.updateFlagReason(
+                            let flagStore: any FlagDetailPersisting = appState
+                            guard flagStore.saveFlagReason(
                                 propertyID: captureTarget.propertyID, observationID: issue.id,
                                 sessionID: captureTarget.sessionID, reason: reason
                             ) else {

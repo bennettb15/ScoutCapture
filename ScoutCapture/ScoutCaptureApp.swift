@@ -15521,7 +15521,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 let stagedPriority = fastLaneDetailPriorityOrDefault(fastMetadataContext.priority)
                 if let issueID = fastLaneCaptureIntent.issueID {
                     let prior = fastLaneSideControlPayload.activeObservations.first(where: { $0.id == issueID })
-                    guard appState.updateFlagDetails(
+                    let flagStore: any FlagDetailPersisting = appState
+                    guard flagStore.saveFlagDetails(
                         propertyID: context.propertyID, observationID: issueID,
                         sessionID: context.sessionID, reason: trimmed,
                         priority: stagedPriority, trade: fastMetadataContext.trade
@@ -15535,7 +15536,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     let propertyID = context.propertyID
                     let selectedTrade = fastMetadataContext.trade
                     Task {
-                        let synced = await appState.syncFlagDetailsToPortal(
+                        let synced = await flagStore.syncFlagDetails(
                             propertyID: propertyID, observationID: issueID,
                             reason: trimmed, priority: stagedPriority, trade: selectedTrade,
                             previousPriority: prior?.priority, previousTrade: prior?.trade
