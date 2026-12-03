@@ -18755,14 +18755,14 @@ final class AppState: ObservableObject {
                     relativePath: shot.originalRelativePath
                 )
             }
-            let localFilePresent = localURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+            let localFilePresent = localURL.map { downloadedMediaFileStore.exists(at: $0) } ?? false
             let remoteStorageMetadataPresent = Self.trimmedNonEmpty(shot?.storageBucket) != nil &&
                 Self.trimmedNonEmpty(shot?.storagePath) != nil &&
                 manifestItem.storageBucketPresent &&
                 manifestItem.storagePathPresent
             let checksumPresent = Self.trimmedNonEmpty(shot?.checksumSHA256) != nil && manifestItem.checksumPresent
             let expectedByteSize = shot?.byteSize ?? shot?.originalByteSize ?? manifestItem.storageByteSize ?? manifestItem.originalByteSize
-            let actualByteSize = localURL.flatMap { Self.fileSizeBytesIfPresent(at: $0) }
+            let actualByteSize = localURL.flatMap { downloadedMediaFileStore.byteSizeIfPresent(at: $0) }
             let checksumVerified = false
             let state: SessionSnapshotMediaRecoveryState
             if checksumPresent,
@@ -18964,14 +18964,6 @@ final class AppState: ObservableObject {
             violations.append("duplicate_prevention_required")
         }
         return violations
-    }
-
-    private nonisolated static func fileSizeBytesIfPresent(at url: URL) -> Int? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attributes[.size] as? NSNumber else {
-            return nil
-        }
-        return size.intValue
     }
 
     private static func sessionSnapshotRestoreFreshness(
