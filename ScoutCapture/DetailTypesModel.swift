@@ -171,7 +171,7 @@ final class DetailTypesModel: ObservableObject {
         UserDefaults.standard.set(true, forKey: orderKey)
     }
 
-    func types(for mode: ContentView.LocationMode, profile: CaptureProfile) -> [DetailTypeItem] {
+    func types(for mode: CaptureLocationMode, profile: CaptureProfile) -> [DetailTypeItem] {
         switch (profile, mode) {
         case (.residential, .interior): residentialInteriorTypes
         case (.residential, .exterior): residentialExteriorTypes
@@ -180,7 +180,7 @@ final class DetailTypesModel: ObservableObject {
         }
     }
 
-    func selected(for mode: ContentView.LocationMode, profile: CaptureProfile) -> String {
+    func selected(for mode: CaptureLocationMode, profile: CaptureProfile) -> String {
         switch (profile, mode) {
         case (.residential, .interior): selectedResidentialInterior
         case (.residential, .exterior): selectedResidentialExterior
@@ -189,7 +189,7 @@ final class DetailTypesModel: ObservableObject {
         }
     }
 
-    func setSelected(_ value: String, for mode: ContentView.LocationMode, profile: CaptureProfile) {
+    func setSelected(_ value: String, for mode: CaptureLocationMode, profile: CaptureProfile) {
         switch (profile, mode) {
         case (.residential, .interior): selectedResidentialInterior = value
         case (.residential, .exterior): selectedResidentialExterior = value
@@ -211,7 +211,7 @@ final class DetailTypesModel: ObservableObject {
     }
 
     @discardableResult
-    func insertBlankItem(for mode: ContentView.LocationMode, profile: CaptureProfile) -> UUID {
+    func insertBlankItem(for mode: CaptureLocationMode, profile: CaptureProfile) -> UUID {
         let newItem = DetailTypeItem(name: "")
         switch (profile, mode) {
         case (.residential, .interior): residentialInteriorTypes.append(newItem)
@@ -223,7 +223,7 @@ final class DetailTypesModel: ObservableObject {
         return newItem.id
     }
 
-    func updateItem(_ value: String, id: UUID, for mode: ContentView.LocationMode, profile: CaptureProfile) {
+    func updateItem(_ value: String, id: UUID, for mode: CaptureLocationMode, profile: CaptureProfile) {
         let cleaned = value.trimmingCharacters(in: .newlines)
 
         switch (profile, mode) {
@@ -245,7 +245,7 @@ final class DetailTypesModel: ObservableObject {
         persistAll()
     }
 
-    func delete(at offsets: IndexSet, for mode: ContentView.LocationMode, profile: CaptureProfile) {
+    func delete(at offsets: IndexSet, for mode: CaptureLocationMode, profile: CaptureProfile) {
         switch (profile, mode) {
         case (.residential, .interior):
             let deleting = offsets.compactMap { residentialInteriorTypes.indices.contains($0) ? residentialInteriorTypes[$0].name : nil }
@@ -268,7 +268,7 @@ final class DetailTypesModel: ObservableObject {
         persistAll()
     }
 
-    func move(from source: IndexSet, to destination: Int, for mode: ContentView.LocationMode, profile: CaptureProfile) {
+    func move(from source: IndexSet, to destination: Int, for mode: CaptureLocationMode, profile: CaptureProfile) {
         switch (profile, mode) {
         case (.residential, .interior): residentialInteriorTypes.move(fromOffsets: source, toOffset: destination)
         case (.residential, .exterior): residentialExteriorTypes.move(fromOffsets: source, toOffset: destination)

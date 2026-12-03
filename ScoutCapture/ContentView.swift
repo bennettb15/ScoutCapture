@@ -5737,11 +5737,7 @@ struct ContentView: View {
         }
     }
     
-    enum LocationMode: String, CaseIterable, Identifiable {
-        case interior = "Interior"
-        case exterior = "Exterior"
-        var id: String { rawValue }
-    }
+    typealias LocationMode = CaptureLocationMode
     
     fileprivate enum Direction: String, CaseIterable, Identifiable {
         case north = "North"
