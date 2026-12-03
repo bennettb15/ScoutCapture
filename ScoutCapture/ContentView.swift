@@ -3750,17 +3750,6 @@ struct ContentView: View {
         case none
     }
 
-    private struct GuidedThumbResolution {
-        let sourceChosen: GuidedThumbSource
-        let chosenPath: String?
-        let referencePath: String?
-        let referenceExists: Bool
-        let originalPath: String?
-        let originalExists: Bool
-        let stampedPath: String?
-        let stampedExists: Bool
-    }
-
     private struct GuidedSessionThumbnailResolution {
         let source: GuidedThumbSource
         let sessionID: UUID?
@@ -3892,81 +3881,6 @@ struct ContentView: View {
         output = output.replacingOccurrences(of: "__", with: "_")
         output = output.replacingOccurrences(of: "  ", with: " ")
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func resolveGuidedThumbnail(
-        guidedShot: GuidedShot,
-        isCapturedInCurrentSession: Bool,
-        propertyHasBaseline: Bool
-    ) -> GuidedThumbResolution {
-        let fm = FileManager.default
-
-        let rawReferencePath = guidedShot.referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let rawReferenceID = guidedShot.referenceImageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let referenceCandidates = [rawReferencePath, rawReferenceID].filter { !$0.isEmpty }
-        let firstExistingReference = referenceCandidates.first(where: { fm.fileExists(atPath: $0) })
-        let referencePath = firstExistingReference ?? referenceCandidates.first
-        let referenceExists = referencePath.map { fm.fileExists(atPath: $0) } ?? false
-
-        let rawShotPath = guidedShot.shot?.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let shotPath = rawShotPath.isEmpty ? nil : rawShotPath
-        let shotExt = shotPath.map { URL(fileURLWithPath: $0).pathExtension.lowercased() } ?? ""
-        let isStampedPath = shotExt == "jpg" || shotExt == "jpeg"
-        let stampedPath = isStampedPath ? shotPath : nil
-        let originalPath = isStampedPath ? nil : shotPath
-        let stampedExists = stampedPath.map { fm.fileExists(atPath: $0) } ?? false
-        let originalExists = originalPath.map { fm.fileExists(atPath: $0) } ?? false
-
-        if isCapturedInCurrentSession {
-            if stampedExists {
-                return GuidedThumbResolution(
-                    sourceChosen: .stamped,
-                    chosenPath: stampedPath,
-                    referencePath: referencePath,
-                    referenceExists: referenceExists,
-                    originalPath: originalPath,
-                    originalExists: originalExists,
-                    stampedPath: stampedPath,
-                    stampedExists: stampedExists
-                )
-            }
-            if originalExists {
-                return GuidedThumbResolution(
-                    sourceChosen: .original,
-                    chosenPath: originalPath,
-                    referencePath: referencePath,
-                    referenceExists: referenceExists,
-                    originalPath: originalPath,
-                    originalExists: originalExists,
-                    stampedPath: stampedPath,
-                    stampedExists: stampedExists
-                )
-            }
-        }
-
-        if propertyHasBaseline, referenceExists {
-            return GuidedThumbResolution(
-                sourceChosen: .reference,
-                chosenPath: referencePath,
-                referencePath: referencePath,
-                referenceExists: referenceExists,
-                originalPath: originalPath,
-                originalExists: originalExists,
-                stampedPath: stampedPath,
-                stampedExists: stampedExists
-            )
-        }
-
-        return GuidedThumbResolution(
-            sourceChosen: .none,
-            chosenPath: nil,
-            referencePath: referencePath,
-            referenceExists: referenceExists,
-            originalPath: originalPath,
-            originalExists: originalExists,
-            stampedPath: stampedPath,
-            stampedExists: stampedExists
-        )
     }
 
     private struct SessionActionsSummary {
