@@ -10320,57 +10320,11 @@ extension ContentView {
         }
 
         private func cleanupLocalLinkedRecords(propertyID: UUID, localIdentifiers: [String]) {
-            let normalized = Set(localIdentifiers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
-            guard !normalized.isEmpty else { return }
-            let deletedShotIDs = Set(normalized.compactMap { path -> UUID? in
-                let stem = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-                return UUID(uuidString: stem)
-            })
-            let isBaselineSession = !appState.propertyHasBaseline(propertyID)
-            let currentSessionID = appState.currentSession?.id
-            let baselineGuidedKeys = baselineGuidedTemplateKeys(propertyID: propertyID)
-            let baselineFlaggedKeys = baselineFlaggedTemplateKeys(propertyID: propertyID)
-
-            if let guided = try? appState.cameraGuidedShots(propertyID: propertyID),
-               let updatedGuided = GalleryGuidedDeletionPolicy.updatedRows(
-                   guided,
-                   deletedImageIDs: normalized,
-                   deletedShotIDs: deletedShotIDs,
-                   isBaselineSession: isBaselineSession,
-                   baselineKeys: baselineGuidedKeys
-               ) {
-                try? appState.cameraSaveGuidedShots(updatedGuided, propertyID: propertyID)
-            }
-
-            if let observations = try? appState.cameraObservations(propertyID: propertyID),
-               let result = GalleryIssueDeletionPolicy.updatedObservations(
-                   observations,
-                   deletedImageIDs: normalized,
-                   deletedShotIDs: deletedShotIDs,
-                   isBaselineSession: isBaselineSession,
-                   currentSessionID: currentSessionID,
-                   baselineGuidedKeys: baselineGuidedKeys,
-                   baselineFlaggedKeys: baselineFlaggedKeys
-               ) {
-                for id in result.deletedObservationIDs {
-                    try? appState.galleryDeleteObservation(id: id, propertyID: propertyID)
-                }
-                for obs in result.observations {
-                    _ = try? appState.galleryUpdateObservation(obs)
-                }
-            }
-        }
-
-        private func baselineGuidedTemplateKeys(propertyID: UUID) -> Set<String> {
-            GalleryBaselineGuidedKeysUseCase(reader: appState).keys(
+            GalleryLinkedRecordCleanupUseCase(store: appState).cleanup(
                 propertyID: propertyID,
-                baselineSessionID: appState.selectedProperty?.baselineSessionID
-            )
-        }
-
-        private func baselineFlaggedTemplateKeys(propertyID: UUID) -> Set<String> {
-            GalleryBaselineFlaggedKeysUseCase(reader: appState).keys(
-                propertyID: propertyID,
+                localIdentifiers: localIdentifiers,
+                isBaselineSession: !appState.propertyHasBaseline(propertyID),
+                currentSessionID: appState.currentSession?.id,
                 baselineSessionID: appState.selectedProperty?.baselineSessionID
             )
         }
