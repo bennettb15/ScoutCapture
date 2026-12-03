@@ -9382,21 +9382,16 @@ final class AppState: ObservableObject {
                     organizationName: activeOrganization?.name ?? "Remote Organization"
                 )
             }
-            // loadSessionMetadata normalizes the org ID in memory from the
-            // current property. Check the saved JSON as well so an old ID does
-            // not remain on disk after the checkpoint succeeds.
-            let savedSessionData = try snapshotSessionFileReader.load(at: sessionFileLocator.sessionJSONURL(
-                propertyID: propertyID, sessionID: sessionID
-            ))
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let savedMetadata = try decoder.decode(SessionMetadata.self, from: savedSessionData)
-            if savedMetadata.orgID != orgID {
-                metadata.orgID = orgID
-                try sessionMetadataWriter.saveSessionMetadataAtomically(
-                    propertyID: propertyID, sessionID: sessionID, metadata: metadata
-                )
-            }
+            metadata = try DraftCheckpointMetadataRepairUseCase(
+                sessionFileReader: snapshotSessionFileReader,
+                sessionFileLocator: sessionFileLocator,
+                sessionMetadataWriter: sessionMetadataWriter
+            ).repairIfNeeded(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                canonicalOrganizationID: orgID,
+                metadata: metadata
+            )
             let build = try makeSessionSnapshotBuildResult(
                 propertyID: propertyID, session: session,
                 generatedAt: Date(), trigger: "auto_draft_checkpoint"
