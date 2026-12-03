@@ -14338,20 +14338,11 @@ final class AppState: ObservableObject {
             snapshotKind: .completed,
             snapshotID: snapshotID
         )
-        let item = SnapshotUploadRetryWorkItem(
-            snapshotID: snapshotID,
-            organizationID: orgID,
-            propertyID: propertyID,
-            sessionID: sessionID,
-            snapshotKind: SessionSnapshotKind.completed.rawValue,
-            trigger: "auto_completed_sealed_archive:\(triggerSource)",
-            triggerSource: triggerSource,
-            archivePath: resolvedArchivePath,
-            storageBucket: sessionSnapshotStorageBucket,
-            storagePath: storagePath,
-            generatedAt: attemptedAt,
-            sourceDeviceID: currentDeviceIdentifier(),
-            idempotencyKey: SessionSnapshotCheckpointIdentity.key(session: session, triggerSource: triggerSource)
+        let item = SessionSnapshotUploadRetryItemFactory.forCompletedSession(
+            session, orgID: orgID, triggerSource: triggerSource,
+            archivePath: resolvedArchivePath, storageBucket: sessionSnapshotStorageBucket,
+            storagePath: storagePath, snapshotID: snapshotID,
+            generatedAt: attemptedAt, sourceDeviceID: currentDeviceIdentifier()
         )
         let queuedItem: SnapshotUploadRetryWorkItem
         do {
@@ -14983,22 +14974,11 @@ final class AppState: ObservableObject {
                 continue
             }
 
-            let item = SnapshotUploadRetryWorkItem(
-                snapshotID: record.snapshotID,
-                organizationID: record.organizationID,
-                propertyID: record.propertyID,
-                sessionID: record.sessionID,
-                snapshotKind: record.snapshotKind,
-                trigger: record.trigger,
-                triggerSource: record.triggerSource,
-                archivePath: archivePath,
+            let item = SessionSnapshotUploadRetryItemFactory.fromStatusRecord(
+                record, archivePath: archivePath,
                 storageBucket: sessionSnapshotStorageBucket,
-                storagePath: record.storagePath,
-                generatedAt: record.generatedAt,
                 sourceDeviceID: availability.originatingDeviceID ?? currentDeviceIdentifier(),
-                idempotencyKey: record.idempotencyKey,
-                createdAt: record.generatedAt,
-                updatedAt: now
+                recoveredAt: now
             )
 
             do {
@@ -59627,20 +59607,11 @@ final class AppState: ObservableObject {
             snapshotKind: .completed,
             snapshotID: snapshotID
         )
-        let item = SnapshotUploadRetryWorkItem(
-            snapshotID: snapshotID,
-            organizationID: orgID,
-            propertyID: propertyID,
-            sessionID: sessionID,
-            snapshotKind: SessionSnapshotKind.completed.rawValue,
-            trigger: "auto_completed_sealed_archive:\(triggerSource)",
-            triggerSource: triggerSource,
-            archivePath: archivePath,
-            storageBucket: sessionSnapshotStorageBucket,
-            storagePath: storagePath,
-            generatedAt: generatedAt,
-            sourceDeviceID: currentDeviceIdentifier(),
-            idempotencyKey: SessionSnapshotCheckpointIdentity.key(session: session, triggerSource: triggerSource)
+        let item = SessionSnapshotUploadRetryItemFactory.forCompletedSession(
+            session, orgID: orgID, triggerSource: triggerSource,
+            archivePath: archivePath, storageBucket: sessionSnapshotStorageBucket,
+            storagePath: storagePath, snapshotID: snapshotID,
+            generatedAt: generatedAt, sourceDeviceID: currentDeviceIdentifier()
         )
 
         do {
