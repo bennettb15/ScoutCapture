@@ -762,14 +762,7 @@ final class AppState: ObservableObject {
         var sessionProfileUnknown: Int = 0
     }
 
-    enum DiagnosticErrorCategory: String, Equatable {
-        case authOrRLS = "auth_or_rls"
-        case network
-        case conflict
-        case duplicate
-        case localIO = "local_io"
-        case unknown
-    }
+    typealias DiagnosticErrorCategory = OfflineDiagnosticErrorCategory
 
     struct DiagnosticErrorSnapshot: Equatable {
         let category: DiagnosticErrorCategory
@@ -1693,13 +1686,7 @@ final class AppState: ObservableObject {
         let acknowledgementSource: String?
     }
 
-    enum QueueDebtClassification: String, CaseIterable, Equatable {
-        case staleRLSPropertyUpsert = "stale_rls_property_upsert"
-        case staleRLSSessionParentProperty = "stale_rls_session_parent_property"
-        case retryCandidate = "retry_candidate"
-        case manualReview = "manual_review"
-        case unknown
-    }
+    typealias QueueDebtClassification = OfflineQueueDebtClassification
 
     enum DivergenceDebtClassification: String, CaseIterable, Equatable {
         case historicalRemoteOnly = "historical_remote_only"
@@ -13038,7 +13025,7 @@ final class AppState: ObservableObject {
         let category = item.lastError
             .map { Self.diagnosticErrorCategory(for: NSError(domain: "ScoutCapture.QueueDebt", code: 0, userInfo: [NSLocalizedDescriptionKey: $0])) }
             ?? .unknown
-        let classification = queueDebtClassification(
+        let classification = OfflineQueueDebtClassifier.classify(
             operation: item.operation,
             lastErrorCategory: category,
             lastErrorMessage: lastErrorMessage,
@@ -13067,33 +13054,6 @@ final class AppState: ObservableObject {
             acknowledgedClassification: item.acknowledgedClassification,
             acknowledgementSource: item.acknowledgementSource
         )
-    }
-
-    private func queueDebtClassification(
-        operation: String,
-        lastErrorCategory: DiagnosticErrorCategory,
-        lastErrorMessage: String?,
-        payloadSummary: QueueDebtPayloadSummary
-    ) -> QueueDebtClassification {
-        let normalizedError = (lastErrorMessage ?? "").lowercased()
-        let isRLSFailure = lastErrorCategory == .authOrRLS ||
-            normalizedError.contains("row-level security") ||
-            normalizedError.contains("row level security") ||
-            normalizedError.contains("rls")
-        if operation == "upsert_property", isRLSFailure {
-            return .staleRLSPropertyUpsert
-        }
-        if operation == "upsert_session", isRLSFailure,
-           normalizedError.contains("properties") {
-            return .staleRLSSessionParentProperty
-        }
-        if lastErrorCategory == .network {
-            return .retryCandidate
-        }
-        if payloadSummary.decodeError != nil {
-            return .unknown
-        }
-        return .manualReview
     }
 
     private func validateHistoricalQueueDebtAcknowledgement(
