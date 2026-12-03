@@ -10468,28 +10468,10 @@ extension ContentView {
         }
 
         private func baselineGuidedTemplateKeys(propertyID: UUID) -> Set<String> {
-            guard let baselineSessionID = appState.selectedProperty?.baselineSessionID else { return [] }
-            let sessions = appState.cameraLocalSessions(propertyID: propertyID)
-            let baselineSession = sessions.first(where: { $0.id == baselineSessionID })
-            let start = baselineSession?.startedAt ?? .distantPast
-            let end = baselineSession?.endedAt ?? .distantFuture
-            let guided = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
-            var keys = Set<String>()
-            for item in guided {
-                guard let key = GalleryChecklistKey.make(
-                    building: item.building,
-                    elevation: item.targetElevation,
-                    detailType: item.detailType,
-                    angleIndex: item.angleIndex
-                ) else { continue }
-                let hasReference = !(item.referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-                    || !(item.referenceImageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-                let capturedInBaseline = (item.shot?.capturedAt ?? .distantPast) >= start && (item.shot?.capturedAt ?? .distantPast) <= end
-                if hasReference || capturedInBaseline {
-                    keys.insert(key)
-                }
-            }
-            return keys
+            GalleryBaselineGuidedKeysUseCase(reader: appState).keys(
+                propertyID: propertyID,
+                baselineSessionID: appState.selectedProperty?.baselineSessionID
+            )
         }
 
         private func baselineFlaggedTemplateKeys(propertyID: UUID) -> Set<String> {
