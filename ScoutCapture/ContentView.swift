@@ -6174,7 +6174,6 @@ extension ContentView {
                                 if noteAtCapture.isEmpty && !isPunchlistVisitSession {
                                     createGuidedAngleFromCaptureIfNeeded(
                                         with: shot,
-                                        referenceImagePath: referenceImagePath,
                                         preferredAngleIndex: reservedAngleIndexAtCapture
                                     )
                                 } else {
@@ -7353,65 +7352,32 @@ extension ContentView {
 
     private func createGuidedAngleFromCaptureIfNeeded(
         with shot: Shot,
-        referenceImagePath: String?,
         preferredAngleIndex: Int?
     ) {
         guard let propertyID = appState.selectedPropertyID else { return }
-
-        let building = selectedBuilding.trimmingCharacters(in: .whitespacesAndNewlines)
-        let elevationValue = elevation.trimmingCharacters(in: .whitespacesAndNewlines)
-        let detailTypeValue = currentDetailType.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !building.isEmpty, !elevationValue.isEmpty, !detailTypeValue.isEmpty else { return }
-
         do {
-            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-
-            let matching = allGuidedShots.filter {
-                GuidedAnglePolicy.normalizePart($0.building) == GuidedAnglePolicy.normalizePart(building) &&
-                GuidedAnglePolicy.normalizePart($0.targetElevation) == GuidedAnglePolicy.normalizePart(elevationValue) &&
-                GuidedAnglePolicy.normalizePart($0.detailType) == GuidedAnglePolicy.normalizePart(detailTypeValue)
-            }
-
-            let nextAngle = max(
-                1,
-                preferredAngleIndex ?? ((matching.map { max(1, $0.angleIndex ?? 1) }.max() ?? 0) + 1)
-            )
-            let contextTitle = guidedContextLabel(building: building, elevation: elevationValue, detailType: detailTypeValue)
-
-            let guided = GuidedShot(
-                title: contextTitle,
-                building: building,
-                targetElevation: elevationValue,
-                detailType: detailTypeValue,
-                angleIndex: nextAngle,
-                referenceImageLocalIdentifier: nil,
-                referenceImagePath: nil,
+            guard let result = try GuidedNewAngleUseCase(store: appState).create(
+                propertyID: propertyID,
+                sessionID: appState.activeCaptureTarget()?.sessionID,
                 shot: shot,
-                isCompleted: true
-            )
-            allGuidedShots.append(guided)
-            let normalizedGuidedShots = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
-            guidedShots = visibleGuidedShots(from: normalizedGuidedShots)
+                building: selectedBuilding,
+                elevation: elevation,
+                detailType: currentDetailType,
+                preferredAngleIndex: preferredAngleIndex
+            ) else { return }
+            guidedShots = visibleGuidedShots(from: result.rows)
             retiredGuidedShots = restorableRetiredGuidedShots(
-                from: normalizedGuidedShots,
+                from: result.rows,
                 propertyID: propertyID
             )
             if let localIdentifier = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
                !localIdentifier.isEmpty {
-                guidedResolvedThumbnailPathByID[guided.id] = localIdentifier
+                guidedResolvedThumbnailPathByID[result.created.id] = localIdentifier
             }
             activeSessionShotIDs.insert(shot.id)
         } catch {
             // Keep capture resilient if guided persistence fails.
         }
-    }
-
-    private func guidedContextLabel(building: String, elevation: String, detailType: String) -> String {
-        Self.conciseContextLabel(
-            building: building,
-            elevation: elevation,
-            detailType: detailType
-        )
     }
 
     private func activeFlaggedObservationsForGuidedSuppression(propertyID: UUID) -> [Observation] {
