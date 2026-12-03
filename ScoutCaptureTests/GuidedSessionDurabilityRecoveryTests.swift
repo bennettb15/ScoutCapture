@@ -63,8 +63,44 @@ private final class RecordingCameraShotLifecycleStore: ShotLifecycleStoring {
     }
 }
 
+private final class RecordingGuidedReferenceImageStore: GuidedReferenceImageStoring {
+    private(set) var savedID: UUID?
+    private(set) var savedData: Data?
+
+    func saveJPEG(_ data: Data, guidedShotID: UUID) throws -> URL {
+        savedID = guidedShotID
+        savedData = data
+        return URL(fileURLWithPath: "/injected/guided.jpg")
+    }
+}
+
 @MainActor
 final class GuidedSessionDurabilityRecoveryTests: XCTestCase {
+    func testGuidedReferenceJPEGUsesStoragePort() throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("GuidedReferenceJPEG-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalStore(testStorageRootURL: root)
+        let guidedID = UUID()
+        let jpeg = Data([0xff, 0xd8, 0xff, 0xd9])
+
+        let saved = try LocalGuidedReferenceImageStore(store: store)
+            .saveJPEG(jpeg, guidedShotID: guidedID)
+        XCTAssertEqual(saved.lastPathComponent, "\(guidedID.uuidString).jpg")
+        XCTAssertEqual(try Data(contentsOf: saved), jpeg)
+
+        let injected = RecordingGuidedReferenceImageStore()
+        let app = AppState(
+            localStore: store, guidedReferenceImageStore: injected,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        let injectedURL = try app.cameraSaveGuidedReferenceJPEG(jpeg, guidedShotID: guidedID)
+        XCTAssertEqual(injectedURL.path, "/injected/guided.jpg")
+        XCTAssertEqual(injected.savedID, guidedID)
+        XCTAssertEqual(injected.savedData, jpeg)
+    }
+
     func testCameraGuidedLifecycleUsesInjectedStore() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("CameraGuidedLifecycle-\(UUID().uuidString)", isDirectory: true)

@@ -12731,21 +12731,7 @@ extension ContentView {
     private func writeGuidedReferenceImage(data: Data, guidedShotID: UUID) -> String? {
         guard let image = UIImage(data: data) else { return nil }
         guard let jpeg = image.jpegData(compressionQuality: 0.60) else { return nil }
-
-        let fileManager = FileManager.default
-        let base = localStore.rootURL()
-        let referencesDir = base.appendingPathComponent("guided-references", isDirectory: true)
-        let fileURL = referencesDir.appendingPathComponent("\(guidedShotID.uuidString).jpg")
-
-        do {
-            if !fileManager.fileExists(atPath: referencesDir.path) {
-                try fileManager.createDirectory(at: referencesDir, withIntermediateDirectories: true)
-            }
-            try jpeg.write(to: fileURL, options: .atomic)
-            return fileURL.path
-        } catch {
-            return nil
-        }
+        return try? appState.cameraSaveGuidedReferenceJPEG(jpeg, guidedShotID: guidedShotID).path
     }
 
     private func refreshLinkedIssuePhotos(for shot: Shot, propertyID: UUID) {

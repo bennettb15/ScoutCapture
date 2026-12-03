@@ -5940,6 +5940,10 @@ final class AppState: ObservableObject {
     private var capturedShotMetadataWriter: any CapturedShotMetadataWriting {
         capturedShotMetadataWriterOverride ?? localRepositoryComposition.capturedShotMetadataWriter
     }
+    private let guidedReferenceImageStoreOverride: (any GuidedReferenceImageStoring)?
+    private var guidedReferenceImageStore: any GuidedReferenceImageStoring {
+        guidedReferenceImageStoreOverride ?? localRepositoryComposition.guidedReferenceImageStore
+    }
     private let shotStorageMetadataWriterOverride: (any ShotStorageMetadataWriting)?
     private var shotStorageMetadataWriter: any ShotStorageMetadataWriting {
         shotStorageMetadataWriterOverride ?? localRepositoryComposition.shotStorageMetadataWriter
@@ -6343,6 +6347,10 @@ final class AppState: ObservableObject {
         try guidedShotRepository.save(shots, propertyID: propertyID)
     }
 
+    func cameraSaveGuidedReferenceJPEG(_ data: Data, guidedShotID: UUID) throws -> URL {
+        try guidedReferenceImageStore.saveJPEG(data, guidedShotID: guidedShotID)
+    }
+
     func cameraRetireGuidedShot(
         propertyID: UUID, sessionID: UUID, guidedShotID: UUID,
         reason: String, retiredByUserID: UUID?
@@ -6552,6 +6560,7 @@ final class AppState: ObservableObject {
         localDataLifecycle: (any LocalDataLifecycleManaging)? = nil,
         issueHistoryExportMapper: any IssueHistoryExportMapping = IssueHistoryExportMapper(),
         capturedShotMetadataWriter: (any CapturedShotMetadataWriting)? = nil,
+        guidedReferenceImageStore: (any GuidedReferenceImageStoring)? = nil,
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         pendingExportDataPreparer: (any PendingExportDataPreparing)? = nil,
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
@@ -6667,6 +6676,7 @@ final class AppState: ObservableObject {
         self.localDataLifecycleOverride = localDataLifecycle
         self.issueHistoryExportMapper = issueHistoryExportMapper
         self.capturedShotMetadataWriterOverride = capturedShotMetadataWriter
+        self.guidedReferenceImageStoreOverride = guidedReferenceImageStore
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.pendingExportDataPreparerOverride = pendingExportDataPreparer
         self.shotLifecycleStoreOverride = shotLifecycleStore
