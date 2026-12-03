@@ -21,6 +21,7 @@ struct ReportPhotoViewer: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appState: AppState
     private var lifecycleStore: any ShotLifecycleStoring { appState.makeShotLifecycleStore() }
+    private var shotMetadataMutationSyncer: any ShotMetadataMutationSyncing { appState }
 
     // Physical device orientation (UI is portrait locked, we rotate the content ourselves)
     @State private var lastValidOrientation: UIDeviceOrientation = .portrait
@@ -620,7 +621,7 @@ struct ReportPhotoViewer: View {
                 retiredByUserID: appState.authenticatedSupabaseUser?.id
             )
             retireMatchingGuidedItemIfNeeded(for: shot, reason: reason)
-            appState.scheduleShotMetadataSupabaseWriteIfNeeded(
+            shotMetadataMutationSyncer.scheduleShotMetadataMutationSync(
                 propertyID: shot.propertyID,
                 sessionID: shot.sessionID,
                 shotID: shot.shotID,
@@ -645,7 +646,7 @@ struct ReportPhotoViewer: View {
                 shotID: shot.shotID
             )
             restoreMatchingGuidedItemIfNeeded(for: shot)
-            appState.scheduleShotMetadataSupabaseWriteIfNeeded(
+            shotMetadataMutationSyncer.scheduleShotMetadataMutationSync(
                 propertyID: shot.propertyID,
                 sessionID: shot.sessionID,
                 shotID: shot.shotID,

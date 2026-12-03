@@ -8845,7 +8845,8 @@ extension ContentView {
 
             if let shotID = persisted.linkedShotID {
                 DispatchQueue.main.async {
-                    state.scheduleShotMetadataSupabaseWriteIfNeeded(
+                    let metadataSyncer: any ShotMetadataMutationSyncing = state
+                    metadataSyncer.scheduleShotMetadataMutationSync(
                         propertyID: propertyID,
                         sessionID: sessionID,
                         shotID: shotID,
