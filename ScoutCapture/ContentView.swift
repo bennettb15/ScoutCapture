@@ -1841,22 +1841,13 @@ struct ContentView: View {
     }
 
     private static func shortElevationLabel(_ value: String?) -> String {
-        let raw = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let lower = raw.lowercased()
-        if lower.contains("north") { return "N" }
-        if lower.contains("south") { return "S" }
-        if lower.contains("east") { return "E" }
-        if lower.contains("west") { return "W" }
-        return raw
+        CaptureContextLabel.shortElevation(value)
     }
 
     static func conciseContextLabel(building: String?, elevation: String?, detailType: String?) -> String {
-        let buildingPart = (building ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let elevationPart = shortElevationLabel(elevation)
-        let detailPart = (detailType ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return [buildingPart, elevationPart, detailPart]
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        CaptureContextLabel.concise(
+            building: building, elevation: elevation, detailType: detailType
+        )
     }
 
     static func observationCurrentReasonText(_ observation: Observation) -> String? {
@@ -8092,21 +8083,14 @@ extension ContentView {
         guard let captureTarget = appState.activeCaptureTarget() else { return }
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
-        let trimmed = detailLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
 
         do {
             var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
-            allGuidedShots[idx].detailType = trimmed
-            let recomputed = Self.conciseContextLabel(
-                building: allGuidedShots[idx].building,
-                elevation: allGuidedShots[idx].targetElevation,
-                detailType: trimmed
-            )
-            allGuidedShots[idx].title = recomputed.isEmpty ? trimmed : recomputed
-            allGuidedShots[idx].labelEditedAt = Date()
-            allGuidedShots[idx].labelEditedInSessionID = sessionID
+            guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }),
+                  let updated = GuidedShotLabelEditPolicy.update(
+                    allGuidedShots[idx], detailLabel: detailLabel, sessionID: sessionID
+                  ) else { return }
+            allGuidedShots[idx] = updated
 
             _ = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
             refreshGuidedShots()
