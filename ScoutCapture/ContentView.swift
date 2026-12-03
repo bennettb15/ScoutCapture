@@ -6970,12 +6970,11 @@ extension ContentView {
             isGuided = true
         }
 
-        if let propertyObservations = try? appState.cameraObservations(propertyID: propertyID),
-           let observation = propertyObservations.first(where: { obs in
-               obs.id == flaggedObservationIDAtCapture ||
-               obs.linkedShotID == shot.id ||
-               obs.shots.contains(where: { $0.id == shot.id })
-           }) {
+        if let observation = CapturedIssueObservationUseCase(reader: appState).observation(
+            propertyID: propertyID,
+            shotID: shot.id,
+            armedObservationID: flaggedObservationIDAtCapture
+        ) {
             isFlagged = true
             issueID = observation.id
             if let observationPriority = observation.priority {
