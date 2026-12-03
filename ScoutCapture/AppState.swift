@@ -9374,14 +9374,14 @@ final class AppState: ObservableObject {
             }
         }
         do {
-            if let persistedProperty = try propertyCacheStore.fetchProperties().first(where: { $0.id == propertyID }),
-               persistedProperty.orgId != orgID {
-                _ = try propertyCatalogWriter.repairPropertyOrgIDForSessionSnapshotValidation(
-                    propertyID: propertyID,
-                    canonicalOrgID: orgID,
-                    organizationName: activeOrganization?.name ?? "Remote Organization"
-                )
-            }
+            try DraftCheckpointPropertyOrgRepairUseCase(
+                propertyCacheStore: propertyCacheStore,
+                propertyCatalogWriter: propertyCatalogWriter
+            ).repairIfNeeded(
+                propertyID: propertyID,
+                canonicalOrganizationID: orgID,
+                organizationName: activeOrganization?.name ?? "Remote Organization"
+            )
             metadata = try DraftCheckpointMetadataRepairUseCase(
                 sessionFileReader: snapshotSessionFileReader,
                 sessionFileLocator: sessionFileLocator,
