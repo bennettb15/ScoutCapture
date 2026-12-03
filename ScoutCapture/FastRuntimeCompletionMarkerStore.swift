@@ -1,7 +1,7 @@
 import Foundation
 
 /// Stores the user's completion intent so upload can resume after interruption.
-protocol FastRuntimeCompletionMarkerStoring {
+protocol FastRuntimeCompletionMarkerStoring: Sendable {
     func exists(at root: URL) -> Bool
     func loadDate(at root: URL) -> Date?
     func saveDate(_ date: Date, at root: URL)

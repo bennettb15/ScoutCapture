@@ -40590,6 +40590,7 @@ final class AppState: ObservableObject {
         let sessionCatalogReader = sessionCatalogReader
         let sessionMetadataReader = sessionMetadataReader
         let sessionFileLocator = sessionFileLocator
+        let completionMarkerStore = fastRuntimeCompletionMarkerStore
         let snapshotUploadWorkStore = snapshotUploadWorkStore
         let cloudStatusBySessionID = sessionSnapshotCloudStatusBySessionID
         let propertyStatusByPropertyID = propertyStatusByPropertyID
@@ -40604,6 +40605,7 @@ final class AppState: ObservableObject {
             sessionCatalogReader: sessionCatalogReader,
             sessionMetadataReader: sessionMetadataReader,
             sessionFileLocator: sessionFileLocator,
+            completionMarkerStore: completionMarkerStore,
             snapshotUploadWorkStore: snapshotUploadWorkStore,
             cloudStatusBySessionID: cloudStatusBySessionID,
             propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40623,6 +40625,7 @@ final class AppState: ObservableObject {
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
+        completionMarkerStore: any FastRuntimeCompletionMarkerStoring,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40640,6 +40643,7 @@ final class AppState: ObservableObject {
                     sessionCatalogReader: sessionCatalogReader,
                     sessionMetadataReader: sessionMetadataReader,
                     sessionFileLocator: sessionFileLocator,
+                    completionMarkerStore: completionMarkerStore,
                     snapshotUploadWorkStore: snapshotUploadWorkStore,
                     cloudStatusBySessionID: cloudStatusBySessionID,
                     propertyStatusByPropertyID: propertyStatusByPropertyID,
@@ -40660,6 +40664,7 @@ final class AppState: ObservableObject {
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
+        completionMarkerStore: any FastRuntimeCompletionMarkerStoring,
         snapshotUploadWorkStore: any SnapshotUploadWorkStoring,
         cloudStatusBySessionID existingCloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
@@ -40693,6 +40698,7 @@ final class AppState: ObservableObject {
                 sessionCatalogReader: sessionCatalogReader,
                 sessionMetadataReader: sessionMetadataReader,
                 sessionFileLocator: sessionFileLocator,
+                completionMarkerStore: completionMarkerStore,
                 cloudStatusBySessionID: cloudStatusBySessionID,
                 propertyStatusByPropertyID: propertyStatusByPropertyID,
                 statusRecords: noZIPStatusRecords,
@@ -40718,6 +40724,7 @@ final class AppState: ObservableObject {
         sessionCatalogReader: any SessionCatalogReading,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
+        completionMarkerStore: any FastRuntimeCompletionMarkerStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus],
         propertyStatusByPropertyID: [UUID: PropertyStatusRecord],
         statusRecords: [SnapshotUploadStatusRecord],
@@ -40736,6 +40743,7 @@ final class AppState: ObservableObject {
             in: sessions,
             sessionMetadataReader: sessionMetadataReader,
             sessionFileLocator: sessionFileLocator,
+            completionMarkerStore: completionMarkerStore,
             cloudStatusBySessionID: cloudStatusBySessionID
         )
         let pendingSession = activeSessions
@@ -41286,7 +41294,11 @@ final class AppState: ObservableObject {
            currentSession.propertyID == propertyID,
            currentSession.status == .draft,
            !isFinalSession(currentSession),
-           !Self.fastRuntimeCompletionWasRequested(propertyID: propertyID, sessionID: currentSession.id) {
+           !Self.fastRuntimeCompletionWasRequested(
+                propertyID: propertyID,
+                sessionID: currentSession.id,
+                markerStore: fastRuntimeCompletionMarkerStore
+           ) {
             return currentSession.id
         }
         if let draft = canonicalDraftSession(for: propertyID, requireCaptures: true) {
@@ -46835,7 +46847,11 @@ final class AppState: ObservableObject {
     }
 
     private func fastRuntimeDraftSessionWasFinalized(propertyID: UUID, sessionID: UUID) -> Bool {
-        if Self.fastRuntimeCompletionWasRequested(propertyID: propertyID, sessionID: sessionID) {
+        if Self.fastRuntimeCompletionWasRequested(
+            propertyID: propertyID,
+            sessionID: sessionID,
+            markerStore: fastRuntimeCompletionMarkerStore
+        ) {
             return true
         }
         if let status = propertyStatusByPropertyID[propertyID] {
@@ -60237,6 +60253,7 @@ final class AppState: ObservableObject {
         in sessions: [Session],
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
+        completionMarkerStore: any FastRuntimeCompletionMarkerStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Session? {
         sessions
@@ -60245,6 +60262,7 @@ final class AppState: ObservableObject {
                     $0,
                     sessionMetadataReader: sessionMetadataReader,
                     sessionFileLocator: sessionFileLocator,
+                    completionMarkerStore: completionMarkerStore,
                     cloudStatusBySessionID: cloudStatusBySessionID
                 )
             }
@@ -60256,6 +60274,7 @@ final class AppState: ObservableObject {
         _ session: Session,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
+        completionMarkerStore: any FastRuntimeCompletionMarkerStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Bool {
         session.deletedAt == nil &&
@@ -60266,6 +60285,7 @@ final class AppState: ObservableObject {
                 session,
                 sessionMetadataReader: sessionMetadataReader,
                 sessionFileLocator: sessionFileLocator,
+                completionMarkerStore: completionMarkerStore,
                 cloudStatusBySessionID: cloudStatusBySessionID
             ) &&
             sessionHasCaptures(session, sessionMetadataReader: sessionMetadataReader, sessionFileLocator: sessionFileLocator)
@@ -60280,24 +60300,30 @@ final class AppState: ObservableObject {
             session.firstDeliveredAt != nil
     }
 
-    private static func fastRuntimeCompletionWasRequested(propertyID: UUID, sessionID: UUID) -> Bool {
+    private static func fastRuntimeCompletionWasRequested(
+        propertyID: UUID,
+        sessionID: UUID,
+        markerStore: any FastRuntimeCompletionMarkerStoring
+    ) -> Bool {
         let stableRoot = try? stableFastRuntimeDraftRoot(propertyID: propertyID, sessionID: sessionID)
         let tempRoot = fastRuntimePrototypeTempRootURL()
             .appendingPathComponent(propertyID.uuidString, isDirectory: true)
             .appendingPathComponent(sessionID.uuidString, isDirectory: true)
-        return [stableRoot, tempRoot].compactMap { $0 }.contains { root in
-            FileManager.default.fileExists(atPath: root
-                .appendingPathComponent("Metadata/complete-requested-at.json", isDirectory: false).path)
-        }
+        return [stableRoot, tempRoot].compactMap { $0 }.contains { markerStore.exists(at: $0) }
     }
 
     private static func sessionHasFinalLocalStateEvidence(
         _ session: Session,
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating,
+        completionMarkerStore: any FastRuntimeCompletionMarkerStoring,
         cloudStatusBySessionID: [UUID: SessionSnapshotCloudStatus]
     ) -> Bool {
-        if fastRuntimeCompletionWasRequested(propertyID: session.propertyID, sessionID: session.id) {
+        if fastRuntimeCompletionWasRequested(
+            propertyID: session.propertyID,
+            sessionID: session.id,
+            markerStore: completionMarkerStore
+        ) {
             return true
         }
         if let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id),
@@ -60781,7 +60807,11 @@ final class AppState: ObservableObject {
     }
 
     private func sessionHasFinalLocalStateEvidence(_ session: Session) -> Bool {
-        if Self.fastRuntimeCompletionWasRequested(propertyID: session.propertyID, sessionID: session.id) {
+        if Self.fastRuntimeCompletionWasRequested(
+            propertyID: session.propertyID,
+            sessionID: session.id,
+            markerStore: fastRuntimeCompletionMarkerStore
+        ) {
             return true
         }
         if let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id),
