@@ -14724,7 +14724,7 @@ extension ContentView {
 
             let persisted = try appState.cameraUpdateObservation(updated)
             do {
-                _ = try localStore.syncFlaggedObservationUpdateToSessionMetadata(
+                try appState.cameraSyncFlaggedObservationToSessionMetadata(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     observation: persisted,
@@ -14829,7 +14829,7 @@ extension ContentView {
 
             let persisted = try appState.cameraUpdateObservation(updated)
             do {
-                _ = try localStore.syncFlaggedObservationUpdateToSessionMetadata(
+                try appState.cameraSyncFlaggedObservationToSessionMetadata(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     observation: persisted,
@@ -14888,7 +14888,7 @@ extension ContentView {
 
             let persisted = try appState.cameraUpdateObservation(updated)
             do {
-                _ = try localStore.syncFlaggedObservationUpdateToSessionMetadata(
+                try appState.cameraSyncFlaggedObservationToSessionMetadata(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     observation: persisted,
@@ -15402,7 +15402,7 @@ extension ContentView {
             )
             let persisted = try appState.cameraUpdateObservation(updated)
             do {
-                _ = try localStore.syncFlaggedObservationUpdateToSessionMetadata(
+                try appState.cameraSyncFlaggedObservationToSessionMetadata(
                     propertyID: propertyID,
                     sessionID: sessionID,
                     observation: persisted,

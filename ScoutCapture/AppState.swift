@@ -6273,6 +6273,19 @@ final class AppState: ObservableObject {
         )
     }
 
+    func cameraSyncFlaggedObservationToSessionMetadata(
+        propertyID: UUID, sessionID: UUID, observation: Observation,
+        shotID: UUID?, trade: String?, activeCaptureKind: String,
+        updatedAt: Date = Date()
+    ) throws {
+        try sessionMetadataWriter.syncFlaggedObservationUpdateToSessionMetadata(
+            propertyID: propertyID, sessionID: sessionID,
+            observation: observation, shotID: shotID,
+            trade: trade, activeCaptureKind: activeCaptureKind,
+            updatedAt: updatedAt
+        )
+    }
+
     func cameraPersistCapturedShot(
         _ shot: ShotMetadata, propertyID: UUID, sessionID: UUID,
         captureProfile: CaptureProfile, replaceGuidedKey: Bool

@@ -6,6 +6,7 @@ private final class RecordingSessionMetadataWriter: SessionMetadataWriting {
     private let lock = NSLock()
     private var ensuredSessionIDs: [UUID] = []
     private var savedProfiles: [String?] = []
+    private var syncedIssueIDs: [UUID] = []
 
     init(store: LocalStore) { self.store = store }
 
@@ -27,6 +28,9 @@ private final class RecordingSessionMetadataWriter: SessionMetadataWriting {
         propertyID: UUID, sessionID: UUID, observation: Observation, shotID: UUID?,
         trade: String?, activeCaptureKind: String, updatedAt: Date
     ) throws {
+        lock.lock()
+        syncedIssueIDs.append(observation.id)
+        lock.unlock()
         _ = try store.syncFlaggedObservationUpdateToSessionMetadata(
             propertyID: propertyID, sessionID: sessionID, observation: observation,
             shotID: shotID, trade: trade, activeCaptureKind: activeCaptureKind, updatedAt: updatedAt
@@ -46,6 +50,11 @@ private final class RecordingSessionMetadataWriter: SessionMetadataWriting {
     func saveCount() -> Int {
         lock.lock(); defer { lock.unlock() }
         return savedProfiles.count
+    }
+
+    func didSyncIssue(_ issueID: UUID) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return syncedIssueIDs.contains(issueID)
     }
 }
 
@@ -131,6 +140,16 @@ final class SessionMetadataWriterTests: XCTestCase {
         XCTAssertEqual(writer.saveCount(), cameraSaveCount + 1)
         let metadata = try localStore.loadSessionMetadata(propertyID: property.id, sessionID: started.id)
         XCTAssertEqual(metadata.captureProfile, CaptureProfile.commercial.rawValue)
+        let issue = Observation(propertyID: property.id, statement: "Camera issue sync")
+        try app.cameraSyncFlaggedObservationToSessionMetadata(
+            propertyID: property.id, sessionID: started.id, observation: issue,
+            shotID: nil, trade: "Masonry", activeCaptureKind: "follow_up_capture"
+        )
+        XCTAssertTrue(writer.didSyncIssue(issue.id))
+        XCTAssertTrue(
+            try localStore.loadSessionMetadata(propertyID: property.id, sessionID: started.id)
+                .issues.contains(where: { $0.issueID == issue.id })
+        )
         let readsBeforeViewer = reader.loadCount()
         XCTAssertEqual(app.photoViewerShotMetadata(propertyID: property.id, sessionID: started.id).count,
                        metadata.shots.count)
