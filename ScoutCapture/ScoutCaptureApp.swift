@@ -2044,7 +2044,7 @@ struct SessionHubView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Edit Contact") {
+            Button("Edit Contact and Property") {
                 editContactProperty = property
             }
             if property.isArchived {
@@ -5424,7 +5424,7 @@ private struct PropertyListTableView: UIViewRepresentable {
             let property = row.property
             return UIContextMenuConfiguration(identifier: property.id.uuidString as NSString, previewProvider: nil) { [weak self] _ in
                 guard let self else { return nil }
-                let edit = UIAction(title: "Edit Contact", image: UIImage(systemName: "person.crop.circle")) { _ in
+                let edit = UIAction(title: "Edit Contact and Property", image: UIImage(systemName: "person.crop.circle")) { _ in
                     self.onEditContact(property)
                 }
                 let retryUpload = UIAction(title: "Retry Upload", image: UIImage(systemName: "arrow.clockwise.icloud")) { _ in
@@ -6317,6 +6317,18 @@ private struct EditContactSheet: View {
     @State private var phoneInput: String = ""
     @State private var showContactPicker: Bool = false
     @State private var showPendingExportRenameConfirm: Bool = false
+    @StateObject private var addressAutocomplete = AddressAutocompleteModel(resultTypes: .address)
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable {
+        case clientName, phone, email, propertyName, streetAddress, city, state, zipCode
+    }
+
+    private var hasAddressResults: Bool {
+        focusedField == .streetAddress &&
+        !addressAutocomplete.completions.isEmpty &&
+        !streetAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     private let addOrganizationToken = "__add_new_organization__"
 
     private var buttonFill: Color {
@@ -6352,7 +6364,9 @@ private struct EditContactSheet: View {
 
                 Spacer(minLength: 0)
 
-                Text("Edit Property")
+                Text("Edit Contact and Property")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(buttonLabel)
 
@@ -6373,87 +6387,135 @@ private struct EditContactSheet: View {
             .padding(.bottom, 8)
             .background(Color(uiColor: .systemBackground))
 
-            Form {
-                Section("Organization") {
-                    Picker("Organization", selection: organizationSelectionToken) {
-                        ForEach(appState.organizationSelectionOptions) { organization in
-                            Text(organization.name)
-                                .tag(organization.id.uuidString)
-                        }
-                        if !appState.requiresAuthentication {
-                            Text("Add new organization")
-                                .tag(addOrganizationToken)
+            ScrollViewReader { proxy in
+                Form {
+                    Section("Organization") {
+                        Picker("Organization", selection: organizationSelectionToken) {
+                            ForEach(appState.organizationSelectionOptions) { organization in
+                                Text(organization.name)
+                                    .tag(organization.id.uuidString)
+                            }
+                            if !appState.requiresAuthentication {
+                                Text("Add new organization")
+                                    .tag(addOrganizationToken)
+                            }
                         }
                     }
-                }
 
-                Section("Primary Contact") {
-                    HStack(spacing: 12) {
-                        TextField("Primary Contact Name", text: $clientName)
+                    Section("Primary Contact") {
+                        HStack(spacing: 12) {
+                            TextField("Primary Contact Name", text: $clientName)
+                                .textInputAutocapitalization(.words)
+                                .focused($focusedField, equals: .clientName)
+                                .submitLabel(.next)
+                                .onSubmit { focusedField = .phone }
+                                .id(Field.clientName)
+
+                            Button {
+                                showContactPicker = true
+                            } label: {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 20, weight: .semibold))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Choose saved contact")
+                        }
+
+                        TextField("Phone (optional)", text: $phoneInput)
+                            .keyboardType(.phonePad)
+                            .focused($focusedField, equals: .phone)
+                            .id(Field.phone)
+                            .onChange(of: phoneInput) { _, newValue in
+                                let digits = newValue.filter(\.isNumber)
+                                let limited = String(digits.prefix(15))
+                                let formatted = formatPhoneDisplay(limited)
+                                if formatted != phoneInput {
+                                    phoneInput = formatted
+                                }
+                            }
+
+                        TextField("Email (optional)", text: $clientEmail)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.emailAddress)
+                            .focused($focusedField, equals: .email)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .propertyName }
+                            .id(Field.email)
+                    }
+
+                    Section("Property") {
+                        TextField("Property name", text: $propertyName)
                             .textInputAutocapitalization(.words)
+                            .focused($focusedField, equals: .propertyName)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .streetAddress }
+                            .id(Field.propertyName)
 
-                        Button {
-                            showContactPicker = true
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 20, weight: .semibold))
+                        TextField("Address", text: $streetAddress)
+                            .textInputAutocapitalization(.words)
+                            .focused($focusedField, equals: .streetAddress)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .city }
+                            .onChange(of: streetAddress) { _, newValue in
+                                addressAutocomplete.update(query: newValue)
+                            }
+                            .id(Field.streetAddress)
+                        if hasAddressResults {
+                            ForEach(addressAutocomplete.completions, id: \.id) { completion in
+                                autocompleteRow(completion) {
+                                    selectAddressCompletion(completion)
+                                }
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Choose saved contact")
+
+                        TextField("City", text: $city)
+                            .textInputAutocapitalization(.words)
+                            .focused($focusedField, equals: .city)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .state }
+                            .id(Field.city)
+
+                        TextField("State", text: $state)
+                            .textInputAutocapitalization(.characters)
+                            .focused($focusedField, equals: .state)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .zipCode }
+                            .id(Field.state)
+                            .onChange(of: state) { _, newValue in
+                                let filtered = newValue.uppercased().filter(\.isLetter)
+                                let limited = String(filtered.prefix(2))
+                                if limited != state {
+                                    state = limited
+                                }
+                            }
+
+                        TextField("Zip Code", text: $zipCode)
+                            .keyboardType(.numberPad)
+                            .focused($focusedField, equals: .zipCode)
+                            .id(Field.zipCode)
+                            .onChange(of: zipCode) { _, newValue in
+                                let filtered = newValue.filter(\.isNumber)
+                                let limited = String(filtered.prefix(5))
+                                if limited != zipCode {
+                                    zipCode = limited
+                                }
+                            }
                     }
-
-                    TextField("Phone (optional)", text: $phoneInput)
-                        .keyboardType(.phonePad)
-                        .onChange(of: phoneInput) { _, newValue in
-                            let digits = newValue.filter(\.isNumber)
-                            let limited = String(digits.prefix(15))
-                            let formatted = formatPhoneDisplay(limited)
-                            if formatted != phoneInput {
-                                phoneInput = formatted
-                            }
-                        }
-
-                    TextField("Email (optional)", text: $clientEmail)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.emailAddress)
                 }
-
-                Section("Property") {
-                    TextField("Property name", text: $propertyName)
-                        .textInputAutocapitalization(.words)
-
-                    TextField("Address", text: $streetAddress)
-                        .textInputAutocapitalization(.words)
-
-                    TextField("City", text: $city)
-                        .textInputAutocapitalization(.words)
-
-                    TextField("State", text: $state)
-                        .textInputAutocapitalization(.characters)
-                        .onChange(of: state) { _, newValue in
-                            let filtered = newValue.uppercased().filter(\.isLetter)
-                            let limited = String(filtered.prefix(2))
-                            if limited != state {
-                                state = limited
-                            }
-                        }
-
-                    TextField("Zip Code", text: $zipCode)
-                        .keyboardType(.numberPad)
-                        .onChange(of: zipCode) { _, newValue in
-                            let filtered = newValue.filter(\.isNumber)
-                            let limited = String(filtered.prefix(5))
-                            if limited != zipCode {
-                                zipCode = limited
-                            }
-                        }
+                .scrollContentBackground(.hidden)
+                .background(Color(uiColor: .systemBackground))
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: focusedField) { _, newValue in
+                    guard let newValue else { return }
+                    scrollToField(newValue, with: proxy)
+                }
+                .onChange(of: addressAutocomplete.completions.count) { _, count in
+                    guard focusedField == .streetAddress, count > 0 else { return }
+                    scrollToField(.streetAddress, with: proxy)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemBackground))
         }
-        .ignoresSafeArea(edges: .bottom)
         .onAppear {
             loadFromProperty()
         }
@@ -6486,6 +6548,49 @@ private struct EditContactSheet: View {
                 contacts: selectedOrganizationContacts
             ) { contact in
                 apply(contact: contact)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func autocompleteRow(
+        _ completion: AddressAutocompleteModel.CompletionItem,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(completion.title)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !completion.subtitle.isEmpty {
+                    Text(completion.subtitle)
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func selectAddressCompletion(_ completion: AddressAutocompleteModel.CompletionItem) {
+        Task { @MainActor in
+            guard let components = await addressAutocomplete.resolve(completion: completion) else { return }
+            streetAddress = components.street
+            city = components.city
+            state = components.state
+            zipCode = components.zip
+            addressAutocomplete.clearResults()
+            focusedField = nil
+        }
+    }
+
+    private func scrollToField(_ field: Field, with proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                proxy.scrollTo(field, anchor: .center)
             }
         }
     }
