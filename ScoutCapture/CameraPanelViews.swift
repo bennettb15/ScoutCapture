@@ -203,7 +203,7 @@ struct ChecklistReclassifySheet: View {
 
         var elevationValue: String { rawValue }
 
-        var locationMode: ContentView.LocationMode {
+        var locationMode: CaptureLocationMode {
             self == .interior ? .interior : .exterior
         }
 
@@ -236,7 +236,7 @@ struct ChecklistReclassifySheet: View {
     @State private var selectedDirection: DirectionChoice = .north
     @State private var selectedDetailType: String = ""
     @State private var showManageBuildingsSheet: Bool = false
-    @State private var manageDetailMode: ContentView.LocationMode? = nil
+    @State private var manageDetailMode: CaptureLocationMode? = nil
     @State private var activePicker: PickerKind? = nil
 
     private enum PickerKind: Identifiable {
@@ -327,7 +327,7 @@ struct ChecklistReclassifySheet: View {
                 }
             }
             .sheet(isPresented: $showManageBuildingsSheet) {
-                ContentView.ManageBuildingsSheet(
+                CameraManageBuildingsSheet(
                     options: $buildingOptions,
                     selectedBuilding: $selectedBuilding,
                     buildingCodeForOption: buildingCodeForOption,
@@ -338,7 +338,7 @@ struct ChecklistReclassifySheet: View {
                 )
             }
             .sheet(item: $manageDetailMode) { mode in
-                ContentView.ManageDetailTypesView(mode: mode, profile: captureProfile, model: detailTypesModel)
+                CameraManageDetailTypesView(mode: mode, profile: captureProfile, model: detailTypesModel)
             }
             .overlay {
                 pickerOverlay
