@@ -8501,39 +8501,30 @@ extension ContentView {
         guard let shot = pendingFlaggedDecisionShot else { return }
 
         do {
-            let observations = try appState.cameraObservations(propertyID: propertyID)
-            guard let existing = observations.first(where: { $0.id == targetID }) else {
-                finalizeArmedIssueCaptureAfterDecision()
-                return
-            }
-            guard existing.status != .resolutionRequired else {
-                finalizeArmedIssueCaptureAfterDecision()
-                refreshActiveIssues()
-                return
-            }
-
-            let updated = FlaggedFollowUpResolutionPolicy().updatedObservation(
-                from: existing,
+            let outcome = try FlaggedFollowUpResolutionUseCase(reader: appState, store: appState).execute(
+                propertyID: propertyID,
+                targetID: targetID,
                 shot: shot,
                 sessionID: sessionID,
                 photoReference: pendingFlaggedDecisionPhotoRef,
                 defaultPriority: Self.flaggedPriorityOrDefault(selectedPriority),
                 requiresReview: appState.requiresReviewForFieldResolution(propertyID: propertyID),
+                trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
                 isRetake: retakeContext != nil
             )
-
-            let persisted = try FlaggedObservationFollowUpUseCase(store: appState).persist(
-                updated,
-                propertyID: propertyID,
-                sessionID: sessionID,
-                shotID: shot.id,
-                trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
-                isRetake: retakeContext != nil,
-                syncReason: "flagged_issue_field_resolution"
-            )
-            showFlaggedActionToastNow(persisted.fieldResolutionToast)
-            finalizeArmedIssueCaptureAfterDecision()
-            refreshActiveIssues()
+            switch outcome {
+            case .missing:
+                finalizeArmedIssueCaptureAfterDecision()
+                return
+            case .resolutionRequired:
+                finalizeArmedIssueCaptureAfterDecision()
+                refreshActiveIssues()
+                return
+            case .saved(let persisted):
+                showFlaggedActionToastNow(persisted.fieldResolutionToast)
+                finalizeArmedIssueCaptureAfterDecision()
+                refreshActiveIssues()
+            }
         } catch {
             finalizeArmedIssueCaptureAfterDecision()
         }
