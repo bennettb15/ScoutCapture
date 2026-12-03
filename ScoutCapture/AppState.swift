@@ -6034,6 +6034,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeCaptureRecordStore: any FastRuntimeCaptureRecordStoring
     private let fastRuntimeDraftRootPreparer: any FastRuntimeDraftRootPreparing
     private let fastRuntimeCompletionFileInspector: any FastRuntimeCompletionFileInspecting
+    private let fastRuntimeCompletionMarkerStore: any FastRuntimeCompletionMarkerStoring
     private let fastLanePropertyImageIndexer: any FastLanePropertyImageIndexing
     private let fastLaneSavedShotPathResolver: any FastLaneSavedShotPathResolving
     private let diagnosticFileInspector: any DiagnosticFileInspecting
@@ -6367,6 +6368,10 @@ final class AppState: ObservableObject {
 
     func makeFastRuntimeCompletionFileInspector() -> any FastRuntimeCompletionFileInspecting {
         fastRuntimeCompletionFileInspector
+    }
+
+    func makeFastRuntimeCompletionMarkerStore() -> any FastRuntimeCompletionMarkerStoring {
+        fastRuntimeCompletionMarkerStore
     }
 
     func makeFastLanePropertyImageIndexer() -> any FastLanePropertyImageIndexing {
@@ -6767,6 +6772,7 @@ final class AppState: ObservableObject {
         fastRuntimeCaptureRecordStore: (any FastRuntimeCaptureRecordStoring)? = nil,
         fastRuntimeDraftRootPreparer: (any FastRuntimeDraftRootPreparing)? = nil,
         fastRuntimeCompletionFileInspector: (any FastRuntimeCompletionFileInspecting)? = nil,
+        fastRuntimeCompletionMarkerStore: (any FastRuntimeCompletionMarkerStoring)? = nil,
         fastLanePropertyImageIndexer: (any FastLanePropertyImageIndexing)? = nil,
         fastLaneSavedShotPathResolver: (any FastLaneSavedShotPathResolving)? = nil,
         diagnosticFileInspector: (any DiagnosticFileInspecting)? = nil,
@@ -6925,6 +6931,8 @@ final class AppState: ObservableObject {
             ?? FileFastRuntimeDraftRootPreparer()
         self.fastRuntimeCompletionFileInspector = fastRuntimeCompletionFileInspector
             ?? LocalFastRuntimeCompletionFileInspector()
+        self.fastRuntimeCompletionMarkerStore = fastRuntimeCompletionMarkerStore
+            ?? FileFastRuntimeCompletionMarkerStore()
         self.fastLanePropertyImageIndexer = fastLanePropertyImageIndexer
             ?? LocalFastLanePropertyImageIndexer()
         self.fastLaneSavedShotPathResolver = fastLaneSavedShotPathResolver
@@ -44259,10 +44267,7 @@ final class AppState: ObservableObject {
             shots: shots
         )
         refreshPropertyRowDraftBadgeCache()
-        let marker = storageRoot
-            .appendingPathComponent("Metadata", isDirectory: true)
-            .appendingPathComponent("complete-requested-at.json", isDirectory: false)
-        guard FileManager.default.fileExists(atPath: marker.path),
+        guard fastRuntimeCompletionMarkerStore.exists(at: storageRoot),
               let orgID = context.orgID,
               let ownerUserID = authenticatedSupabaseUser?.id,
               context.ownerUserID == ownerUserID else { return false }
@@ -44290,13 +44295,7 @@ final class AppState: ObservableObject {
         guard let storageRoot else {
             return max(context.createdAt, lastPhotoAt)
         }
-        let marker = storageRoot
-            .appendingPathComponent("Metadata", isDirectory: true)
-            .appendingPathComponent("complete-requested-at.json", isDirectory: false)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if let data = try? Data(contentsOf: marker),
-           let savedDate = try? decoder.decode(Date.self, from: data) {
+        if let savedDate = fastRuntimeCompletionMarkerStore.loadDate(at: storageRoot) {
             return max(max(context.createdAt, lastPhotoAt), savedDate)
         }
         // Recovery contexts are already completed; their first upload may have run in
@@ -44304,11 +44303,7 @@ final class AppState: ObservableObject {
         let completedAt = context.status == .completed
             ? max(context.createdAt, lastPhotoAt)
             : max(Date(), lastPhotoAt)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(completedAt) {
-            try? data.write(to: marker, options: .atomic)
-        }
+        fastRuntimeCompletionMarkerStore.saveDate(completedAt, at: storageRoot)
         return completedAt
     }
 
@@ -44330,11 +44325,8 @@ final class AppState: ObservableObject {
                 return
             }
 
-            let completionMarker = standardizedRoot
-                .appendingPathComponent("Metadata", isDirectory: true)
-                .appendingPathComponent("complete-requested-at.json", isDirectory: false)
             let uploadFailed = sessionSnapshotCloudStatusBySessionID[context.sessionID]?.state == .failed
-            guard fileManager.fileExists(atPath: completionMarker.path) || uploadFailed else {
+            guard fastRuntimeCompletionMarkerStore.exists(at: standardizedRoot) || uploadFailed else {
                 return
             }
 
