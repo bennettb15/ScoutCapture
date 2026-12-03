@@ -6337,6 +6337,10 @@ final class AppState: ObservableObject {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
 
+    func makeFastRuntimeDraftResumeReader() -> any FastRuntimeDraftResumeReading {
+        fastRuntimeDraftResumeReader
+    }
+
     func makeFastLanePreviousGalleryReader() -> any FastLanePreviousGalleryReading {
         localRepositoryComposition.fastLanePreviousGalleryReader
     }

@@ -1,7 +1,44 @@
 import XCTest
 @testable import ScoutCapture
 
+private final class RecordingFastRuntimeDraftReader: FastRuntimeDraftResumeReading {
+    private(set) var loadedURLs: [URL] = []
+
+    func resolve(summary: FastRuntimeSavedDraftSummary, stableRoot: URL?) -> FastRuntimeResolvedDraft {
+        FastRuntimeResolvedDraft(
+            summary: summary,
+            storageRoot: URL(fileURLWithPath: summary.draftRootPath),
+            metadataURL: URL(fileURLWithPath: summary.metadataPath),
+            didRelocate: false
+        )
+    }
+
+    func exists(at url: URL) -> Bool { false }
+
+    func loadShots(at metadataURL: URL) -> [FastRuntimeShotRecord] {
+        loadedURLs.append(metadataURL)
+        return []
+    }
+}
+
 final class FastRuntimeDraftResumeReaderTests: XCTestCase {
+    @MainActor
+    func testAppStateSuppliesInjectedDraftReaderToCamera() {
+        let reader = RecordingFastRuntimeDraftReader()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("InjectedDraftReader-\(UUID().uuidString)", isDirectory: true)
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            fastRuntimeDraftResumeReader: reader,
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        let metadataURL = root.appendingPathComponent("Metadata/fast-lane-shots.json")
+
+        XCTAssertTrue(app.makeFastRuntimeDraftResumeReader().loadShots(at: metadataURL).isEmpty)
+        XCTAssertEqual(reader.loadedURLs, [metadataURL])
+    }
+
     func testRelocatedDraftUsesStableFolderAndKeepsSummaryIdentity() throws {
         let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
             .appendingPathComponent("FastDraftResume-\(UUID().uuidString)", isDirectory: true)

@@ -17104,12 +17104,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let metadataURL = root
             .appendingPathComponent("Metadata", isDirectory: true)
             .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
-        guard let data = try? Data(contentsOf: metadataURL) else {
-            return []
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return ((try? decoder.decode([FastRuntimeShotRecord].self, from: data)) ?? [])
+        return appState.makeFastRuntimeDraftResumeReader().loadShots(at: metadataURL)
             .filter { $0.propertyID == context.propertyID && $0.sessionID == context.sessionID }
             .sorted {
                 if $0.capturedAt != $1.capturedAt { return $0.capturedAt < $1.capturedAt }
