@@ -187,6 +187,41 @@ struct FastRuntimeCaptureMetadata: Codable, Equatable {
 }
 
 extension FastRuntimeCaptureMetadata {
+    nonisolated static func normalizedContext(
+        _ value: FastRuntimeCaptureMetadata?,
+        fallbackLocationMode: String? = nil,
+        fallbackPosition: Int = 1
+    ) -> FastRuntimeCaptureMetadata {
+        FastRuntimeCaptureMetadata(
+            captureProfile: value?.captureProfile,
+            locationMode: value?.locationMode ?? fallbackLocationMode,
+            building: value?.building,
+            elevation: value?.elevation,
+            detailType: value?.detailType,
+            trade: value?.trade,
+            detailNote: value?.detailNote,
+            priority: value?.priority,
+            angleIndex: value?.angleIndex ?? fallbackPosition,
+            shotKey: value?.shotKey,
+            isGuided: value?.isGuided,
+            isFlagged: value?.isFlagged,
+            issueID: value?.issueID,
+            issueStatus: value?.issueStatus,
+            captureIntentSource: value?.captureIntentSource,
+            supersedesShotID: value?.supersedesShotID,
+            propertyName: value?.propertyName,
+            propertyAddress: value?.propertyAddress,
+            latitude: value?.latitude,
+            longitude: value?.longitude,
+            accuracyMeters: value?.accuracyMeters,
+            captureMode: value?.captureMode,
+            lens: value?.lens,
+            appVersion: value?.appVersion,
+            osVersion: value?.osVersion,
+            deviceModel: value?.deviceModel
+        )
+    }
+
     nonisolated static func normalizedLocationMode(_ value: String?) -> String {
         let normalized = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return normalized == "interior" ? "Interior" : "Exterior"

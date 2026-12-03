@@ -14145,7 +14145,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             loadFastLaneMetadataOptionsIfNeeded()
             warmFastLaneMetadataListsIfNeeded()
             let initialContext = didApplyInitialLocationMode ? nil : fastLaneFreeMetadataContextIfNeeded(
-                AppState.normalizedFastRuntimeMetadataContext(
+                FastRuntimeCaptureMetadata.normalizedContext(
                     initialMetadataContext,
                     fallbackLocationMode: initialLocationMode?.rawValue,
                     fallbackPosition: 1
@@ -17365,7 +17365,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         captureMode: String,
         lens: String?
     ) -> AppState.FastRuntimeCaptureMetadataContext {
-        let current = AppState.normalizedFastRuntimeMetadataContext(
+        let current = FastRuntimeCaptureMetadata.normalizedContext(
             fastMetadataContext,
             fallbackPosition: max(1, fastMetadataContext.angleIndex)
         )
@@ -18694,7 +18694,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func applyFastLaneMetadataContext(_ context: AppState.FastRuntimeCaptureMetadataContext) {
-        let normalized = AppState.normalizedFastRuntimeMetadataContext(context, fallbackPosition: 1)
+        let normalized = FastRuntimeCaptureMetadata.normalizedContext(context, fallbackPosition: 1)
         let profile = CaptureProfile(storedValue: normalized.captureProfile) ?? fastLaneCaptureProfile
         if fastLaneCaptureProfileState != profile {
             fastLaneCaptureProfileState = profile
@@ -21011,7 +21011,7 @@ private struct FastLaneMetadataFilterSheet: View {
         onCancel: @escaping () -> Void,
         onConfirm: @escaping (AppState.FastRuntimeCaptureMetadataContext) -> Void
     ) {
-        let normalized = AppState.normalizedFastRuntimeMetadataContext(context, fallbackPosition: 1)
+        let normalized = FastRuntimeCaptureMetadata.normalizedContext(context, fallbackPosition: 1)
         self.profile = profile
         self.context = normalized
         self._buildingOptions = buildingOptions
