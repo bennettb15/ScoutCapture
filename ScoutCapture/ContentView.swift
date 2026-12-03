@@ -10350,7 +10350,7 @@ extension ContentView {
                         let shotID = guided[index].shot?.id
                         let matchesDeletedCapture = normalized.contains(imageID) || (shotID.map { deletedShotIDs.contains($0) } ?? false)
                         guard matchesDeletedCapture else { continue }
-                        let key = checklistKey(
+                        let key = GalleryChecklistKey.make(
                             building: guided[index].building,
                             elevation: guided[index].targetElevation,
                             detailType: guided[index].detailType,
@@ -10429,7 +10429,7 @@ extension ContentView {
                                 observations[idx].linkedShotID = observations[idx].shots.last?.id
                             }
                             let wasCurrentSessionFlagUpdate = observations[idx].updatedInSessionID == currentSessionID || observations[idx].resolvedInSessionID == currentSessionID
-                            let key = checklistKey(
+                            let key = GalleryChecklistKey.make(
                                 building: observations[idx].building,
                                 elevation: observations[idx].targetElevation,
                                 detailType: observations[idx].detailType,
@@ -10467,20 +10467,6 @@ extension ContentView {
             }
         }
 
-        private func checklistKey(
-            building: String?,
-            elevation: String?,
-            detailType: String?,
-            angleIndex: Int?
-        ) -> String? {
-            let b = building?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-            let e = CanonicalElevation.normalize(elevation)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-            let d = detailType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-            let a = max(1, angleIndex ?? 1)
-            guard !b.isEmpty, !e.isEmpty, !d.isEmpty else { return nil }
-            return "\(b)|\(e)|\(d)|\(a)"
-        }
-
         private func baselineGuidedTemplateKeys(propertyID: UUID) -> Set<String> {
             guard let baselineSessionID = appState.selectedProperty?.baselineSessionID else { return [] }
             let sessions = appState.cameraLocalSessions(propertyID: propertyID)
@@ -10490,7 +10476,7 @@ extension ContentView {
             let guided = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
             var keys = Set<String>()
             for item in guided {
-                guard let key = checklistKey(
+                guard let key = GalleryChecklistKey.make(
                     building: item.building,
                     elevation: item.targetElevation,
                     detailType: item.detailType,
@@ -10507,19 +10493,10 @@ extension ContentView {
         }
 
         private func baselineFlaggedTemplateKeys(propertyID: UUID) -> Set<String> {
-            guard let baselineSessionID = appState.selectedProperty?.baselineSessionID else { return [] }
-            let observations = (try? appState.cameraObservations(propertyID: propertyID)) ?? []
-            var keys = Set<String>()
-            for observation in observations where observation.sessionID == baselineSessionID {
-                guard let key = checklistKey(
-                    building: observation.building,
-                    elevation: observation.targetElevation,
-                    detailType: observation.detailType,
-                    angleIndex: 1
-                ) else { continue }
-                keys.insert(key)
-            }
-            return keys
+            GalleryBaselineFlaggedKeysUseCase(reader: appState).keys(
+                propertyID: propertyID,
+                baselineSessionID: appState.selectedProperty?.baselineSessionID
+            )
         }
         
         private func beginExport() {
