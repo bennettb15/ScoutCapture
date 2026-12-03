@@ -1256,19 +1256,15 @@ struct ContentView: View {
         metadataCache: inout [UUID: SessionMetadata]
     ) -> GuidedSessionThumbnailResolution {
         let currentSessionID = currentSession?.id
-        let currentSessionStart = currentSession?.startedAt
-        let currentSessionEnd = currentSession?.endedAt
         let key = guidedKey(for: guidedShot)
 
         if let currentSessionID,
            let currentShot = guidedShot.shot,
            activeSessionShotIDs.contains(currentShot.id) {
-            let isCurrentSessionCapture: Bool = {
-                guard let currentSessionStart else { return false }
-                if currentShot.capturedAt < currentSessionStart { return false }
-                if let currentSessionEnd, currentShot.capturedAt > currentSessionEnd { return false }
-                return true
-            }()
+            let isCurrentSessionCapture = CurrentSessionCaptureTimePolicy().contains(
+                currentShot.capturedAt,
+                session: currentSession
+            )
             guard isCurrentSessionCapture else {
                 // Seeded carryover metadata can include prior shot IDs in the active session map.
                 // Do not treat those as current captures for guided thumbnail source selection.
@@ -1292,12 +1288,10 @@ struct ContentView: View {
            let currentSessionMetadata,
            let currentShotID = guidedShot.shot?.id,
            let currentShot = currentSessionMetadata.shots.first(where: { $0.shotID == currentShotID && shotMetadata($0, matches: guidedShot, guidedKey: key) }) {
-            let isCurrentSessionCapture: Bool = {
-                guard let currentSessionStart else { return false }
-                if currentShot.createdAt < currentSessionStart { return false }
-                if let currentSessionEnd, currentShot.createdAt > currentSessionEnd { return false }
-                return true
-            }()
+            let isCurrentSessionCapture = CurrentSessionCaptureTimePolicy().contains(
+                currentShot.createdAt,
+                session: currentSession
+            )
             guard isCurrentSessionCapture else {
                 return resolveGuidedRetakeReferenceForDisplay(
                     propertyID: propertyID,
