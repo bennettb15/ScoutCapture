@@ -14727,31 +14727,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    private static func sessionSnapshotStatusRecordCanRecoverMissingRetryItem(
-        _ record: SnapshotUploadStatusRecord
-    ) -> Bool {
-        switch record.status {
-        case .queued, .uploading, .retryScheduled:
-            return true
-        case .failed:
-            return record.reason == "archive_snapshot_creation_failed"
-        case .uploaded:
-            return false
-        }
-    }
-
-    private static func sessionSnapshotStatusRecord(
-        _ candidate: SnapshotUploadStatusRecord,
-        isSupersededByUploadedStatusRecords records: [SnapshotUploadStatusRecord]
-    ) -> Bool {
-        records.contains { record in
-            record.status == .uploaded &&
-            record.organizationID == candidate.organizationID &&
-            record.propertyID == candidate.propertyID &&
-            record.sessionID == candidate.sessionID
-        }
-    }
-
     private static func cloudState(
         for status: SnapshotUploadRetryWorkItem.Status
     ) -> SessionSnapshotCloudState {
@@ -15295,10 +15270,11 @@ final class AppState: ObservableObject {
         var recoveredCount = 0
 
         for record in statusRecords.sorted(by: { $0.generatedAt < $1.generatedAt }) {
-            guard record.triggerSource == "completeCurrentSessionWithoutZIP" else { continue }
-            guard Self.sessionSnapshotStatusRecordCanRecoverMissingRetryItem(record) else { continue }
-            guard !existingIdempotencyKeys.contains(record.idempotencyKey) else { continue }
-            guard !Self.sessionSnapshotStatusRecord(record, isSupersededByUploadedStatusRecords: uploadedRecords) else { continue }
+            guard SessionSnapshotUploadRecoveryPolicy.shouldRecoverMissingRetryItem(
+                for: record,
+                existingIdempotencyKeys: existingIdempotencyKeys,
+                uploadedRecords: uploadedRecords
+            ) else { continue }
             guard let session = try? localSessionForSnapshotUpload(
                 propertyID: record.propertyID,
                 sessionID: record.sessionID
