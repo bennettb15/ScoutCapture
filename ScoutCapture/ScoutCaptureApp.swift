@@ -3761,7 +3761,7 @@ struct SessionHubView: View {
                 pendingExportRecoveryProperty = nil
                 await appState.refreshVisiblePropertyStatusForHome(reason: "pending_export_recovered_from_hub")
             case let .failed(message):
-                pendingExportRecoveryMessage = AppState.diagnosticsPreviewText(
+                pendingExportRecoveryMessage = DiagnosticsTextPreview.preview(
                     message ?? "Unable to retry export.", maxLength: 180
                 )
             }
@@ -24016,7 +24016,7 @@ struct PropertySessionView: View {
                     pendingExportRecoveryMessage = nil
                     exitCaptureScreen()
                 case let .failed(message):
-                    pendingExportRecoveryMessage = AppState.diagnosticsPreviewText(
+                    pendingExportRecoveryMessage = DiagnosticsTextPreview.preview(
                         message ?? "Unable to retry export.", maxLength: 180
                     )
                 }
