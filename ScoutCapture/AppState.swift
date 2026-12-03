@@ -53638,7 +53638,6 @@ final class AppState: ObservableObject {
         }
 
         return FastRuntimePreviewSideControlCounts(
-            resolutionRequiredCount: 0,
             activeIssueCount: activeIssueCount,
             guidedRemainingCount: guidedRemainingCount,
             checklistCount: 0
@@ -53763,7 +53762,6 @@ final class AppState: ObservableObject {
 
         guard sessionType != .punchlistVisit else {
             return FastRuntimePreviewSideControlPayload(
-                resolutionRequiredObservations: [],
                 activeObservations: active,
                 guidedShots: [],
                 retiredGuidedShots: []
@@ -53825,7 +53823,6 @@ final class AppState: ObservableObject {
         }
 
         return FastRuntimePreviewSideControlPayload(
-            resolutionRequiredObservations: [],
             activeObservations: active,
             guidedShots: activeGuided,
             retiredGuidedShots: retiredGuided

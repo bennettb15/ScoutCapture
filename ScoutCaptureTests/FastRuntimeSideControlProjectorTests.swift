@@ -16,7 +16,7 @@ final class FastRuntimeSideControlProjectorTests: XCTestCase {
             guidedRows: [GuidedShot(title: "Zulu"), currentRetired, GuidedShot(title: "Alpha")],
             otherDraftShotIDs: [],
             priorPayload: FastRuntimeSideControlPayload(
-                resolutionRequiredObservations: [], activeObservations: [],
+                activeObservations: [],
                 guidedShots: [], retiredGuidedShots: [priorRetired]
             ),
             currentSessionID: UUID(), includeGuided: true

@@ -4,7 +4,6 @@ enum FastLaneCaptureIntent: Equatable {
     case free
     case guided(UUID)
     case flagged(UUID)
-    case resolution(UUID)
     case retake(UUID)
 
     var source: String {
@@ -15,8 +14,6 @@ enum FastLaneCaptureIntent: Equatable {
             return "guided"
         case .flagged:
             return "flagged"
-        case .resolution:
-            return "resolution"
         case .retake:
             return "retake"
         }
@@ -24,7 +21,7 @@ enum FastLaneCaptureIntent: Equatable {
 
     var issueID: UUID? {
         switch self {
-        case .flagged(let id), .resolution(let id):
+        case .flagged(let id):
             return id
         default:
             return nil
@@ -77,7 +74,7 @@ struct FastLaneNextCaptureDecisionPlanner: FastLaneNextCaptureDecisionPlanning {
         let isFlagged: Bool
         switch intent {
         case .guided: isFlagged = current.detailNote != nil
-        case .flagged, .resolution: isFlagged = true
+        case .flagged: isFlagged = true
         default: isFlagged = current.detailNote != nil
         }
         let issueStatus: String?

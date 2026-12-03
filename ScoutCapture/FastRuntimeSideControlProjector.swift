@@ -18,7 +18,7 @@ struct FastRuntimeSideControlProjector {
             .filter { $0.appearsInFieldIssueList(currentSessionID: currentSessionID) }
         guard includeGuided else {
             return FastRuntimeSideControlPayload(
-                resolutionRequiredObservations: [], activeObservations: active,
+                activeObservations: active,
                 guidedShots: [], retiredGuidedShots: []
             )
         }
@@ -39,7 +39,6 @@ struct FastRuntimeSideControlProjector {
             $0[$1.id] = $1
         }
         return FastRuntimeSideControlPayload(
-            resolutionRequiredObservations: [],
             activeObservations: active,
             guidedShots: rows.filter { !$0.isRetired && $0.status != .retired },
             retiredGuidedShots: rows.filter { $0.isRetired || $0.status == .retired }

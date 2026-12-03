@@ -15754,7 +15754,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private var isPunchlistCaptureArmed: Bool {
         switch fastLaneCaptureIntent {
-        case .flagged, .resolution:
+        case .flagged:
             return true
         case .free:
             return fastLaneTrimmedNonEmpty(fastMetadataContext.detailNote) != nil
@@ -16128,7 +16128,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         guidedShots[index].skipReasonNote = nil
         guidedShots[index].skipSessionID = nil
         fastLaneSideControlPayload = FastRuntimeSideControlPayload(
-            resolutionRequiredObservations: fastLaneSideControlPayload.resolutionRequiredObservations,
             activeObservations: fastLaneSideControlPayload.activeObservations,
             guidedShots: guidedShots,
             retiredGuidedShots: fastLaneSideControlPayload.retiredGuidedShots
@@ -16137,7 +16136,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             fastLaneGuidedThumbnailPathByID[guidedID] = imagePath
         }
         fastLaneSideControlCounts = FastRuntimeSideControlCounts(
-            resolutionRequiredCount: fastLaneSideControlCounts.resolutionRequiredCount,
             activeIssueCount: fastLaneSideControlCounts.activeIssueCount,
             guidedRemainingCount: guidedShots.filter {
                 !$0.isRetired && $0.status != .retired && !$0.isCompleted && $0.skipReason == nil
@@ -16427,7 +16425,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             }
         )
         return FastRuntimeSideControlCounts(
-            resolutionRequiredCount: 0,
             activeIssueCount: payload.activeObservations.filter {
                 ($0.status == .active || $0.status == .resolutionRequired) &&
                     !handledIssueIDs.contains($0.id) &&
@@ -16617,7 +16614,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         _ metadata: FastRuntimeCaptureMetadata
     ) -> Int {
         switch fastLaneCaptureIntent {
-        case .guided, .flagged, .resolution, .retake:
+        case .guided, .flagged, .retake:
             return max(1, metadata.angleIndex)
         case .free:
             break
@@ -16713,7 +16710,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     ) -> FastRuntimeSideControlPayload {
         guard context.sessionType != .punchlistVisit else {
             return FastRuntimeSideControlPayload(
-                resolutionRequiredObservations: [],
                 activeObservations: payload.activeObservations,
                 guidedShots: [],
                 retiredGuidedShots: []
@@ -16794,7 +16790,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             !existingActiveIDs.contains($0.id) && $0.status != .resolved
         }
         return FastRuntimeSideControlPayload(
-            resolutionRequiredObservations: [],
             activeObservations: scopedActive + localActive,
             guidedShots: guided + currentSessionGuidedRows,
             retiredGuidedShots: retired
@@ -17762,10 +17757,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private func fastLaneArmedObservation() -> Observation? {
         guard let issueID = fastLaneCaptureIntent.issueID else { return nil }
         switch fastLaneCaptureIntent {
-        case .resolution:
-            return fastLaneSideControlPayload.resolutionRequiredObservations.first(where: { $0.id == issueID }) ??
-                appState.fastRuntimePreviewIssueSideControlPayload(propertyID: context.propertyID, currentSessionID: context.sessionID)
-                    .resolutionRequiredObservations.first(where: { $0.id == issueID })
         case .flagged:
             return fastLaneSideControlPayload.activeObservations.first(where: { $0.id == issueID }) ??
                 appState.fastRuntimePreviewIssueSideControlPayload(propertyID: context.propertyID, currentSessionID: context.sessionID)
@@ -18030,7 +18021,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             active.append(observation)
         }
         let payload = FastRuntimeSideControlPayload(
-            resolutionRequiredObservations: fastLaneSideControlPayload.resolutionRequiredObservations,
             activeObservations: active,
             guidedShots: fastLaneSideControlPayload.guidedShots,
             retiredGuidedShots: fastLaneSideControlPayload.retiredGuidedShots
@@ -18131,8 +18121,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         switch intent {
         case .flagged:
             return "Flagged photo captured"
-        case .resolution:
-            return "Resolution photo captured"
         default:
             return nil
         }
