@@ -14820,23 +14820,11 @@ final class AppState: ObservableObject {
         let scopedActiveItems = propertyID.map { propertyID in
             activeItems.filter { $0.propertyID == propertyID }
         } ?? activeItems
-        let supersededUploadedItems = scopedActiveItems.filter {
-            SnapshotCloudStatusProjector.sessionSnapshotRetryItem($0, isSupersededByUploadedStatusRecords: statusRecords)
-        }
-        for item in supersededUploadedItems {
-            try? snapshotUploadWorkStore.removeSessionSnapshotUploadRetryWorkItem(id: item.id)
-        }
-        let activeInitialItems = scopedActiveItems.filter { item in
-            !supersededUploadedItems.contains(where: { $0.id == item.id })
-        }
-
-        var normalizedInFlightCount = 0
-        for item in activeInitialItems where item.status == .inFlight {
-            var normalized = item
-            normalized.status = .pending
-            normalized.updatedAt = now
-            normalizedInFlightCount += 1
-            try? snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(normalized)
+        let reconciliation = SessionSnapshotUploadRetryWorkReconciler(
+            workStore: snapshotUploadWorkStore
+        ).reconcile(items: scopedActiveItems, statusRecords: statusRecords, now: now)
+        let normalizedInFlightCount = reconciliation.normalizedInFlight.count
+        for normalized in reconciliation.normalizedInFlight {
             persistSessionSnapshotCloudStatus(for: normalized, status: .queued, updatedAt: now)
         }
 
