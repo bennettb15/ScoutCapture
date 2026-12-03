@@ -13786,6 +13786,17 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneMetadataSelectionPlannerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLaneMetadataSelectionPlanning = FastLaneMetadataSelectionPlanner()
+}
+
+private extension EnvironmentValues {
+    var fastLaneMetadataSelectionPlanner: any FastLaneMetadataSelectionPlanning {
+        get { self[FastLaneMetadataSelectionPlannerEnvironmentKey.self] }
+        set { self[FastLaneMetadataSelectionPlannerEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private struct FocusTap: Identifiable {
         let id = UUID()
@@ -13798,6 +13809,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.guidedCaptureActionPlanner) private var guidedCaptureActionPlanner
     @Environment(\.issueCaptureActionPlanner) private var issueCaptureActionPlanner
     @Environment(\.fastLaneSessionActionPlanner) private var sessionActionPlanner
+    @Environment(\.fastLaneMetadataSelectionPlanner) private var metadataSelectionPlanner
     @Environment(\.fastLaneDraftExitServiceFactory) private var draftExitServiceFactory
     @Environment(\.fastLaneCompletionServiceFactory) private var completionServiceFactory
     @Environment(\.fastLaneCapturePersistenceServiceFactory) private var capturePersistenceServiceFactory
@@ -18694,42 +18706,30 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func applyFastLaneMetadataContext(_ context: AppState.FastRuntimeCaptureMetadataContext) {
-        let normalized = FastRuntimeCaptureMetadata.normalizedContext(context, fallbackPosition: 1)
-        let profile = CaptureProfile(storedValue: normalized.captureProfile) ?? fastLaneCaptureProfile
-        if fastLaneCaptureProfileState != profile {
-            fastLaneCaptureProfileState = profile
-        }
-        let mode = CameraChromeLocationMode(fastRuntimeRawValue: normalized.locationMode)
-        let elevation = mode == .interior
-            ? "Interior"
-            : (Self.exteriorElevationOptions.contains(normalized.elevation) ? normalized.elevation : "North")
-        let details = fastDetailTypesModel.names(for: mode, profile: profile)
-        let detail = details.contains(normalized.detailType) ? normalized.detailType : (details.first ?? "Overview")
-        let isArmingGuided = fastLaneCaptureIntent.guidedID != nil
-        let candidate = AppState.FastRuntimeCaptureMetadataContext(
-            captureProfile: profile.rawValue,
-            locationMode: mode.rawValue,
-            building: normalizedFastLaneBuilding(normalized.building),
-            elevation: elevation,
-            detailType: detail,
-            trade: FastLaneMetadataOptions.canonicalTradeLabel(normalized.trade, preferredOptions: fastTradeOptions),
-            detailNote: normalized.detailNote,
-            priority: normalized.priority,
-            angleIndex: normalized.angleIndex,
-            isGuided: isArmingGuided ? true : (normalized.isGuided ?? fastMetadataContext.isGuided),
-            isFlagged: isArmingGuided ? normalized.detailNote != nil : (normalized.isFlagged ?? fastMetadataContext.isFlagged),
-            issueID: isArmingGuided ? nil : (normalized.issueID ?? fastMetadataContext.issueID),
-            issueStatus: isArmingGuided && normalized.detailNote != nil
-                ? Observation.Status.active.issueStatusValue
-                : (isArmingGuided ? nil : (normalized.issueStatus ?? fastMetadataContext.issueStatus)),
-            captureIntentSource: normalized.captureIntentSource ?? fastMetadataContext.captureIntentSource
+        let plan = metadataSelectionPlanner.plan(
+            FastLaneMetadataSelectionInput(
+                proposed: context,
+                current: fastMetadataContext,
+                fallbackProfile: fastLaneCaptureProfile,
+                buildingOptions: fastBuildingOptions,
+                tradeOptions: fastTradeOptions,
+                isArmingGuided: fastLaneCaptureIntent.guidedID != nil
+            ),
+            detailOptions: { mode, profile in
+                fastDetailTypesModel.names(
+                    for: CameraChromeLocationMode(fastRuntimeRawValue: mode), profile: profile
+                )
+            }
         )
-        if isFastLaneCaptureIntentArmed {
-            fastMetadataContext = candidate
-        } else {
-            fastMetadataContext = candidate.withAngleIndex(fastLaneAngleIndexForNextCapture(candidate))
+        if fastLaneCaptureProfileState != plan.profile {
+            fastLaneCaptureProfileState = plan.profile
         }
-        chromeLocationMode = mode
+        if isFastLaneCaptureIntentArmed {
+            fastMetadataContext = plan.context
+        } else {
+            fastMetadataContext = plan.context.withAngleIndex(fastLaneAngleIndexForNextCapture(plan.context))
+        }
+        chromeLocationMode = CameraChromeLocationMode(fastRuntimeRawValue: plan.locationMode)
     }
 
     private func fastMetadataOrientationLabel(for elevation: String) -> String {
@@ -18796,14 +18796,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             return "General"
         }
         return trimmed.isEmpty ? "Shot" : trimmed
-    }
-
-    private func normalizedFastLaneBuilding(_ value: String) -> String {
-        let code = FastLaneMetadataOptions.buildingCode(from: value)
-        if fastBuildingOptions.contains(where: { FastLaneMetadataOptions.buildingCode(from: $0) == code }) {
-            return code
-        }
-        return fastBuildingOptions.first.map(FastLaneMetadataOptions.buildingCode(from:)) ?? "B1"
     }
 
     private func loadFastLaneMetadataOptionsIfNeeded() {
