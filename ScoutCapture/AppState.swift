@@ -6032,6 +6032,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeIssueShotUpdater: any FastRuntimeIssueShotUpdating
     private let fastRuntimeRetakeRecordPruner: any FastRuntimeRetakeRecordPruning
     private let fastRuntimeCaptureRecordStore: any FastRuntimeCaptureRecordStoring
+    private let fastRuntimeDraftRootPreparer: any FastRuntimeDraftRootPreparing
     private let fastLanePropertyImageIndexer: any FastLanePropertyImageIndexing
     private let fastLaneSavedShotPathResolver: any FastLaneSavedShotPathResolving
     private let diagnosticFileInspector: any DiagnosticFileInspecting
@@ -6357,6 +6358,10 @@ final class AppState: ObservableObject {
 
     func makeFastRuntimeCaptureRecordStore() -> any FastRuntimeCaptureRecordStoring {
         fastRuntimeCaptureRecordStore
+    }
+
+    func makeFastRuntimeDraftRootPreparer() -> any FastRuntimeDraftRootPreparing {
+        fastRuntimeDraftRootPreparer
     }
 
     func makeFastLanePropertyImageIndexer() -> any FastLanePropertyImageIndexing {
@@ -6755,6 +6760,7 @@ final class AppState: ObservableObject {
         fastRuntimeIssueShotUpdater: (any FastRuntimeIssueShotUpdating)? = nil,
         fastRuntimeRetakeRecordPruner: (any FastRuntimeRetakeRecordPruning)? = nil,
         fastRuntimeCaptureRecordStore: (any FastRuntimeCaptureRecordStoring)? = nil,
+        fastRuntimeDraftRootPreparer: (any FastRuntimeDraftRootPreparing)? = nil,
         fastLanePropertyImageIndexer: (any FastLanePropertyImageIndexing)? = nil,
         fastLaneSavedShotPathResolver: (any FastLaneSavedShotPathResolving)? = nil,
         diagnosticFileInspector: (any DiagnosticFileInspecting)? = nil,
@@ -6909,6 +6915,8 @@ final class AppState: ObservableObject {
             ?? LocalFastRuntimeRetakeRecordPruner()
         self.fastRuntimeCaptureRecordStore = fastRuntimeCaptureRecordStore
             ?? FileFastRuntimeCaptureRecordStore()
+        self.fastRuntimeDraftRootPreparer = fastRuntimeDraftRootPreparer
+            ?? FileFastRuntimeDraftRootPreparer()
         self.fastLanePropertyImageIndexer = fastLanePropertyImageIndexer
             ?? LocalFastLanePropertyImageIndexer()
         self.fastLaneSavedShotPathResolver = fastLaneSavedShotPathResolver
@@ -41851,7 +41859,7 @@ final class AppState: ObservableObject {
         do {
             let recordsURL = Self.fastRuntimeDraftMetadataURL(root: storageRoot)
             let records = try captureRecordStore.loadShotsForCheckpoint(at: recordsURL)
-            let summary = try await Self.persistFastRuntimeDraftStorage(
+            let summary = try await persistFastRuntimeDraftStorage(
                 context: context,
                 tempStorageRoot: storageRoot,
                 photoCount: records.count,
@@ -42927,7 +42935,7 @@ final class AppState: ObservableObject {
         do {
             var draftPath: String?
             if capturedPhotoCount > 0 {
-                let summary = try await Self.persistFastRuntimeDraftStorage(
+                let summary = try await persistFastRuntimeDraftStorage(
                     context: context,
                     tempStorageRoot: tempStorageRoot,
                     photoCount: capturedPhotoCount,
@@ -43094,7 +43102,7 @@ final class AppState: ObservableObject {
 
         let persistStartedAt = Date()
         do {
-            let summary = try await Self.persistFastRuntimeDraftStorage(
+            let summary = try await persistFastRuntimeDraftStorage(
                 context: context,
                 tempStorageRoot: tempStorageRoot,
                 photoCount: photoCount,
@@ -47562,69 +47570,35 @@ final class AppState: ObservableObject {
         return (indexDeleted, draftFolderDeleted, tempFoldersDeletedCount)
     }
 
-    private static func persistFastRuntimeDraftStorage(
+    private func persistFastRuntimeDraftStorage(
         context: ActiveCaptureContext,
         tempStorageRoot: URL?,
         photoCount: Int,
         lastMetadataContext: FastRuntimeCaptureMetadataContext? = nil
     ) async throws -> FastRuntimeDraftSummary {
-        let stableRoot = try stableFastRuntimeDraftRoot(context: context)
-        return try await Task.detached(priority: .userInitiated) {
-            let fileManager = FileManager.default
-            let parent = stableRoot.deletingLastPathComponent()
-            try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
-
-            if fileManager.fileExists(atPath: stableRoot.path) {
-                let tempPath = tempStorageRoot?.standardizedFileURL.path
-                let stablePath = stableRoot.standardizedFileURL.path
-                if tempPath != stablePath {
-                    try fileManager.removeItem(at: stableRoot)
-                }
-            }
-
-            if let tempStorageRoot,
-               fileManager.fileExists(atPath: tempStorageRoot.path),
-               tempStorageRoot.standardizedFileURL.path != stableRoot.standardizedFileURL.path {
-                do {
-                    try fileManager.moveItem(at: tempStorageRoot, to: stableRoot)
-                } catch {
-                    try fileManager.copyItem(at: tempStorageRoot, to: stableRoot)
-                    try? fileManager.removeItem(at: tempStorageRoot)
-                }
-            } else {
-                try fileManager.createDirectory(at: stableRoot, withIntermediateDirectories: true)
-                try fileManager.createDirectory(
-                    at: stableRoot.appendingPathComponent("Originals", isDirectory: true),
-                    withIntermediateDirectories: true
-                )
-                try fileManager.createDirectory(
-                    at: stableRoot.appendingPathComponent("Metadata", isDirectory: true),
-                    withIntermediateDirectories: true
-                )
-            }
-
-            let metadataPath = stableRoot
-                .appendingPathComponent("Metadata", isDirectory: true)
-                .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
-                .path
-            return FastRuntimeDraftSummary(
-                propertyID: context.propertyID,
-                sessionID: context.sessionID,
-                orgID: context.orgID,
-                sessionType: context.sessionType,
-                fullDocumentationMode: context.fullDocumentationMode,
-                ownerUserID: context.ownerUserID,
-                ownerEmail: context.ownerEmail,
-                ownerDeviceID: context.ownerDeviceID,
-                createdAt: context.createdAt,
-                updatedAt: Date(),
-                photoCount: photoCount,
-                lastLocationMode: Self.normalizedFastRuntimeMetadataContext(lastMetadataContext).locationMode,
-                lastMetadataContext: Self.normalizedFastRuntimeMetadataContext(lastMetadataContext),
-                draftRootPath: stableRoot.path,
-                metadataPath: metadataPath
-            )
-        }.value
+        let stableRoot = try Self.stableFastRuntimeDraftRoot(context: context)
+        try await fastRuntimeDraftRootPreparer.prepare(
+            stableRoot: stableRoot,
+            temporaryRoot: tempStorageRoot
+        )
+        let metadataPath = Self.fastRuntimeDraftMetadataURL(root: stableRoot).path
+        return FastRuntimeDraftSummary(
+            propertyID: context.propertyID,
+            sessionID: context.sessionID,
+            orgID: context.orgID,
+            sessionType: context.sessionType,
+            fullDocumentationMode: context.fullDocumentationMode,
+            ownerUserID: context.ownerUserID,
+            ownerEmail: context.ownerEmail,
+            ownerDeviceID: context.ownerDeviceID,
+            createdAt: context.createdAt,
+            updatedAt: Date(),
+            photoCount: photoCount,
+            lastLocationMode: Self.normalizedFastRuntimeMetadataContext(lastMetadataContext).locationMode,
+            lastMetadataContext: Self.normalizedFastRuntimeMetadataContext(lastMetadataContext),
+            draftRootPath: stableRoot.path,
+            metadataPath: metadataPath
+        )
     }
 
     private static func removeFastRuntimePrototypeStorage(at root: URL) throws {
