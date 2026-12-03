@@ -6,7 +6,6 @@ protocol ShotLocationMetadataStoring {
     func cameraSaveSessionMetadata(propertyID: UUID, sessionID: UUID, metadata: SessionMetadata) throws
     func scheduleShotLocationWrite(propertyID: UUID, sessionID: UUID, shotID: UUID)
 }
-
 struct ShotLocationReclassificationUseCase {
     let store: any ShotLocationMetadataStoring
 
@@ -51,16 +50,5 @@ struct ShotLocationReclassificationUseCase {
             updatedSessions += 1
         }
         return updatedSessions
-    }
-}
-
-extension AppState: ShotLocationMetadataStoring {
-    func scheduleShotLocationWrite(propertyID: UUID, sessionID: UUID, shotID: UUID) {
-        scheduleShotMetadataSupabaseWriteIfNeeded(
-            propertyID: propertyID,
-            sessionID: sessionID,
-            shotID: shotID,
-            reason: "location_classification_update"
-        )
     }
 }
