@@ -43,6 +43,25 @@ struct SessionSnapshotMediaManifestBuilder {
                     localOriginalExists: localOriginalExists, previewFilename: previewFilename)
     }
 
+    /// A remotely sourced photo has no original file in this installation.
+    static func remoteItem(for shot: ShotMetadata) -> DraftCheckpointMediaManifestItem {
+        DraftCheckpointMediaManifestItem(
+            id: shot.shotID,
+            originalFilenamePreview: trimmedNonEmpty(shot.originalFilename),
+            originalRelativePathPresent: trimmedNonEmpty(shot.originalRelativePath) != nil,
+            originalByteSize: shot.originalByteSize ?? shot.byteSize,
+            localOriginalExists: false,
+            storageBucketPresent: trimmedNonEmpty(shot.storageBucket) != nil,
+            storagePathPresent: trimmedNonEmpty(shot.storagePath) != nil,
+            checksumPresent: trimmedNonEmpty(shot.checksumSHA256) != nil,
+            storageByteSize: shot.byteSize,
+            capturedByUserID: shot.capturedByUserID,
+            capturedByEmail: shot.capturedByEmail,
+            uploadedByUserID: shot.uploadedByUserID,
+            uploadedByEmail: shot.uploadedByEmail
+        )
+    }
+
     private static func item(
         for shot: ShotMetadata,
         relativePath: String?,

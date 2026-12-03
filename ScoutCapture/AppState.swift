@@ -45155,21 +45155,7 @@ final class AppState: ObservableObject {
         let rawSessionJSON = String(data: rawData, encoding: .utf8) ?? rawData.base64EncodedString()
         let rawChecksum = Self.sessionSnapshotSHA256Hex(for: rawData)
         let manifest = metadata.shots.map { shot in
-            SessionSnapshotMediaManifestItem(
-                id: shot.shotID,
-                originalFilenamePreview: normalizedSupabaseText(shot.originalFilename),
-                originalRelativePathPresent: normalizedSupabaseText(shot.originalRelativePath) != nil,
-                originalByteSize: shot.originalByteSize ?? shot.byteSize,
-                localOriginalExists: false,
-                storageBucketPresent: normalizedSupabaseText(shot.storageBucket) != nil,
-                storagePathPresent: normalizedSupabaseText(shot.storagePath) != nil,
-                checksumPresent: normalizedSupabaseText(shot.checksumSHA256) != nil,
-                storageByteSize: shot.byteSize,
-                capturedByUserID: shot.capturedByUserID,
-                capturedByEmail: shot.capturedByEmail,
-                uploadedByUserID: shot.uploadedByUserID,
-                uploadedByEmail: shot.uploadedByEmail
-            )
+            SessionSnapshotMediaManifestBuilder.remoteItem(for: shot)
         }
         let payload = SessionSnapshotPayloadForChecksum(
             snapshotSchemaVersion: 1,
