@@ -1,12 +1,23 @@
 import Foundation
 
 /// Encodes the stored ZIP format used by manual session exports.
+enum SessionExportZipTimestampMode {
+    case preserve
+    case omit
+}
+
 protocol SessionExportZipEncoding {
-    func encode(entries: [StorageRoot.ExportZipEntry]) -> Data
+    func encode(entries: [StorageRoot.ExportZipEntry], timestampMode: SessionExportZipTimestampMode) -> Data
+}
+
+extension SessionExportZipEncoding {
+    func encode(entries: [StorageRoot.ExportZipEntry]) -> Data {
+        encode(entries: entries, timestampMode: .preserve)
+    }
 }
 
 struct StoredSessionExportZipEncoder: SessionExportZipEncoding {
-    func encode(entries: [StorageRoot.ExportZipEntry]) -> Data {
+    func encode(entries: [StorageRoot.ExportZipEntry], timestampMode: SessionExportZipTimestampMode) -> Data {
         struct CentralRecord {
             let pathData: Data
             let crc32: UInt32
@@ -25,7 +36,9 @@ struct StoredSessionExportZipEncoder: SessionExportZipEncoding {
             let crc = crc32(entry.data)
             let size = UInt32(entry.data.count)
             let localHeaderOffset = UInt32(zip.count)
-            let (dosTime, dosDate) = dosDateTime(entry.modifiedAt ?? Date())
+            let (dosTime, dosDate): (UInt16, UInt16) = timestampMode == .preserve
+                ? dosDateTime(entry.modifiedAt ?? Date())
+                : (0, 0)
 
             appendUInt32LE(0x04034B50, to: &zip)
             appendUInt16LE(20, to: &zip)

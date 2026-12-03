@@ -2,7 +2,7 @@ import XCTest
 @testable import ScoutCapture
 
 private struct RecordingSessionExportZipEncoder: SessionExportZipEncoding {
-    func encode(entries: [StorageRoot.ExportZipEntry]) -> Data {
+    func encode(entries: [StorageRoot.ExportZipEntry], timestampMode: SessionExportZipTimestampMode) -> Data {
         Data("replacement-encoder".utf8)
     }
 }
@@ -35,6 +35,24 @@ final class SessionExportZipEncoderTests: XCTestCase {
         XCTAssertEqual(u32(41), 0x02014B50)
         XCTAssertEqual(u32(archive.count - 22), 0x06054B50)
         XCTAssertEqual(u16(archive.count - 12), 1)
+    }
+
+    func testGalleryModeOmitsBothZIPTimestampFields() {
+        let entry = StorageRoot.ExportZipEntry(
+            path: "file.txt",
+            data: Data("abc".utf8),
+            modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        let archive = [UInt8](StoredSessionExportZipEncoder().encode(entries: [entry], timestampMode: .omit))
+        func u16(_ offset: Int) -> Int {
+            Int(archive[offset]) | (Int(archive[offset + 1]) << 8)
+        }
+
+        XCTAssertEqual(u16(10), 0) // local DOS time
+        XCTAssertEqual(u16(12), 0) // local DOS date
+        XCTAssertEqual(u16(51), 0) // central-directory DOS time
+        XCTAssertEqual(u16(53), 0) // central-directory DOS date
+        XCTAssertEqual(String(decoding: archive[38..<41], as: UTF8.self), "abc")
     }
 
     func testAppStateSuppliesInjectedEncoder() throws {

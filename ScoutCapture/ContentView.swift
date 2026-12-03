@@ -15645,8 +15645,8 @@ extension ContentView {
             print("EXPORT ROOT FILES: \((try? StorageRoot.exportRootFilenames(exportRoot)) ?? [])")
 #endif
             
-            let zipEntries = try StorageRoot.zipEntriesForExportRoot(exportRoot).map { ($0.path, $0.data) }
-            let zipData = buildZipData(entries: zipEntries)
+            let zipEntries = try StorageRoot.zipEntriesForExportRoot(exportRoot)
+            let zipData = appState.makeSessionExportZipEncoder().encode(entries: zipEntries, timestampMode: .omit)
             let zipURL = fileManager.temporaryDirectory.appendingPathComponent(exportZipFilename())
             if fileManager.fileExists(atPath: zipURL.path) {
                 try fileManager.removeItem(at: zipURL)
@@ -15689,86 +15689,6 @@ extension ContentView {
             return "\(safeName)_\(propertyPrefix)_\(sessionPrefix).zip"
         }
         
-        private func buildZipData(entries: [(path: String, data: Data)]) -> Data {
-            struct CentralRecord {
-                let pathData: Data
-                let crc32: UInt32
-                let size: UInt32
-                let localHeaderOffset: UInt32
-            }
-            
-            var zip = Data()
-            var centralRecords: [CentralRecord] = []
-            centralRecords.reserveCapacity(entries.count)
-            
-            for entry in entries {
-                let pathData = Data(entry.path.utf8)
-                let crc = crc32(entry.data)
-                let size = UInt32(entry.data.count)
-                let localHeaderOffset = UInt32(zip.count)
-                
-                appendUInt32LE(0x04034B50, to: &zip)
-                appendUInt16LE(20, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt32LE(crc, to: &zip)
-                appendUInt32LE(size, to: &zip)
-                appendUInt32LE(size, to: &zip)
-                appendUInt16LE(UInt16(pathData.count), to: &zip)
-                appendUInt16LE(0, to: &zip)
-                zip.append(pathData)
-                zip.append(entry.data)
-                
-                centralRecords.append(
-                    CentralRecord(
-                        pathData: pathData,
-                        crc32: crc,
-                        size: size,
-                        localHeaderOffset: localHeaderOffset
-                    )
-                )
-            }
-            
-            let centralDirectoryOffset = UInt32(zip.count)
-            
-            for record in centralRecords {
-                appendUInt32LE(0x02014B50, to: &zip)
-                appendUInt16LE(20, to: &zip)
-                appendUInt16LE(20, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt32LE(record.crc32, to: &zip)
-                appendUInt32LE(record.size, to: &zip)
-                appendUInt32LE(record.size, to: &zip)
-                appendUInt16LE(UInt16(record.pathData.count), to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt16LE(0, to: &zip)
-                appendUInt32LE(0, to: &zip)
-                appendUInt32LE(record.localHeaderOffset, to: &zip)
-                zip.append(record.pathData)
-            }
-            
-            let centralDirectorySize = UInt32(zip.count) - centralDirectoryOffset
-            let count = UInt16(centralRecords.count)
-            
-            appendUInt32LE(0x06054B50, to: &zip)
-            appendUInt16LE(0, to: &zip)
-            appendUInt16LE(0, to: &zip)
-            appendUInt16LE(count, to: &zip)
-            appendUInt16LE(count, to: &zip)
-            appendUInt32LE(centralDirectorySize, to: &zip)
-            appendUInt32LE(centralDirectoryOffset, to: &zip)
-            appendUInt16LE(0, to: &zip)
-            
-            return zip
-        }
-
         private func listZipEntryPaths(at url: URL) throws -> [String] {
             let data = try Data(contentsOf: url)
             let bytes = [UInt8](data)
@@ -15821,35 +15741,6 @@ extension ContentView {
             }
 
             return paths
-        }
-        
-        private func crc32(_ data: Data) -> UInt32 {
-            var crc: UInt32 = 0xFFFF_FFFF
-            for byte in data {
-                crc ^= UInt32(byte)
-                for _ in 0..<8 {
-                    if (crc & 1) == 1 {
-                        crc = (crc >> 1) ^ 0xEDB8_8320
-                    } else {
-                        crc >>= 1
-                    }
-                }
-            }
-            return crc ^ 0xFFFF_FFFF
-        }
-        
-        private func appendUInt16LE(_ value: UInt16, to data: inout Data) {
-            var v = value.littleEndian
-            withUnsafeBytes(of: &v) { rawBuffer in
-                data.append(contentsOf: rawBuffer)
-            }
-        }
-        
-        private func appendUInt32LE(_ value: UInt32, to data: inout Data) {
-            var v = value.littleEndian
-            withUnsafeBytes(of: &v) { rawBuffer in
-                data.append(contentsOf: rawBuffer)
-            }
         }
         
         private struct LibraryThumb: View {
