@@ -31437,7 +31437,7 @@ final class AppState: ObservableObject {
 
     private func originalPreserved(path: String, before: [String: String]) -> Bool {
         guard let beforeHash = before[path] else { return true }
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return false }
+        guard let data = diagnosticFileInspector.readDataIfPresent(URL(fileURLWithPath: path)) else { return false }
         return sha256Hex(for: data) == beforeHash
     }
 
