@@ -8348,35 +8348,17 @@ extension ContentView {
             guard var metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id),
                   let idx = metadata.shots.firstIndex(where: { $0.shotID == shotID }) else { continue }
 
-            metadata.shots[idx].building = building
-            metadata.shots[idx].elevation = CanonicalElevation.normalize(elevation) ?? elevation
-            metadata.shots[idx].detailType = detailType
-            metadata.shots[idx].angleIndex = max(1, angleIndex)
-            metadata.shots[idx].shotKey = ShotMetadata.makeShotKey(
+            ShotLocationReclassification.apply(
+                to: &metadata.shots[idx],
                 building: building,
-                elevation: CanonicalElevation.normalize(elevation) ?? elevation,
+                elevation: elevation,
                 detailType: detailType,
-                angleIndex: max(1, angleIndex)
+                angleIndex: angleIndex,
+                isGuided: isGuided,
+                issueID: issueID,
+                issueStatus: issueStatus,
+                captureKind: captureKind
             )
-            metadata.shots[idx].updatedAt = Date()
-            if let isGuided {
-                metadata.shots[idx].isGuided = isGuided
-                metadata.shots[idx].isFlagged = !isGuided
-            }
-            if let issueID {
-                metadata.shots[idx].issueID = issueID
-            }
-            if let issueStatus {
-                metadata.shots[idx].issueStatus = issueStatus
-            }
-            if let captureKind {
-                metadata.shots[idx].captureKind = captureKind
-            }
-            if metadata.shots[idx].isFlagged,
-               metadata.shots[idx].captureKind == "retake",
-               metadata.shots[idx].firstCaptureKind?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-                metadata.shots[idx].firstCaptureKind = "captured"
-            }
 
             try? appState.cameraSaveSessionMetadata(
                 propertyID: propertyID,
