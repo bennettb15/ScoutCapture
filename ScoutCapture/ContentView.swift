@@ -8060,40 +8060,15 @@ extension ContentView {
         guard let captureTarget = appState.activeCaptureTarget() else { return }
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
-        guard source.id != targetID else { return }
 
         do {
-            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let sourceIndex = allGuidedShots.firstIndex(where: { $0.id == source.id }),
-                  let targetIndex = allGuidedShots.firstIndex(where: { $0.id == targetID }) else { return }
-
-            let sourceShot = allGuidedShots[sourceIndex].shot
-            let sourceCompleted = allGuidedShots[sourceIndex].isCompleted
-            let sourceReferenceID = allGuidedShots[sourceIndex].referenceImageLocalIdentifier
-            let sourceReferencePath = allGuidedShots[sourceIndex].referenceImagePath
-            let now = Date()
-
-            allGuidedShots[targetIndex].shot = sourceShot
-            allGuidedShots[targetIndex].isCompleted = sourceCompleted
-            allGuidedShots[targetIndex].skipReason = nil
-            allGuidedShots[targetIndex].skipReasonNote = nil
-            allGuidedShots[targetIndex].skipSessionID = nil
-            if let sourceShot {
-                allGuidedShots[targetIndex].referenceImageLocalIdentifier = sourceShot.imageLocalIdentifier ?? sourceReferenceID
-                allGuidedShots[targetIndex].referenceImagePath = sourceShot.imageLocalIdentifier ?? sourceReferencePath
-            }
-            allGuidedShots[targetIndex].reassignedFromGuidedShotID = source.id
-            allGuidedShots[targetIndex].reassignedAt = now
-            allGuidedShots[targetIndex].reassignedInSessionID = sessionID
-
-            allGuidedShots[sourceIndex].shot = nil
-            allGuidedShots[sourceIndex].isCompleted = false
-            allGuidedShots[sourceIndex].skipReason = nil
-            allGuidedShots[sourceIndex].skipReasonNote = nil
-            allGuidedShots[sourceIndex].skipSessionID = nil
-            allGuidedShots[sourceIndex].reassignedToGuidedShotID = targetID
-            allGuidedShots[sourceIndex].reassignedAt = now
-            allGuidedShots[sourceIndex].reassignedInSessionID = sessionID
+            let allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
+            guard let reassigned = GuidedShotReassignmentPolicy.reassign(
+                allGuidedShots,
+                sourceID: source.id,
+                targetID: targetID,
+                sessionID: sessionID
+            ) else { return }
 
             if armedGuidedShotID == source.id {
                 clearGuidedAndRetakeArming()
@@ -8104,7 +8079,7 @@ extension ContentView {
                 showGuidedAlignmentOverlay = false
             }
 
-            _ = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
+            _ = try saveNormalizedGuidedShots(reassigned, propertyID: propertyID)
             refreshGuidedShots()
             guidedThumbnailRefreshToken = UUID()
             refreshSessionActionsSummaryIfVisible()
