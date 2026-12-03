@@ -3969,20 +3969,11 @@ struct ContentView: View {
         sessionID: UUID,
         metadata: SessionMetadata
     ) -> Bool {
-        let allSessions = appState.cameraLocalSessions(propertyID: propertyID)
-        let observations = appState.localObservations(propertyID: propertyID)
-
-        return !allSessions.contains { session in
-            let sessionMetadata = session.id == sessionID
-                ? metadata
-                : try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id)
-
-            return CaptureProfileLockPolicy.hasLockingActivity(
-                in: session,
-                metadata: sessionMetadata,
-                observations: observations
-            )
-        }
+        CaptureProfileLockUseCase(reader: appState).isUnlockAllowed(
+            propertyID: propertyID,
+            currentSessionID: sessionID,
+            currentMetadata: metadata
+        )
     }
 
     private func toggleCaptureProfileIfAllowed() {
