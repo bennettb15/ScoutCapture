@@ -17117,44 +17117,11 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneResolvedLocalPath(for shot: FastRuntimeShotRecord) -> String? {
-        let direct = shot.localFilePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !direct.isEmpty, ReportAssetPathResolver.fileExists(atPath: direct) {
-            return direct
-        }
-        let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        let galleryCacheURL = StorageRoot.galleryMediaCacheURL(
-            propertyID: shot.propertyID,
-            sessionID: shot.sessionID,
-            shotID: shot.id,
-            filename: relativePath
+        appState.makeFastLaneSavedShotPathResolver().resolve(
+            shot: shot,
+            storageRoot: fastStorageRoot ?? storageRoot ?? prototypeResult.tempStorageRoot,
+            files: appState.cameraImagePathSources().files
         )
-        if fastLaneGalleryImageIsLocallyReadable(galleryCacheURL) {
-            return galleryCacheURL.path
-        }
-        if let resolved = appState.cameraSessionRelativeFileURL(
-            propertyID: shot.propertyID,
-            sessionID: shot.sessionID,
-            relativePath: relativePath
-        ) {
-            return resolved.path
-        }
-        guard let root = fastStorageRoot ?? storageRoot ?? prototypeResult.tempStorageRoot else {
-            return direct.isEmpty ? nil : direct
-        }
-        let relativeURL = root.appendingPathComponent(relativePath, isDirectory: false)
-        if ReportAssetPathResolver.fileExists(atPath: relativeURL.path) {
-            return relativeURL.path
-        }
-        let filename = URL(fileURLWithPath: relativePath.isEmpty ? direct : relativePath).lastPathComponent
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if !filename.isEmpty {
-            let originalsFallback = appState.cameraOriginalsFolderURL(propertyID: shot.propertyID, sessionID: shot.sessionID)
-                .appendingPathComponent(filename, isDirectory: false)
-            if ReportAssetPathResolver.fileExists(atPath: originalsFallback.path) {
-                return originalsFallback.path
-            }
-        }
-        return direct.isEmpty ? nil : direct
     }
 
     private func fastLaneShot(
@@ -18523,22 +18490,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             resolveLocalPath: fastLaneExistingLocalPath(_:),
             belongsToCurrentSession: fastLanePathBelongsToCurrentSession(_:)
         )
-    }
-
-    private func fastLaneGalleryImageIsLocallyReadable(_ url: URL) -> Bool {
-        guard let values = try? url.resourceValues(forKeys: [
-            .isRegularFileKey,
-            .fileSizeKey,
-            .isUbiquitousItemKey,
-            .ubiquitousItemDownloadingStatusKey
-        ]), values.isRegularFile == true, (values.fileSize ?? 0) > 0 else {
-            return false
-        }
-        if values.isUbiquitousItem == true,
-           values.ubiquitousItemDownloadingStatus != .current {
-            return false
-        }
-        return true
     }
 
     private func scheduleFastLaneGalleryMediaHydrationIfNeeded(

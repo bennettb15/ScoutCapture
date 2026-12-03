@@ -6032,6 +6032,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeIssueShotUpdater: any FastRuntimeIssueShotUpdating
     private let fastRuntimeRetakeRecordPruner: any FastRuntimeRetakeRecordPruning
     private let fastLanePropertyImageIndexer: any FastLanePropertyImageIndexing
+    private let fastLaneSavedShotPathResolver: any FastLaneSavedShotPathResolving
     private let fastRuntimeDraftStorageCleaner: any FastRuntimeDraftStorageCleaning
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
@@ -6354,6 +6355,10 @@ final class AppState: ObservableObject {
 
     func makeFastLanePropertyImageIndexer() -> any FastLanePropertyImageIndexing {
         fastLanePropertyImageIndexer
+    }
+
+    func makeFastLaneSavedShotPathResolver() -> any FastLaneSavedShotPathResolving {
+        fastLaneSavedShotPathResolver
     }
 
     func makeFastLanePreviousGalleryReader() -> any FastLanePreviousGalleryReading {
@@ -6740,6 +6745,7 @@ final class AppState: ObservableObject {
         fastRuntimeIssueShotUpdater: (any FastRuntimeIssueShotUpdating)? = nil,
         fastRuntimeRetakeRecordPruner: (any FastRuntimeRetakeRecordPruning)? = nil,
         fastLanePropertyImageIndexer: (any FastLanePropertyImageIndexing)? = nil,
+        fastLaneSavedShotPathResolver: (any FastLaneSavedShotPathResolving)? = nil,
         fastRuntimeDraftStorageCleaner: (any FastRuntimeDraftStorageCleaning)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
@@ -6891,6 +6897,8 @@ final class AppState: ObservableObject {
             ?? LocalFastRuntimeRetakeRecordPruner()
         self.fastLanePropertyImageIndexer = fastLanePropertyImageIndexer
             ?? LocalFastLanePropertyImageIndexer()
+        self.fastLaneSavedShotPathResolver = fastLaneSavedShotPathResolver
+            ?? LocalFastLaneSavedShotPathResolver()
         self.fastRuntimeDraftStorageCleaner = fastRuntimeDraftStorageCleaner
             ?? FileFastRuntimeDraftStorageCleaner()
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
