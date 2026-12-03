@@ -12867,14 +12867,6 @@ extension ContentView {
         return formatter
     }()
 
-    private func sessionExportFilename(for asset: ReportAsset, index: Int) -> String {
-        let fallback = "photo-\(index).\(OriginalPhotoFormat.fileExtension)"
-        let original = asset.originalFilename.trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseName = URL(fileURLWithPath: original).lastPathComponent
-        let resolved = baseName.isEmpty ? fallback : baseName
-        return resolved.replacingOccurrences(of: "/", with: "-")
-    }
-
     private func applyArmedIssueCaptureIfNeeded(with shot: Shot) -> Bool {
         guard let armedID = armedUpdateObservationID else { return false }
         guard let propertyID = appState.selectedPropertyID else {
@@ -15551,14 +15543,6 @@ extension ContentView {
             }
 #endif
             return zipURL
-        }
-        
-        private func makeArchiveFilename(for asset: ReportAsset, index: Int) -> String {
-            let fallback = "photo-\(index).\(OriginalPhotoFormat.fileExtension)"
-            let original = asset.originalFilename.trimmingCharacters(in: .whitespacesAndNewlines)
-            let baseName = URL(fileURLWithPath: original).lastPathComponent
-            let resolved = baseName.isEmpty ? fallback : baseName
-            return resolved.replacingOccurrences(of: "/", with: "-")
         }
         
         private func listZipEntryPaths(at url: URL) throws -> [String] {
