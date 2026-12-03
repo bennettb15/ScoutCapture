@@ -13621,13 +13621,10 @@ final class AppState: ObservableObject {
         snapshotKind: SessionSnapshotKind,
         snapshotID: UUID
     ) -> String {
-        [
-            "orgs/\(orgID.uuidString.lowercased())",
-            "properties/\(propertyID.uuidString.lowercased())",
-            "sessions/\(sessionID.uuidString.lowercased())",
-            "snapshots/\(snapshotKind.rawValue)",
-            "\(snapshotID.uuidString.lowercased()).json"
-        ].joined(separator: "/")
+        SessionSnapshotStoragePathPolicy.path(
+            orgID: orgID, propertyID: propertyID, sessionID: sessionID,
+            snapshotKind: snapshotKind, snapshotID: snapshotID
+        )
     }
 
     @MainActor
