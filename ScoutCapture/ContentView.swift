@@ -8571,64 +8571,17 @@ extension ContentView {
                 return
             }
 
-            var updated = existing
-            let wasResolved = updated.status == .resolved ||
-                updated.resolvedInSessionID != nil ||
-                (updated.resolutionPhotoRef?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ||
-                (updated.resolutionStatement?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
-            updated.status = .active
-            updated.linkedShotID = shot.id
-            upsertShot(shot, in: &updated)
-            updated.updatedInSessionID = sessionID
-            updated.resolvedInSessionID = nil
-            updated.resolutionPhotoRef = nil
-            updated.resolutionStatement = nil
-            if updated.building?.isEmpty ?? true {
-                updated.building = selectedBuilding
-            }
-            if updated.targetElevation?.isEmpty ?? true {
-                updated.targetElevation = elevation
-            }
-            if updated.detailType?.isEmpty ?? true {
-                updated.detailType = currentDetailType
-            }
-            if updated.priority?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-                updated.priority = Self.flaggedPriorityOrDefault(selectedPriority)
-            }
-            if updated.trade?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-                let trade = Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions)
-                updated.trade = trade.isEmpty ? nil : trade
-            }
-            appendObservationHistoryEvent(
-                ObservationHistoryEvent(
-                    timestamp: shot.capturedAt,
-                    sessionID: sessionID,
-                    kind: retakeContext == nil ? .captured : .retake,
-                    shotID: shot.id
-                ),
-                to: &updated
+            let updated = FlaggedFollowUpUpdatePolicy().updatedObservation(
+                from: existing,
+                shot: shot,
+                sessionID: sessionID,
+                building: selectedBuilding,
+                elevation: elevation,
+                detailType: currentDetailType,
+                defaultPriority: Self.flaggedPriorityOrDefault(selectedPriority),
+                defaultTrade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
+                isRetake: retakeContext != nil
             )
-            if wasResolved {
-                appendObservationHistoryEvent(
-                    ObservationHistoryEvent(
-                        timestamp: Date(),
-                        sessionID: sessionID,
-                        kind: .reopened,
-                        beforeValue: "resolved",
-                        afterValue: "active",
-                        field: "status",
-                        shotID: shot.id
-                    ),
-                    to: &updated
-                )
-            }
-
-            if let capturedReason = shot.note {
-                updated.updateCurrentReason(capturedReason, sessionID: sessionID)
-            }
-            updated.updateHistory.append(ObservationUpdateEntry(
-                kind: .followUpCapture, shotID: shot.id
-            ))
 
             let persisted = try FlaggedObservationFollowUpUseCase(store: appState).persist(
                 updated,
