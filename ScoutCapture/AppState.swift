@@ -6046,6 +6046,7 @@ final class AppState: ObservableObject {
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
     private let downloadedMediaFileStore: any DownloadedMediaFileStoring
     private let operationalOriginalFileReader: any OperationalOriginalFileReading
+    private let snapshotSessionFileReader: any SnapshotSessionFileReading
     private var mediaRecoveryLocalFileResolver: any MediaRecoveryLocalFileResolving {
         mediaRecoveryLocalFileResolverOverride ?? localRepositoryComposition.mediaRecoveryLocalFileResolver
     }
@@ -6795,6 +6796,7 @@ final class AppState: ObservableObject {
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
         downloadedMediaFileStore: (any DownloadedMediaFileStoring)? = nil,
         operationalOriginalFileReader: (any OperationalOriginalFileReading)? = nil,
+        snapshotSessionFileReader: (any SnapshotSessionFileReading)? = nil,
         backupManager: (any BackupManaging)? = nil,
         connectivityMonitor: (any ConnectivityMonitoring)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -6964,6 +6966,7 @@ final class AppState: ObservableObject {
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
         self.downloadedMediaFileStore = downloadedMediaFileStore ?? LocalDownloadedMediaFileStore()
         self.operationalOriginalFileReader = operationalOriginalFileReader ?? LocalOperationalOriginalFileReader()
+        self.snapshotSessionFileReader = snapshotSessionFileReader ?? LocalSnapshotSessionFileReader()
         self.originalUploadProgressStore = originalUploadProgressStore
             ?? UserDefaultsOriginalUploadProgressStore(userDefaults: userDefaults)
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
@@ -14008,8 +14011,7 @@ final class AppState: ObservableObject {
         trigger: String
     ) throws -> SessionSnapshotBuildResult {
         let sessionJSONURL = sessionFileLocator.sessionJSONURL(propertyID: propertyID, sessionID: session.id)
-        guard FileManager.default.fileExists(atPath: sessionJSONURL.path),
-              let rawData = try? Data(contentsOf: sessionJSONURL) else {
+        guard let rawData = snapshotSessionFileReader.loadIfPresent(at: sessionJSONURL) else {
             throw SessionSnapshotPreviewError.sessionJSONMissingOrUnreadable
         }
 
@@ -14135,8 +14137,7 @@ final class AppState: ObservableObject {
         let archiveRoot = URL(fileURLWithPath: archivePath, isDirectory: true)
         let payloadRoot = archiveRoot.appendingPathComponent("Payload", isDirectory: true)
         let sessionJSONURL = payloadRoot.appendingPathComponent("session.json", isDirectory: false)
-        guard FileManager.default.fileExists(atPath: sessionJSONURL.path),
-              let rawData = try? Data(contentsOf: sessionJSONURL) else {
+        guard let rawData = snapshotSessionFileReader.loadIfPresent(at: sessionJSONURL) else {
             throw SessionSnapshotPreviewError.sessionJSONMissingOrUnreadable
         }
 
