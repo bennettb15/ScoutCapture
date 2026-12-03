@@ -35,7 +35,7 @@ struct LocalFastRuntimeIssueShotUpdater: FastRuntimeIssueShotUpdating {
             existing.metadataContext,
             fallbackLocationMode: existing.captureLocationMode
         )
-        let updatedMetadata = AppState.FastRuntimeCaptureMetadataContext(
+        let updatedMetadata = FastRuntimeCaptureMetadata(
             captureProfile: metadata.captureProfile,
             locationMode: metadata.locationMode,
             building: metadata.building,

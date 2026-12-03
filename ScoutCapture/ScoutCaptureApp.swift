@@ -13024,7 +13024,7 @@ private struct FastRuntimeCameraPreviewRequest: Identifiable {
     let storageRoot: URL?
     let isDraftResume: Bool
     let initialLocationMode: CameraChromeLocationMode?
-    let initialMetadataContext: AppState.FastRuntimeCaptureMetadataContext?
+    let initialMetadataContext: FastRuntimeCaptureMetadata?
     let initialProfileLocked: Bool
 }
 
@@ -13520,7 +13520,7 @@ struct FastLaneAngleReservationIndex {
 }
 
 private struct FastLaneUnarmedMetadataSnapshot {
-    let context: AppState.FastRuntimeCaptureMetadataContext
+    let context: FastRuntimeCaptureMetadata
 }
 
 
@@ -13828,7 +13828,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     let storageRoot: URL?
     let isDraftResume: Bool
     let initialLocationMode: CameraChromeLocationMode?
-    let initialMetadataContext: AppState.FastRuntimeCaptureMetadataContext?
+    let initialMetadataContext: FastRuntimeCaptureMetadata?
     let initialProfileLocked: Bool
     let isDebugMode: Bool
     let onDismiss: (FastRuntimeDraftCloseResult) -> Void
@@ -13877,7 +13877,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @StateObject private var fastPanelDetailTypesModel = DetailTypesModel()
     @StateObject private var locationManager = LocationManager()
     @State private var fastLaneCaptureProfileState: CaptureProfile = .residential
-    @State private var fastMetadataContext: AppState.FastRuntimeCaptureMetadataContext = AppState.FastRuntimeCaptureMetadataContext(
+    @State private var fastMetadataContext: FastRuntimeCaptureMetadata = FastRuntimeCaptureMetadata(
         captureProfile: CaptureProfile.residential.rawValue,
         locationMode: "Exterior",
         building: "B1",
@@ -13901,7 +13901,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @State private var showFastLaneManageTradesSheet: Bool = false
     @State private var fastLaneManageDetailMode: CameraChromeLocationMode?
     @State private var showFastLaneDetailNoteOverlay: Bool = false
-    @State private var fastLaneDetailNoteOriginalContext: AppState.FastRuntimeCaptureMetadataContext?
+    @State private var fastLaneDetailNoteOriginalContext: FastRuntimeCaptureMetadata?
     @State private var showFastLaneSessionActionsSheet: Bool = false
     @State private var fastLaneSessionActionsSummarySnapshot: FastLaneSessionActionsSummary?
     @State private var fastLaneSessionActionsSummaryGeneration: UInt64 = 0
@@ -14293,7 +14293,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 selectedBuilding: Binding(
                     get: { fastMetadataContext.building },
                     set: { newValue in
-                        applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+                        applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
                             locationMode: fastMetadataContext.locationMode,
                             building: newValue,
                             elevation: fastMetadataContext.elevation,
@@ -14317,7 +14317,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 selectedTrade: Binding(
                     get: { fastMetadataContext.trade ?? "" },
                     set: { newValue in
-                        applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+                        applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
                             locationMode: fastMetadataContext.locationMode,
                             building: fastMetadataContext.building,
                             elevation: fastMetadataContext.elevation,
@@ -14822,7 +14822,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                       !isFastLaneCaptureIntentArmed,
                       let reference = fastLaneLiveElevationReference else { return }
                 let current = fastMetadataContext
-                applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+                applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
                     captureProfile: current.captureProfile,
                     locationMode: CameraChromeLocationMode.exterior.rawValue,
                     building: current.building,
@@ -14872,7 +14872,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 if let issueID = fastLaneCaptureIntent.issueID,
                    let issue = fastLaneSideControlPayload.activeObservations.first(where: { $0.id == issueID }) {
                     let current = fastMetadataContext
-                    applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+                    applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
                         captureProfile: current.captureProfile,
                         locationMode: current.locationMode,
                         building: current.building,
@@ -15099,7 +15099,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let overview = detailOptions.first { $0.caseInsensitiveCompare("Overview") == .orderedSame } ??
             detailOptions.first ??
             "Overview"
-        applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+        applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
             captureProfile: targetProfile.rawValue,
             locationMode: currentMode.rawValue,
             building: fastMetadataContext.building,
@@ -15467,7 +15467,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             selectedTrade: Binding(
                 get: { fastMetadataContext.trade ?? "" },
                 set: { newValue in
-                    applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+                    applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
                         locationMode: fastMetadataContext.locationMode,
                         building: fastMetadataContext.building,
                         elevation: fastMetadataContext.elevation,
@@ -15484,7 +15484,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     fastLaneDetailPriorityOrDefault(fastMetadataContext.priority)
                 },
                 set: { newValue in
-                    applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+                    applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
                         locationMode: fastMetadataContext.locationMode,
                         building: fastMetadataContext.building,
                         elevation: fastMetadataContext.elevation,
@@ -15532,7 +15532,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                         }
                     }
                 }
-                applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+                applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
                     locationMode: fastMetadataContext.locationMode,
                     building: fastMetadataContext.building,
                     elevation: fastMetadataContext.elevation,
@@ -15981,7 +15981,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                                 )
                             }
                             let guidedBadgeMilliseconds = Date().timeIntervalSince(guidedBadgeStartedAt) * 1_000
-                            let nextBaseContext: AppState.FastRuntimeCaptureMetadataContext
+                            let nextBaseContext: FastRuntimeCaptureMetadata
                             if completedIntent != .free,
                                let unarmedContext = fastLaneUnarmedMetadataSnapshot?.context {
                                 nextBaseContext = fastLaneFreeMetadataContext(from: unarmedContext)
@@ -15989,7 +15989,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                                     fastRuntimeRawValue: nextBaseContext.locationMode
                                 )
                             } else if let savedContext = saveResult.shot?.metadataContext {
-                                nextBaseContext = AppState.FastRuntimeCaptureMetadataContext(
+                                nextBaseContext = FastRuntimeCaptureMetadata(
                                     captureProfile: savedContext.captureProfile ?? fastLaneCaptureProfile.rawValue,
                                     locationMode: savedContext.locationMode,
                                     building: savedContext.building,
@@ -16002,7 +16002,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                                 )
                                 chromeLocationMode = CameraChromeLocationMode(fastRuntimeRawValue: savedContext.locationMode)
                             } else {
-                                nextBaseContext = AppState.FastRuntimeCaptureMetadataContext(
+                                nextBaseContext = FastRuntimeCaptureMetadata(
                                     captureProfile: fastLaneCaptureProfile.rawValue,
                                     locationMode: fastMetadataContext.locationMode,
                                     building: fastMetadataContext.building,
@@ -16461,7 +16461,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneShotCanRepresentIssueHandling(
-        _ metadata: AppState.FastRuntimeCaptureMetadataContext
+        _ metadata: FastRuntimeCaptureMetadata
     ) -> Bool {
         if metadata.isFlagged == true { return true }
         if let source = metadata.captureIntentSource?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
@@ -16473,7 +16473,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneShot(
-        _ metadata: AppState.FastRuntimeCaptureMetadataContext,
+        _ metadata: FastRuntimeCaptureMetadata,
         matchesObservation observation: Observation
     ) -> Bool {
         if !fastLaneMaterialContextMatches(
@@ -16614,7 +16614,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneAngleIndexForNextCapture(
-        _ metadata: AppState.FastRuntimeCaptureMetadataContext
+        _ metadata: FastRuntimeCaptureMetadata
     ) -> Int {
         switch fastLaneCaptureIntent {
         case .guided, .flagged, .resolution, .retake:
@@ -17222,7 +17222,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 propertyID: context.propertyID,
                 guidedID: guidedShot.id
             )
-            let candidate = AppState.FastRuntimeCaptureMetadataContext(
+            let candidate = FastRuntimeCaptureMetadata(
                 building: guidedShot.building,
                 elevation: guidedShot.targetElevation,
                 detailType: guidedShot.detailType,
@@ -17271,7 +17271,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         clearFastLaneArmedReferenceState()
         fastLaneRetakeGuidedID = plan.isRetake ? plan.guidedID : nil
         fastLaneCaptureIntent = .guided(plan.guidedID)
-        applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+        applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
             captureProfile: fastLaneCaptureProfile.rawValue,
             locationMode: plan.locationMode,
             building: plan.building,
@@ -17319,7 +17319,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         fastLaneRetakeIssueID = plan.retakeIssueID
         fastLaneCaptureIntent = .flagged(plan.issueID)
 
-        applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+        applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
             captureProfile: fastLaneCaptureProfile.rawValue,
             locationMode: plan.locationMode,
             building: plan.building,
@@ -17366,7 +17366,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         propertyAddress: String?,
         captureMode: String,
         lens: String?
-    ) -> AppState.FastRuntimeCaptureMetadataContext {
+    ) -> FastRuntimeCaptureMetadata {
         let current = FastRuntimeCaptureMetadata.normalizedContext(
             fastMetadataContext,
             fallbackPosition: max(1, fastMetadataContext.angleIndex)
@@ -17887,8 +17887,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneFreeMetadataContextIfNeeded(
-        _ context: AppState.FastRuntimeCaptureMetadataContext
-    ) -> AppState.FastRuntimeCaptureMetadataContext {
+        _ context: FastRuntimeCaptureMetadata
+    ) -> FastRuntimeCaptureMetadata {
         guard context.captureIntentSource != nil ||
             context.issueID != nil ||
             context.issueStatus != nil ||
@@ -17900,9 +17900,9 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneFreeMetadataContext(
-        from context: AppState.FastRuntimeCaptureMetadataContext
-    ) -> AppState.FastRuntimeCaptureMetadataContext {
-        AppState.FastRuntimeCaptureMetadataContext(
+        from context: FastRuntimeCaptureMetadata
+    ) -> FastRuntimeCaptureMetadata {
+        FastRuntimeCaptureMetadata(
             captureProfile: context.captureProfile ?? fastLaneCaptureProfile.rawValue,
             locationMode: context.locationMode,
             building: context.building,
@@ -18640,7 +18640,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         }
         let details = fastDetailTypesModel.names(for: mode, profile: fastLaneCaptureProfile)
         let nextDetail = details.contains(current.detailType) ? current.detailType : (details.first ?? "Overview")
-        applyFastLaneMetadataContext(AppState.FastRuntimeCaptureMetadataContext(
+        applyFastLaneMetadataContext(FastRuntimeCaptureMetadata(
             captureProfile: fastLaneCaptureProfile.rawValue,
             locationMode: mode.rawValue,
             building: current.building,
@@ -18653,7 +18653,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         ))
     }
 
-    private func applyFastLaneMetadataContext(_ context: AppState.FastRuntimeCaptureMetadataContext) {
+    private func applyFastLaneMetadataContext(_ context: FastRuntimeCaptureMetadata) {
         let plan = metadataSelectionPlanner.plan(
             FastLaneMetadataSelectionInput(
                 proposed: context,
@@ -20013,7 +20013,7 @@ struct FastLaneGalleryMetadata: Equatable {
 
     init(
         propertyName: String,
-        metadataContext: AppState.FastRuntimeCaptureMetadataContext?,
+        metadataContext: FastRuntimeCaptureMetadata?,
         observation: Observation? = nil
     ) {
         self.propertyName = propertyName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -20928,11 +20928,11 @@ private struct FastLaneMetadataSelectionContext: Identifiable, Hashable {
 private struct FastLaneMetadataFilterSheet: View {
     @Environment(\.fastLaneBuildingOptionStore) private var buildingOptionStore
     let profile: CaptureProfile
-    let context: AppState.FastRuntimeCaptureMetadataContext
+    let context: FastRuntimeCaptureMetadata
     @Binding var buildingOptions: [String]
     @ObservedObject var detailTypesModel: FastLaneDetailTypesModel
     let onCancel: () -> Void
-    let onConfirm: (AppState.FastRuntimeCaptureMetadataContext) -> Void
+    let onConfirm: (FastRuntimeCaptureMetadata) -> Void
 
     @State private var selectedBuilding: String
     @State private var selectedElevation: String
@@ -20945,11 +20945,11 @@ private struct FastLaneMetadataFilterSheet: View {
 
     init(
         profile: CaptureProfile,
-        context: AppState.FastRuntimeCaptureMetadataContext,
+        context: FastRuntimeCaptureMetadata,
         buildingOptions: Binding<[String]>,
         detailTypesModel: FastLaneDetailTypesModel,
         onCancel: @escaping () -> Void,
-        onConfirm: @escaping (AppState.FastRuntimeCaptureMetadataContext) -> Void
+        onConfirm: @escaping (FastRuntimeCaptureMetadata) -> Void
     ) {
         let normalized = FastRuntimeCaptureMetadata.normalizedContext(context, fallbackPosition: 1)
         self.profile = profile
@@ -21033,7 +21033,7 @@ private struct FastLaneMetadataFilterSheet: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     Button {
-                        onConfirm(AppState.FastRuntimeCaptureMetadataContext(
+                        onConfirm(FastRuntimeCaptureMetadata(
                             locationMode: selectedLocationMode.rawValue,
                             building: selectedBuilding,
                             elevation: selectedLocationMode == .interior ? "Interior" : selectedElevation,
