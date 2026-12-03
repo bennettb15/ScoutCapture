@@ -5602,6 +5602,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeIssueShotUpdater: any FastRuntimeIssueShotUpdating
     private let fastRuntimeRetakeRecordPruner: any FastRuntimeRetakeRecordPruning
     private let fastRuntimeCaptureRecordStore: any FastRuntimeCaptureRecordStoring
+    private let fastRuntimeRecoveredShotRecordMapper: any FastRuntimeRecoveredShotRecordMapping
     private let fastRuntimeDraftRootPreparer: any FastRuntimeDraftRootPreparing
     private let fastRuntimeCompletionFileInspector: any FastRuntimeCompletionFileInspecting
     private let fastRuntimeCompletionMarkerStore: any FastRuntimeCompletionMarkerStoring
@@ -6354,6 +6355,7 @@ final class AppState: ObservableObject {
         fastRuntimeIssueShotUpdater: (any FastRuntimeIssueShotUpdating)? = nil,
         fastRuntimeRetakeRecordPruner: (any FastRuntimeRetakeRecordPruning)? = nil,
         fastRuntimeCaptureRecordStore: (any FastRuntimeCaptureRecordStoring)? = nil,
+        fastRuntimeRecoveredShotRecordMapper: (any FastRuntimeRecoveredShotRecordMapping)? = nil,
         fastRuntimeDraftRootPreparer: (any FastRuntimeDraftRootPreparing)? = nil,
         fastRuntimeCompletionFileInspector: (any FastRuntimeCompletionFileInspecting)? = nil,
         fastRuntimeCompletionMarkerStore: (any FastRuntimeCompletionMarkerStoring)? = nil,
@@ -6519,6 +6521,8 @@ final class AppState: ObservableObject {
             ?? LocalFastRuntimeRetakeRecordPruner()
         self.fastRuntimeCaptureRecordStore = fastRuntimeCaptureRecordStore
             ?? FileFastRuntimeCaptureRecordStore()
+        self.fastRuntimeRecoveredShotRecordMapper = fastRuntimeRecoveredShotRecordMapper
+            ?? FastRuntimeRecoveredShotRecordMapper()
         self.fastRuntimeDraftRootPreparer = fastRuntimeDraftRootPreparer
             ?? FileFastRuntimeDraftRootPreparer()
         self.fastRuntimeCompletionFileInspector = fastRuntimeCompletionFileInspector
@@ -45701,48 +45705,9 @@ final class AppState: ObservableObject {
                 let records = try zip(captured, sourceURLs).map { shot, source -> FastRuntimePrototypeShotRecord in
                     let destination = originals.appendingPathComponent(shot.originalFilename, isDirectory: false)
                     try fastRuntimeCaptureRecordStore.copyOriginalIfAbsent(from: source, to: destination)
-                    let mode = shot.elevation.caseInsensitiveCompare("Interior") == .orderedSame
-                        ? "Interior" : "Exterior"
-                    let captureMetadata = FastRuntimeCaptureMetadataContext(
-                        captureProfile: metadata.captureProfile,
-                        locationMode: mode,
-                        building: shot.building,
-                        elevation: shot.elevation,
-                        detailType: shot.detailType,
-                        trade: shot.trade,
-                        detailNote: shot.noteText,
-                        priority: shot.priority,
-                        angleIndex: shot.angleIndex,
-                        shotKey: shot.shotKey,
-                        isGuided: shot.isGuided,
-                        isFlagged: shot.isFlagged,
-                        issueID: shot.issueID,
-                        issueStatus: shot.issueStatus,
-                        captureIntentSource: shot.isGuided ? "guided" : (shot.isFlagged ? "flagged" : "free"),
-                        propertyName: property.name,
-                        propertyAddress: property.address,
-                        latitude: shot.latitude,
-                        longitude: shot.longitude,
-                        accuracyMeters: shot.accuracyMeters,
-                        captureMode: shot.captureMode,
-                        lens: shot.lens,
-                        appVersion: metadata.appVersion,
-                        osVersion: metadata.osVersion,
-                        deviceModel: metadata.deviceModel
-                    )
-                    return FastRuntimePrototypeShotRecord(
-                        id: shot.shotID,
-                        sessionID: draft.id,
-                        propertyID: propertyID,
-                        orgID: orgID,
-                        sessionType: draft.sessionType,
-                        capturedAt: shot.createdAt,
-                        localFilePath: destination.path,
-                        originalRelativePath: "Originals/\(shot.originalFilename)",
-                        captureKind: shot.captureKind ?? "captured",
-                        firstCaptureKind: shot.firstCaptureKind ?? "captured",
-                        captureLocationMode: mode,
-                        metadataContext: captureMetadata
+                    return fastRuntimeRecoveredShotRecordMapper.record(
+                        shot: shot, session: draft, metadata: metadata, property: property,
+                        organizationID: orgID, destination: destination
                     )
                 }
                 try fastRuntimeCaptureRecordStore.saveShots(
