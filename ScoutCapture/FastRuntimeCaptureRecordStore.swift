@@ -1,5 +1,10 @@
 import Foundation
 
+struct FastRuntimeOriginalFileInfo: Sendable {
+    let exists: Bool
+    let byteSize: Int?
+}
+
 /// Persists a fast capture's original and local shot index before cloud upload.
 protocol FastRuntimeCaptureRecordStoring: Sendable {
     func writeOriginal(_ data: Data, to url: URL) throws
@@ -7,6 +12,7 @@ protocol FastRuntimeCaptureRecordStoring: Sendable {
     func saveShots(_ shots: [FastRuntimeShotRecord], at url: URL) throws
     func loadShotsForCheckpoint(at url: URL) throws -> [FastRuntimeShotRecord]
     func copyOriginalIfAbsent(from source: URL, to destination: URL) throws
+    func originalFileInfo(at url: URL) -> FastRuntimeOriginalFileInfo
 }
 
 struct FileFastRuntimeCaptureRecordStore: FastRuntimeCaptureRecordStoring {
@@ -34,6 +40,15 @@ struct FileFastRuntimeCaptureRecordStore: FastRuntimeCaptureRecordStoring {
     func copyOriginalIfAbsent(from source: URL, to destination: URL) throws {
         guard !FileManager.default.fileExists(atPath: destination.path) else { return }
         try FileManager.default.copyItem(at: source, to: destination)
+    }
+
+    func originalFileInfo(at url: URL) -> FastRuntimeOriginalFileInfo {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: url.path) else {
+            return FastRuntimeOriginalFileInfo(exists: false, byteSize: nil)
+        }
+        let byteSize = (try? fileManager.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue
+        return FastRuntimeOriginalFileInfo(exists: true, byteSize: byteSize)
     }
 
     private var decoder: JSONDecoder {

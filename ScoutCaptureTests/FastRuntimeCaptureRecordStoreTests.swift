@@ -28,6 +28,9 @@ final class FastRuntimeCaptureRecordStoreTests: XCTestCase {
         try store.saveShots([shot], at: metadataURL)
 
         XCTAssertEqual(try Data(contentsOf: originalURL), original)
+        XCTAssertTrue(store.originalFileInfo(at: originalURL).exists)
+        XCTAssertEqual(store.originalFileInfo(at: originalURL).byteSize, original.count)
+        XCTAssertFalse(store.originalFileInfo(at: root.appendingPathComponent("absent.jpg")).exists)
         XCTAssertEqual(try store.loadShotsForAppend(at: metadataURL), [shot])
         XCTAssertEqual(try store.loadShotsForCheckpoint(at: metadataURL), [shot])
     }

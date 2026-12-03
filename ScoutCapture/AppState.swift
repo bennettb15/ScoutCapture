@@ -42016,7 +42016,10 @@ final class AppState: ObservableObject {
         localPath: String?,
         projectedGuidedRows: [GuidedShot]?
     ) {
-        guard let localPath, FileManager.default.fileExists(atPath: localPath) else { return }
+        guard let localPath else { return }
+        let originalURL = URL(fileURLWithPath: localPath, isDirectory: false)
+        let originalFileInfo = fastRuntimeCaptureRecordStore.originalFileInfo(at: originalURL)
+        guard originalFileInfo.exists else { return }
         do {
             let property = properties.first(where: { $0.id == context.propertyID }) ??
                 allProperties.first(where: { $0.id == context.propertyID })
@@ -42030,8 +42033,7 @@ final class AppState: ObservableObject {
                 captureProfile: property?.captureProfile
             )
             _ = try sessionCatalogWriter.upsertSession(session)
-            let originalURL = URL(fileURLWithPath: localPath, isDirectory: false)
-            let byteSize = (try? FileManager.default.attributesOfItem(atPath: originalURL.path)[.size] as? NSNumber)?.intValue
+            let byteSize = originalFileInfo.byteSize
             let originalName = URL(fileURLWithPath: record.originalRelativePath).lastPathComponent
             let shot = ShotMetadata(
                 shotID: record.id,
