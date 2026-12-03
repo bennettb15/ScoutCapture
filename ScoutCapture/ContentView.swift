@@ -10219,22 +10219,12 @@ extension ContentView {
                 throw ExportError.zipCreationFailed
             }
             let sessionID = session.id
-            let exportData = appState.makePendingExportDataPreparer()
-            let exportArtifacts = try exportData.validatedSessionExportArtifacts(for: session)
-            let propertyFolderName = try exportData.exportPropertyFolderName(propertyID: propertyID)
-            let staged: SessionExportArtifactStagingResult
+            let stagedOutput: SessionExportStagingOutput
             do {
-                staged = try appState.makeSessionExportArtifactStager().stageGallery(
-                    SessionExportArtifactStagingRequest(
-                        propertyFolderName: propertyFolderName,
-                        sessionID: sessionID,
-                        originalFiles: exportArtifacts.originalFiles,
-                        sessionData: exportArtifacts.sessionData,
-                        validationData: exportArtifacts.validationData,
-                        csvFiles: exportData.exportCSVFiles(for: exportArtifacts.metadata),
-                        validationPassed: exportArtifacts.prewritePassed && exportArtifacts.postwritePassed
-                    )
-                )
+                stagedOutput = try SessionExportStagingUseCase(
+                    data: appState.makePendingExportDataPreparer(),
+                    stager: appState.makeSessionExportArtifactStager()
+                ).stageGallery(session: session)
             } catch SessionExportArtifactStagingError.validationFailed(let message) {
                 throw NSError(
                     domain: "ScoutCapture.Export",
@@ -10242,6 +10232,8 @@ extension ContentView {
                     userInfo: [NSLocalizedDescriptionKey: "Export validation failed before ZIP creation.\n\n\(message)"]
                 )
             }
+            let exportArtifacts = stagedOutput.artifacts
+            let staged = stagedOutput.staged
             let exportRoot = staged.root
 
 #if DEBUG

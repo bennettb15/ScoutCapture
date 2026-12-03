@@ -34,6 +34,13 @@ final class SessionExportStagingUseCaseTests: XCTestCase {
         XCTAssertEqual(stager.request?.csvFiles.first?.filename, "shots.csv")
         XCTAssertEqual(phases, [.originals])
         XCTAssertEqual(result.staged.expectedPaths, ["session.json"])
+
+        let galleryResult = try SessionExportStagingUseCase(data: data, stager: stager)
+            .stageGallery(session: session)
+        XCTAssertEqual(stager.galleryRequest?.sessionID, session.id)
+        XCTAssertEqual(stager.galleryRequest?.sessionData, Data([1]))
+        XCTAssertEqual(stager.galleryRequest?.validationPassed, true)
+        XCTAssertEqual(galleryResult.staged.expectedPaths, ["session.json"])
     }
 }
 
@@ -65,6 +72,7 @@ private final class StagingDataPreparer: PendingExportDataPreparing {
 
 private final class RecordingExportStager: SessionExportArtifactStaging {
     var request: SessionExportArtifactStagingRequest?
+    var galleryRequest: SessionExportArtifactStagingRequest?
 
     func stage(
         _ request: SessionExportArtifactStagingRequest,
@@ -78,6 +86,9 @@ private final class RecordingExportStager: SessionExportArtifactStaging {
     }
 
     func stageGallery(_ request: SessionExportArtifactStagingRequest) throws -> SessionExportArtifactStagingResult {
-        throw NSError(domain: "Unused", code: 1)
+        galleryRequest = request
+        return SessionExportArtifactStagingResult(
+            root: URL(fileURLWithPath: "/gallery-export"), expectedPaths: ["session.json"]
+        )
     }
 }
