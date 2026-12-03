@@ -5332,15 +5332,11 @@ extension ContentView {
     }
 
     private func flaggedMetadataSessionID(for observation: Observation, isCaptured: Bool) -> UUID? {
-        if isCaptured {
-            return observation.updatedInSessionID
-                ?? observation.resolvedInSessionID
-                ?? appState.currentSession?.id
-                ?? observation.sessionID
-        }
-        return observation.sessionID
-            ?? observation.updatedInSessionID
-            ?? appState.currentSession?.id
+        IssueViewerSessionPolicy().sessionID(
+            for: observation,
+            isCaptured: isCaptured,
+            currentSessionID: appState.currentSession?.id
+        )
     }
 
     @discardableResult
