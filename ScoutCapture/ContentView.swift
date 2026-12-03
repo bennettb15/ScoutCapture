@@ -7820,12 +7820,10 @@ extension ContentView {
     }
 
     private func capturedImageLocalIdentifierForCurrentSession(_ observation: Observation) -> String? {
-        guard let currentSessionID = appState.currentSession?.id else { return nil }
-        let hasCurrentSessionCapture = observation.updatedInSessionID == currentSessionID || observation.resolvedInSessionID == currentSessionID
-        guard hasCurrentSessionCapture else { return nil }
-        guard let linkedID = observation.linkedShotID else { return nil }
-        let localID = observation.shots.first(where: { $0.id == linkedID })?.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return localID.isEmpty ? nil : localID
+        CapturedIssuePhotoPolicy().localIdentifier(
+            for: observation,
+            currentSessionID: appState.currentSession?.id
+        )
     }
 
     private func refreshSessionActionsSummaryIfVisible() {
