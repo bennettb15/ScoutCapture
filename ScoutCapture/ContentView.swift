@@ -8917,34 +8917,11 @@ extension ContentView {
                 issueID: target.id
             ) else { return }
 
-            var updated = existing
-            updated.status = .resolved
-            updated.linkedShotID = shot.id
-            upsertShot(shot, in: &updated)
-            updated.resolutionPhotoRef = resolutionCapturedPhotoRef
-            updated.resolutionStatement = "Condition no longer visibly present at time of documentation."
-            updated.updatedInSessionID = sessionID
-            updated.resolvedInSessionID = sessionID
-            appendObservationHistoryEvent(
-                ObservationHistoryEvent(
-                    timestamp: shot.capturedAt,
-                    sessionID: sessionID,
-                    kind: .captured,
-                    shotID: shot.id
-                ),
-                to: &updated
-            )
-            appendObservationHistoryEvent(
-                ObservationHistoryEvent(
-                    timestamp: Date(),
-                    sessionID: sessionID,
-                    kind: .resolved,
-                    beforeValue: existing.status.issueStatusValue,
-                    afterValue: Observation.Status.resolved.issueStatusValue,
-                    field: "status",
-                    shotID: shot.id
-                ),
-                to: &updated
+            let updated = ResolutionRequiredCapturePolicy().updatedObservation(
+                from: existing,
+                shot: shot,
+                sessionID: sessionID,
+                photoReference: resolutionCapturedPhotoRef
             )
             let persisted = try appState.cameraUpdateObservation(updated)
             do {
