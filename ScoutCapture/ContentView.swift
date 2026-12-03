@@ -8912,8 +8912,10 @@ extension ContentView {
         let sessionID = captureTarget.sessionID
 
         do {
-            let observations = try appState.cameraObservations(propertyID: propertyID)
-            guard let existing = observations.first(where: { $0.id == target.id }) else { return }
+            guard let existing = try CameraIssueLookupUseCase(reader: appState).find(
+                propertyID: propertyID,
+                issueID: target.id
+            ) else { return }
 
             var updated = existing
             updated.status = .resolved
