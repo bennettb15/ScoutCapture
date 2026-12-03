@@ -1331,11 +1331,10 @@ struct ContentView: View {
             return historical
         }
 
-        let fallbackReference = [
-            guidedShot.referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            guidedShot.referenceImageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        ]
-        .first(where: { !$0.isEmpty && ReportAssetPathResolver.fileExists(atPath: $0) })
+        let fallbackReference = GuidedFallbackReferencePolicy().availablePath(
+            for: guidedShot,
+            fileExists: ReportAssetPathResolver.fileExists(atPath:)
+        )
 
         if let fallbackReference {
             verboseLog("[GuidedThumbResolve] propertyID=\(propertyID.uuidString) currentSessionID=\(currentSessionID?.uuidString ?? "NONE") guidedKey=\(key) chosenSource=reference chosenSessionID=NONE chosenPath=\(fallbackReference) exists=true")
@@ -1409,11 +1408,10 @@ struct ContentView: View {
             return historical
         }
 
-        let fallbackReference = [
-            guidedShot.referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            guidedShot.referenceImageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        ]
-        .first(where: { !$0.isEmpty && ReportAssetPathResolver.fileExists(atPath: $0) })
+        let fallbackReference = GuidedFallbackReferencePolicy().availablePath(
+            for: guidedShot,
+            fileExists: ReportAssetPathResolver.fileExists(atPath:)
+        )
 
         if let fallbackReference {
             return GuidedSessionThumbnailResolution(source: .reference, sessionID: nil, path: fallbackReference, exists: true)
