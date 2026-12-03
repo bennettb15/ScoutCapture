@@ -451,12 +451,12 @@ final class ReportLibraryModel: ObservableObject {
 
     private let activeAlbumTitleKey = "scout.activeReport.albumTitle.v1"
     private let activeIssueCountsKey = "scout.activeReport.activeIssueCountsByTitle.v1"
-    private let localStore = LocalStore()
     private let fileManager = FileManager.default
     private var propertyID: UUID?
     private var sessionID: UUID?
     private var readSources: ReportLibraryReadSources?
     private var fileDeleter: (any ReportLibraryFileDeleting)?
+    private var originalPhotoFileWriter: (any ReportOriginalPhotoFileWriting)?
     private var mediaHydrationHandler: MediaHydrationHandler?
     private var pendingHydrationSignature: String?
     private var pendingHydrationSessionID: UUID?
@@ -528,6 +528,10 @@ final class ReportLibraryModel: ObservableObject {
 
     func setFileDeleter(_ deleter: any ReportLibraryFileDeleting) {
         fileDeleter = deleter
+    }
+
+    func setOriginalPhotoFileWriter(_ writer: any ReportOriginalPhotoFileWriting) {
+        originalPhotoFileWriter = writer
     }
 
     func setMediaHydrationHandler(_ handler: MediaHydrationHandler?) {
@@ -695,184 +699,25 @@ final class ReportLibraryModel: ObservableObject {
         preferredFilename: String? = nil,
         completion: @escaping (Bool, String?, String?) -> Void
     ) {
+        guard let originalPhotoFileWriter else {
+            completion(false, nil, "Storage unavailable")
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let savedPath: String = try self.localStore.performFileIOSync {
-                    try self.localStore.ensureSessionFolders(propertyID: propertyID, sessionID: sessionID)
-                    let preferred = preferredFilename?
-                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let preferredName = URL(fileURLWithPath: preferred).lastPathComponent
-                    let filename: String
-                    if preferred.isEmpty {
-                        filename = OriginalPhotoFormat.defaultFilename(for: shotID)
-                    } else {
-                        let sanitized = preferredName.replacingOccurrences(of: "/", with: "-")
-                        let stem = URL(fileURLWithPath: sanitized).deletingPathExtension().lastPathComponent
-                        filename = stem.isEmpty
-                            ? OriginalPhotoFormat.defaultFilename(for: shotID)
-                            : "\(stem).\(OriginalPhotoFormat.fileExtension)"
-                    }
-                    let output = self.localStore
-                        .sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
-                        .appendingPathComponent("Originals", isDirectory: true)
-                        .appendingPathComponent(filename, isDirectory: false)
-                    let sessionFolder = self.localStore.sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
-                    print("[iCloud] activeRoot=\(self.localStore.storageRootURL().path)")
-                    print("[iCloud] sessionSaveFolder=\(sessionFolder.path)")
-                    let parentDir = output.deletingLastPathComponent()
-                    var isDir = ObjCBool(false)
-                    var exists = self.fileManager.fileExists(atPath: parentDir.path, isDirectory: &isDir)
-                    self.debugLogSaveStage("parentDir exists=\(exists) isDirectory=\(isDir.boolValue) path=\(parentDir.path)")
-                    if !exists || !isDir.boolValue {
-                        try self.fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
-                        isDir = ObjCBool(false)
-                        exists = self.fileManager.fileExists(atPath: parentDir.path, isDirectory: &isDir)
-                        self.debugLogSaveStage("parentDir recheck exists=\(exists) isDirectory=\(isDir.boolValue) path=\(parentDir.path)")
-                        guard exists, isDir.boolValue else {
-                            throw SavePhotoError.writeFailed(
-                                NSError(
-                                    domain: "ScoutCapture.Storage",
-                                    code: 1005,
-                                    userInfo: [NSLocalizedDescriptionKey: "Parent directory unavailable: \(parentDir.path)"]
-                                )
-                            )
-                        }
-                    }
-                    let preEncodeItems = (try? self.fileManager.contentsOfDirectory(atPath: parentDir.path)) ?? []
-                    self.debugLogSaveStage(
-                        "dirList BEFORE encode count=\(preEncodeItems.count) items=\(preEncodeItems.sorted())"
-                    )
-                    let existingCreationDate: Date? = {
-                        guard self.fileManager.fileExists(atPath: output.path),
-                              let attrs = try? self.fileManager.attributesOfItem(atPath: output.path) else { return nil }
-                        return attrs[.creationDate] as? Date
-                    }()
-                    self.debugLogSaveStage(
-                        "save original start path=\(output.path) ext=\(output.pathExtension.lowercased()) type=\(OriginalPhotoFormat.utType.identifier)"
-                    )
-                    let originalData = try self.encodeImageData(
+                let savedPath = try originalPhotoFileWriter.writeOriginal(
+                    propertyID: propertyID, sessionID: sessionID, shotID: shotID,
+                    captureDate: captureDate, preferredFilename: preferredFilename
+                ) {
+                    try self.encodeImageData(
                         from: data,
                         outputType: OriginalPhotoFormat.utType,
                         captureTime: EmbeddedCaptureTime(captureDate: captureDate),
                         metadataContext: metadataContext,
                         compressionQuality: OriginalPhotoFormat.quality
                     )
-                    self.debugLogSaveStage("encodedBytes=\(originalData.count)")
-                    let data = originalData as Data
-
-                    let dirItemsBeforeRemove = (try? self.fileManager.contentsOfDirectory(atPath: parentDir.path)) ?? []
-                    self.debugLogSaveStage(
-                        "dirList BEFORE remove count=\(dirItemsBeforeRemove.count) items=\(dirItemsBeforeRemove.sorted())"
-                    )
-
-                    let existedBefore = self.fileManager.fileExists(atPath: output.path)
-                    self.debugLogSaveStage("stage=remove existedBefore=\(existedBefore)")
-                    if existedBefore {
-                        try? self.fileManager.removeItem(at: output)
-                    }
-                    let dirItemsAfterRemove = (try? self.fileManager.contentsOfDirectory(atPath: parentDir.path)) ?? []
-                    self.debugLogSaveStage(
-                        "dirList AFTER remove count=\(dirItemsAfterRemove.count) items=\(dirItemsAfterRemove.sorted())"
-                    )
-                    self.debugLogSaveStage("stage=remove done")
-
-                    self.debugLogSaveStage("stage=write begin bytes=\(data.count)")
-                    self.debugLogSaveStage("dest hasDirectoryPath=\(output.hasDirectoryPath) dest=\(output.path)")
-                    if output.hasDirectoryPath {
-                        throw SavePhotoError.writeFailed(
-                            NSError(
-                                domain: "SavePhoto",
-                                code: 99,
-                                userInfo: [NSLocalizedDescriptionKey: "destinationURL is directory path"]
-                            )
-                        )
-                    }
-
-                    // Ensure parent exists every time using the exact parent path.
-                    try self.fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
-                    isDir = ObjCBool(false)
-                    let parentExistsAfterMkdir = self.fileManager.fileExists(atPath: parentDir.path, isDirectory: &isDir)
-                    self.debugLogSaveStage("parentExistsAfterMkdir=\(parentExistsAfterMkdir) isDir=\(isDir.boolValue)")
-                    guard parentExistsAfterMkdir, isDir.boolValue else {
-                        throw SavePhotoError.writeFailed(
-                            NSError(
-                                domain: "SavePhoto",
-                                code: 97,
-                                userInfo: [NSLocalizedDescriptionKey: "Parent directory unavailable after createDirectory"]
-                            )
-                        )
-                    }
-
-                    do {
-                        try data.write(to: output, options: [.atomic])
-                        self.debugLogSaveStage("stage=write success")
-                    } catch {
-                        self.debugLogSaveStage("stage=write ERROR \(error)")
-                        throw SavePhotoError.writeFailed(error)
-                    }
-
-                    var finalIsDir = ObjCBool(false)
-                    let existsAfter = self.fileManager.fileExists(atPath: output.path, isDirectory: &finalIsDir)
-                    self.debugLogSaveStage("stage=verify existsAfter=\(existsAfter)")
-                    if existsAfter {
-                        let attrs = try self.fileManager.attributesOfItem(atPath: output.path)
-                        let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
-                        self.debugLogSaveStage("stage=verify size=\(size)")
-                        if finalIsDir.boolValue || size <= 0 {
-                            throw SavePhotoError.writeFailed(
-                                NSError(
-                                    domain: "SavePhoto",
-                                    code: 2,
-                                    userInfo: [NSLocalizedDescriptionKey: "final write verify failed"]
-                                )
-                            )
-                        }
-                        self.debugLogSaveStage("wrote=\(output.lastPathComponent) size=\(size)")
-                        let dirItemsAfterWrite = (try? self.fileManager.contentsOfDirectory(atPath: parentDir.path)) ?? []
-                        self.debugLogSaveStage(
-                            "dirList AFTER write count=\(dirItemsAfterWrite.count) items=\(dirItemsAfterWrite.sorted())"
-                        )
-                        let originals = dirItemsAfterWrite.filter {
-                            let lower = $0.lowercased()
-                            return lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || lower.hasSuffix(".heic") || lower.hasSuffix(".heif")
-                        }
-                        self.debugLogSaveStage(
-                            "dirList count=\(dirItemsAfterWrite.count) originalImageCount=\(originals.count) items=\(dirItemsAfterWrite.sorted())"
-                        )
-                    } else {
-                        let items = (try? self.fileManager.contentsOfDirectory(atPath: parentDir.path)) ?? []
-                        self.debugLogSaveStage("stage=verify MISSING. parentDirItems=\(items)")
-                        throw SavePhotoError.writeFailed(
-                            NSError(
-                                domain: "SavePhoto",
-                                code: 3,
-                                userInfo: [NSLocalizedDescriptionKey: "missing after write"]
-                            )
-                        )
-                    }
-
-                    self.debugLogSaveStage("stage=setAttributes begin")
-                    do {
-                        let creationDate = existingCreationDate ?? captureDate
-                        try self.fileManager.setAttributes(
-                            [
-                                .creationDate: creationDate,
-                                .modificationDate: captureDate
-                            ],
-                            ofItemAtPath: output.path
-                        )
-                        self.debugLogSaveStage("stage=setAttributes success")
-                        if let attrs = try? self.fileManager.attributesOfItem(atPath: output.path) {
-                            let created = attrs[.creationDate] as? Date
-                            let modified = attrs[.modificationDate] as? Date
-                            self.debugLogSaveStage("stage=setAttributes readback creation=\(String(describing: created)) modification=\(String(describing: modified))")
-                        }
-                        self.debugLogWrittenImageProperties(at: output)
-                    } catch {
-                        self.debugLogSaveStage("stage=setAttributes ERROR \(error)")
-                    }
-                    return output.path
                 }
+                self.debugLogWrittenImageProperties(at: URL(fileURLWithPath: savedPath))
                 DispatchQueue.main.async {
                     self.reloadAssets()
                     completion(true, savedPath, nil)
@@ -6825,6 +6670,7 @@ struct ContentView: View {
                 }
                 reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
                 reportLibrary.setFileDeleter(appState.makeReportLibraryFileDeleter())
+                reportLibrary.setOriginalPhotoFileWriter(appState.makeReportOriginalPhotoFileWriter())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id
@@ -6863,6 +6709,7 @@ struct ContentView: View {
                 }
                 reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
                 reportLibrary.setFileDeleter(appState.makeReportLibraryFileDeleter())
+                reportLibrary.setOriginalPhotoFileWriter(appState.makeReportOriginalPhotoFileWriter())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id
@@ -6885,6 +6732,7 @@ struct ContentView: View {
                 }
                 reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
                 reportLibrary.setFileDeleter(appState.makeReportLibraryFileDeleter())
+                reportLibrary.setOriginalPhotoFileWriter(appState.makeReportOriginalPhotoFileWriter())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id

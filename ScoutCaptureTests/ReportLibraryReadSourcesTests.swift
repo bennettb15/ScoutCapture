@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import ScoutCapture
 
 private final class RecordingReportSessions: SessionCatalogReading {
@@ -62,6 +63,41 @@ private final class RecordingReportFileDeleter: ReportLibraryFileDeleting {
 
 @MainActor
 final class ReportLibraryReadSourcesTests: XCTestCase {
+    func testReportLibrarySavesEncodedOriginalThroughInjectedWriter() async throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("ReportOriginalWrite-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalStore(testStorageRootURL: root)
+        let organization = try store.createOrganization(Organization(name: "Photo Writer Org"))
+        let property = try store.createProperty(Property(orgId: organization.id, name: "Photo Writer Test"))
+        let session = try store.upsertSession(Session(propertyID: property.id))
+        let app = AppState(localStore: store, disableCloudBackupForTests: true)
+        defer { app.shutdown() }
+        let model = ReportLibraryModel()
+        model.setOriginalPhotoFileWriter(app.makeReportOriginalPhotoFileWriter())
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { renderer in
+            UIColor.blue.setFill()
+            renderer.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let sourceData = try XCTUnwrap(image.jpegData(compressionQuality: 0.8))
+        let shotID = UUID()
+        let saved = expectation(description: "Original photo saved")
+        var savedPath: String?
+        model.savePhotoDataToSession(
+            data: sourceData, propertyID: property.id, sessionID: session.id,
+            shotID: shotID, captureDate: Date()
+        ) { success, path, error in
+            XCTAssertTrue(success, error ?? "Photo save failed")
+            savedPath = path
+            saved.fulfill()
+        }
+        await fulfillment(of: [saved], timeout: 10)
+
+        let path = try XCTUnwrap(savedPath)
+        XCTAssertEqual(URL(fileURLWithPath: path).lastPathComponent, "\(shotID.uuidString).jpg")
+        XCTAssertNotNil(UIImage(data: try Data(contentsOf: URL(fileURLWithPath: path))))
+    }
+
     func testReportLibraryDeletionUsesInjectedStore() async throws {
         let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
             .appendingPathComponent("ReportLibraryDelete-\(UUID().uuidString)", isDirectory: true)

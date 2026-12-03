@@ -32,6 +32,7 @@ struct LocalRepositoryComposition {
     var capturedShotMetadataWriter: any CapturedShotMetadataWriting { LocalCapturedShotMetadataWriter(store: store) }
     var guidedReferenceImageStore: any GuidedReferenceImageStoring { LocalGuidedReferenceImageStore(store: store) }
     var reportLibraryFileDeleter: any ReportLibraryFileDeleting { LocalReportLibraryFileDeleter(store: store) }
+    var reportOriginalPhotoFileWriter: any ReportOriginalPhotoFileWriting { LocalReportOriginalPhotoFileWriter(store: store) }
     var shotStorageMetadataWriter: any ShotStorageMetadataWriting { LocalShotStorageMetadataWriter(store: store) }
     var guidedReferenceMergeStore: any GuidedReferenceMergeStoring { LocalGuidedReferenceMergeStore(store: store) }
     var fastRuntimeSideControlRowsReader: any FastRuntimeSideControlRowsReading { LocalFastRuntimeSideControlRowsReader(store: store) }
