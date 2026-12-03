@@ -3867,11 +3867,6 @@ struct ContentView: View {
         CaptureProfileInheritanceUseCase(reader: appState).storedProfile(propertyID: propertyID)
     }
 
-    private func persistPropertyCaptureProfile(_ profile: CaptureProfile, for propertyID: UUID) {
-        appState.cameraSavePropertyCaptureProfilePreference(profile, for: propertyID)
-        _ = appState.setPropertyCaptureProfileDefault(propertyID: propertyID, profile: profile)
-    }
-
     private func inheritedCaptureProfileForCurrentProperty(
         propertyID: UUID,
         currentSessionID: UUID
@@ -3927,31 +3922,19 @@ struct ContentView: View {
             _ = appState.ensureCurrentSessionPersisted()
         }
 
+        let persistence = CaptureProfilePersistenceUseCase(store: appState)
         guard let propertyID = appState.selectedPropertyID,
               let sessionID = appState.currentSession?.id,
-              var metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+              let metadata = persistence.persistSession(
+                  propertyID: propertyID,
+                  sessionID: sessionID,
+                  profile: profileToPersist,
+                  previousPropertyProfile: storedPropertyCaptureProfile(for: propertyID)
+              ) else {
             return
         }
-
-        print(
-            "[CaptureProfileSync] event=toggle_persist_request " +
-            "propertyID=\(propertyID.uuidString) " +
-            "sessionID=\(sessionID.uuidString) " +
-            "previousSessionProfile=\(metadata.captureProfile ?? "nil") " +
-            "previousPropertyProfile=\(storedPropertyCaptureProfile(for: propertyID)?.rawValue ?? "nil") " +
-            "targetProfile=\(profileToPersist.rawValue)"
-        )
-
-        metadata.captureProfile = profileToPersist.rawValue
-        if !appState.setSessionCaptureProfileSnapshot(
-            propertyID: propertyID,
-            sessionID: sessionID,
-            profile: profileToPersist
-        ) {
-            try? appState.cameraSaveSessionMetadata(propertyID: propertyID, sessionID: sessionID, metadata: metadata)
-        }
         syncGuidedShotsToCurrentSessionMetadataIfPersisted(propertyID: propertyID, sessionID: sessionID)
-        persistPropertyCaptureProfile(profileToPersist, for: propertyID)
+        persistence.persistProperty(propertyID: propertyID, profile: profileToPersist)
 
         if let lockStateOverride {
             sessionCaptureProfileLocked = lockStateOverride
