@@ -6773,21 +6773,19 @@ extension ContentView {
         let elevationValue = retakeContext?.elevation ?? elevation
         let detailTypeValue = retakeContext?.detailType ?? currentDetailType
 
-        guard let observation = CapturedFlaggedIssueFactory.make(
-            propertyID: propertyID,
-            sessionID: sessionID,
-            shot: shot,
-            noteText: noteText,
-            normalizedPriority: normalizedPriority,
-            canonicalTrade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
-            building: buildingValue,
-            elevation: elevationValue,
-            detailType: detailTypeValue,
-            historyCaptureKind: historyCaptureKind
-        ) else { return nil }
-
         do {
-            let created = try appState.cameraCreateObservation(observation)
+            guard let created = try CapturedFlaggedIssueUseCase(store: appState).create(
+                propertyID: propertyID,
+                sessionID: sessionID,
+                shot: shot,
+                noteText: noteText,
+                normalizedPriority: normalizedPriority,
+                canonicalTrade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
+                building: buildingValue,
+                elevation: elevationValue,
+                detailType: detailTypeValue,
+                historyCaptureKind: historyCaptureKind
+            ) else { return nil }
             activeObservations.append(created)
             activeObservations.sort { lhs, rhs in
                 if lhs.createdAt != rhs.createdAt {
