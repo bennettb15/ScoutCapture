@@ -7666,7 +7666,7 @@ extension ContentView {
         suppressionEvidence: LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence? = nil
     ) -> [GuidedShot] {
         if let existing = try? appState.cameraGuidedShots(propertyID: propertyID), !existing.isEmpty {
-            let normalized = Self.normalizedGuidedShotsWithStableAngles(existing)
+            let normalized = GuidedAnglePolicy.normalizedWithStableAngles(existing)
             let observations = activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
             let evidence = suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
                 propertyID: propertyID,
@@ -7710,7 +7710,7 @@ extension ContentView {
                 sessionFolderURL: appState.cameraSessionFolderURL(propertyID: propertyID, sessionID: sessionID)
             )
             if !recovered.isEmpty {
-                let normalized = Self.normalizedGuidedShotsWithStableAngles(recovered)
+                let normalized = GuidedAnglePolicy.normalizedWithStableAngles(recovered)
                 let observations = activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
                 let evidence = suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
                     propertyID: propertyID,
@@ -7797,7 +7797,7 @@ extension ContentView {
             seeded.append(seededShot)
         }
 
-        let normalizedSeeded = Self.normalizedGuidedShotsWithStableAngles(seeded)
+        let normalizedSeeded = GuidedAnglePolicy.normalizedWithStableAngles(seeded)
         if !normalizedSeeded.isEmpty {
             let observations = activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
             let evidence = suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
@@ -8176,8 +8176,8 @@ extension ContentView {
             var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
             guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
 
-            let assignedAngle = nextAvailableGuidedAngleIndex(
-                propertyID: propertyID,
+            let assignedAngle = GuidedAnglePolicy.nextAvailableAngle(
+                in: allGuidedShots,
                 building: normalizedBuilding,
                 elevation: normalizedElevation,
                 detailType: normalizedDetailType,
@@ -8215,36 +8215,6 @@ extension ContentView {
         } catch {
             print("Failed to reclassify guided shot: \(error)")
         }
-    }
-
-    private func nextAvailableGuidedAngleIndex(
-        propertyID: UUID,
-        building: String,
-        elevation: String,
-        detailType: String,
-        excludingGuidedShotID: UUID?
-    ) -> Int {
-        let normalizedBuilding = Self.normalizeGuidedPart(building)
-        let normalizedElevation = Self.normalizeGuidedPart(CanonicalElevation.normalize(elevation) ?? elevation)
-        let normalizedDetailType = Self.normalizeGuidedPart(detailType)
-
-        let guidedShots = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
-        let usedAngles = Set(
-            guidedShots.compactMap { item -> Int? in
-                guard item.id != excludingGuidedShotID else { return nil }
-                guard item.status != .retired, !item.isRetired else { return nil }
-                guard Self.normalizeGuidedPart(item.building) == normalizedBuilding else { return nil }
-                guard Self.normalizeGuidedPart(CanonicalElevation.normalize(item.targetElevation) ?? item.targetElevation) == normalizedElevation else { return nil }
-                guard Self.normalizeGuidedPart(item.detailType) == normalizedDetailType else { return nil }
-                return max(1, item.angleIndex ?? 1)
-            }
-        )
-
-        var nextAngle = 1
-        while usedAngles.contains(nextAngle) {
-            nextAngle += 1
-        }
-        return nextAngle
     }
 
     private func reclassifyObservation(
@@ -8635,9 +8605,9 @@ extension ContentView {
             var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
 
             let matching = allGuidedShots.filter {
-                Self.normalizeGuidedPart($0.building) == Self.normalizeGuidedPart(building) &&
-                Self.normalizeGuidedPart($0.targetElevation) == Self.normalizeGuidedPart(elevationValue) &&
-                Self.normalizeGuidedPart($0.detailType) == Self.normalizeGuidedPart(detailTypeValue)
+                GuidedAnglePolicy.normalizePart($0.building) == GuidedAnglePolicy.normalizePart(building) &&
+                GuidedAnglePolicy.normalizePart($0.targetElevation) == GuidedAnglePolicy.normalizePart(elevationValue) &&
+                GuidedAnglePolicy.normalizePart($0.detailType) == GuidedAnglePolicy.normalizePart(detailTypeValue)
             }
 
             let nextAngle = max(
@@ -8680,58 +8650,6 @@ extension ContentView {
             elevation: elevation,
             detailType: detailType
         )
-    }
-
-    private static func normalizeGuidedPart(_ value: String?) -> String {
-        value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-    }
-
-    private static func normalizedGuidedShotsWithStableAngles(_ guidedShots: [GuidedShot]) -> [GuidedShot] {
-        var normalized = guidedShots
-        let groupedIndices = Dictionary(grouping: normalized.indices) { index in
-            let item = normalized[index]
-            return [
-                Self.normalizeGuidedPart(item.building),
-                Self.normalizeGuidedPart(CanonicalElevation.normalize(item.targetElevation) ?? item.targetElevation),
-                Self.normalizeGuidedPart(item.detailType)
-            ].joined(separator: "|")
-        }
-
-        for indices in groupedIndices.values {
-            guard !indices.isEmpty else { continue }
-
-            let orderedIndices = indices.sorted { lhs, rhs in
-                let left = normalized[lhs]
-                let right = normalized[rhs]
-                let leftAngle = max(0, left.angleIndex ?? 0)
-                let rightAngle = max(0, right.angleIndex ?? 0)
-                if leftAngle != rightAngle { return leftAngle < rightAngle }
-                let leftCapturedAt = left.shot?.capturedAt ?? .distantPast
-                let rightCapturedAt = right.shot?.capturedAt ?? .distantPast
-                if leftCapturedAt != rightCapturedAt { return leftCapturedAt < rightCapturedAt }
-                return left.id.uuidString < right.id.uuidString
-            }
-
-            var usedAngles = Set<Int>()
-            var nextAngle = 1
-
-            for index in orderedIndices {
-                let currentAngle = normalized[index].angleIndex ?? 0
-                let assignedAngle: Int
-                if currentAngle > 0 && !usedAngles.contains(currentAngle) {
-                    assignedAngle = currentAngle
-                } else {
-                    while usedAngles.contains(nextAngle) {
-                        nextAngle += 1
-                    }
-                    assignedAngle = nextAngle
-                }
-                normalized[index].angleIndex = assignedAngle
-                usedAngles.insert(assignedAngle)
-            }
-        }
-
-        return normalized
     }
 
     private func activeFlaggedObservationsForGuidedSuppression(propertyID: UUID) -> [Observation] {
@@ -8783,7 +8701,7 @@ extension ContentView {
             activeFlaggedObservations: activeFlaggedObservations,
             suppressionEvidence: suppressionEvidence
         )
-        return Self.normalizedGuidedShotsWithStableAngles(retainedRetired + visibleActive)
+        return GuidedAnglePolicy.normalizedWithStableAngles(retainedRetired + visibleActive)
     }
 
     private func retiredGuidedShots(from guidedShots: [GuidedShot]) -> [GuidedShot] {
@@ -8826,7 +8744,7 @@ extension ContentView {
     }
 
     private func saveNormalizedGuidedShots(_ guidedShots: [GuidedShot], propertyID: UUID) throws -> [GuidedShot] {
-        let normalized = Self.normalizedGuidedShotsWithStableAngles(guidedShots)
+        let normalized = GuidedAnglePolicy.normalizedWithStableAngles(guidedShots)
         try appState.cameraSaveGuidedShots(normalized, propertyID: propertyID)
         syncGuidedShotsToCurrentSessionMetadataIfPersisted(
             propertyID: propertyID,
@@ -12111,7 +12029,7 @@ extension ContentView {
                     }
                 }
                 if didChangeGuided {
-                    let normalizedGuided = normalizedGuidedShotsWithStableAngles(guided)
+                    let normalizedGuided = GuidedAnglePolicy.normalizedWithStableAngles(guided)
                     try? appState.cameraSaveGuidedShots(normalizedGuided, propertyID: propertyID)
                 }
             }
