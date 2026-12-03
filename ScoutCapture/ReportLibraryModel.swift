@@ -122,7 +122,6 @@ final class ReportLibraryModel: ObservableObject {
     @Published private(set) var assets: [ReportAsset] = []
     @Published private(set) var albumTitle: String = ""
     private let activeAlbumTitleKey = "scout.activeReport.albumTitle.v1"
-    private let fileManager = FileManager.default
     private var propertyID: UUID?
     private var sessionID: UUID?
     private var readSources: ReportLibraryReadSources?
@@ -242,9 +241,8 @@ final class ReportLibraryModel: ObservableObject {
                     }
                     let relativeCandidates = self.galleryRelativePathCandidates(for: shot)
                     guard let primaryRelative = relativeCandidates.first, !primaryRelative.isEmpty else { return nil }
-                    let url = relativeCandidates
-                        .map { sessionFolder.appendingPathComponent($0, isDirectory: false) }
-                        .first { fileManager.fileExists(atPath: $0.path) }
+                    let url = readSources.mediaFiles.firstExistingURL(in: relativeCandidates
+                        .map { sessionFolder.appendingPathComponent($0, isDirectory: false) })
                     guard let url else {
                         missingRequests.append(
                             AppState.OperationalMediaHydrationRequest(
@@ -300,23 +298,16 @@ final class ReportLibraryModel: ObservableObject {
         }
 
         // Fallback for older/missing metadata: enumerate originals folder, still avoiding dimension reads.
-        if out.isEmpty, !hasMetadataRows, fileManager.fileExists(atPath: originals.path) {
-            let urls = (try? fileManager.contentsOfDirectory(
-                at: originals,
-                includingPropertiesForKeys: [.creationDateKey, .contentModificationDateKey],
-                options: [.skipsHiddenFiles]
-            )) ?? []
-            out = urls.compactMap { url in
-                guard let attrs = try? fileManager.attributesOfItem(atPath: url.path) else { return nil }
-                let created = (attrs[.creationDate] as? Date) ?? (attrs[.modificationDate] as? Date)
-                let localId = url.path
+        if out.isEmpty, !hasMetadataRows {
+            out = readSources.mediaFiles.originalFiles(in: originals).map { file in
+                let localId = file.url.path
                 return ReportAsset(
                     localIdentifier: localId,
-                    fileURL: url,
-                    creationDate: created,
+                    fileURL: file.url,
+                    creationDate: file.creationDate,
                     pixelWidth: 0,
                     pixelHeight: 0,
-                    originalFilename: url.lastPathComponent
+                    originalFilename: file.url.lastPathComponent
                 )
             }
             .sorted { lhs, rhs in
@@ -906,14 +897,6 @@ final class ReportLibraryModel: ObservableObject {
         print("[SavePhoto] metadata GPS keys: \(gpsKeys)")
         print("[SavePhoto] metadata has DateTimeOriginal=\(hasDateTimeOriginal) has GPSHPositioningError=\(hasGpsAccuracy)")
 #endif
-    }
-
-    private func fileSizeBytes(at url: URL) -> Int {
-        guard let attrs = try? fileManager.attributesOfItem(atPath: url.path),
-              let size = attrs[.size] as? NSNumber else {
-            return 0
-        }
-        return size.intValue
     }
 
     private func debugLogWrittenImageProperties(at url: URL) {

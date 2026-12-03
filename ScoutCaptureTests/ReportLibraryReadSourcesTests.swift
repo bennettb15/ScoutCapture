@@ -61,6 +61,17 @@ private final class RecordingReportFileDeleter: ReportLibraryFileDeleting {
     }
 }
 
+private final class RecordingReportMediaFiles: ReportLibraryMediaFileReading {
+    private(set) var listedFolders: [URL] = []
+
+    func firstExistingURL(in candidates: [URL]) -> URL? { nil }
+
+    func originalFiles(in folder: URL) -> [ReportLibraryMediaFile] {
+        listedFolders.append(folder)
+        return []
+    }
+}
+
 @MainActor
 final class ReportLibraryReadSourcesTests: XCTestCase {
     func testReportLibrarySavesEncodedOriginalThroughInjectedWriter() async throws {
@@ -152,5 +163,22 @@ final class ReportLibraryReadSourcesTests: XCTestCase {
         XCTAssertEqual(metadata.loadedSessionIDs, [sessionID])
         XCTAssertEqual(files.sessionFolderRequests, [sessionID])
         XCTAssertEqual(files.originalsFolderRequests, [sessionID])
+    }
+
+    func testLegacyGalleryFolderUsesInjectedMediaReader() {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReportLibraryMedia-\(UUID().uuidString)", isDirectory: true)
+        let sessions = RecordingReportSessions()
+        let metadata = RecordingReportMetadata()
+        let files = RecordingReportFiles(root: root)
+        let mediaFiles = RecordingReportMediaFiles()
+        let model = ReportLibraryModel()
+        model.setReadSources(ReportLibraryReadSources(
+            sessions: sessions, metadata: metadata, files: files, mediaFiles: mediaFiles
+        ))
+
+        model.setSessionContext(propertyID: UUID(), sessionID: UUID())
+
+        XCTAssertEqual(mediaFiles.listedFolders, [root.appendingPathComponent("Originals", isDirectory: true)])
     }
 }
