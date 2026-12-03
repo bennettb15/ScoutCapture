@@ -6033,6 +6033,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeRetakeRecordPruner: any FastRuntimeRetakeRecordPruning
     private let fastRuntimeCaptureRecordStore: any FastRuntimeCaptureRecordStoring
     private let fastRuntimeDraftRootPreparer: any FastRuntimeDraftRootPreparing
+    private let fastRuntimeCompletionFileInspector: any FastRuntimeCompletionFileInspecting
     private let fastLanePropertyImageIndexer: any FastLanePropertyImageIndexing
     private let fastLaneSavedShotPathResolver: any FastLaneSavedShotPathResolving
     private let diagnosticFileInspector: any DiagnosticFileInspecting
@@ -6362,6 +6363,10 @@ final class AppState: ObservableObject {
 
     func makeFastRuntimeDraftRootPreparer() -> any FastRuntimeDraftRootPreparing {
         fastRuntimeDraftRootPreparer
+    }
+
+    func makeFastRuntimeCompletionFileInspector() -> any FastRuntimeCompletionFileInspecting {
+        fastRuntimeCompletionFileInspector
     }
 
     func makeFastLanePropertyImageIndexer() -> any FastLanePropertyImageIndexing {
@@ -6761,6 +6766,7 @@ final class AppState: ObservableObject {
         fastRuntimeRetakeRecordPruner: (any FastRuntimeRetakeRecordPruning)? = nil,
         fastRuntimeCaptureRecordStore: (any FastRuntimeCaptureRecordStoring)? = nil,
         fastRuntimeDraftRootPreparer: (any FastRuntimeDraftRootPreparing)? = nil,
+        fastRuntimeCompletionFileInspector: (any FastRuntimeCompletionFileInspecting)? = nil,
         fastLanePropertyImageIndexer: (any FastLanePropertyImageIndexing)? = nil,
         fastLaneSavedShotPathResolver: (any FastLaneSavedShotPathResolving)? = nil,
         diagnosticFileInspector: (any DiagnosticFileInspecting)? = nil,
@@ -6917,6 +6923,8 @@ final class AppState: ObservableObject {
             ?? FileFastRuntimeCaptureRecordStore()
         self.fastRuntimeDraftRootPreparer = fastRuntimeDraftRootPreparer
             ?? FileFastRuntimeDraftRootPreparer()
+        self.fastRuntimeCompletionFileInspector = fastRuntimeCompletionFileInspector
+            ?? LocalFastRuntimeCompletionFileInspector()
         self.fastLanePropertyImageIndexer = fastLanePropertyImageIndexer
             ?? LocalFastLanePropertyImageIndexer()
         self.fastLaneSavedShotPathResolver = fastLaneSavedShotPathResolver
@@ -43228,10 +43236,7 @@ final class AppState: ObservableObject {
         var shotRecords: [FastRuntimePrototypeShotRecord] = []
         if let metadataURL {
             do {
-                let data = try Data(contentsOf: metadataURL)
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                shotRecords = try decoder.decode([FastRuntimePrototypeShotRecord].self, from: data)
+                shotRecords = try fastRuntimeCaptureRecordStore.loadShotsForCheckpoint(at: metadataURL)
             } catch {
                 corruptMetadataMessage = "metadata_read_decode_failed: \(error.localizedDescription)"
             }
@@ -43244,7 +43249,6 @@ final class AppState: ObservableObject {
             missingFields.append("photoCountMismatch(metadata=\(shotRecords.count), preview=\(capturedPhotoCount))")
         }
 
-        let fileManager = FileManager.default
         var totalBytes: Int64 = 0
         let shotSummaries: [FastRuntimeCompleteDryRunShotSummary] = shotRecords.map { shot in
             if shot.propertyID != context.propertyID { missingFields.append("shot[\(shot.id.uuidString.prefix(8))].propertyID") }
@@ -43272,25 +43276,16 @@ final class AppState: ObservableObject {
                 missingFields.append("shot[\(shot.id.uuidString.prefix(8))].flaggedSupersedesShotID")
             }
 
-            let metadataURL = URL(fileURLWithPath: shot.localFilePath, isDirectory: false)
-            let relativeURL = root?.appendingPathComponent(shot.originalRelativePath, isDirectory: false)
-            let resolvedURL: URL? = {
-                if fileManager.fileExists(atPath: metadataURL.path) {
-                    return metadataURL
-                }
-                if let relativeURL,
-                   fileManager.fileExists(atPath: relativeURL.path) {
-                    if metadataURL.path != relativeURL.path {
-                        warnings.append("shot[\(shot.id.uuidString.prefix(8))].localFilePath resolved from originalRelativePath")
-                    }
-                    return relativeURL
-                }
-                return nil
-            }()
-            let byteSize: Int64? = resolvedURL.flatMap { url in
-                let attributes = try? fileManager.attributesOfItem(atPath: url.path)
-                return attributes?[.size] as? Int64
+            let inspection = fastRuntimeCompletionFileInspector.inspectOriginal(
+                localPath: shot.localFilePath,
+                relativePath: shot.originalRelativePath,
+                root: root
+            )
+            if inspection.usedRelativePath {
+                warnings.append("shot[\(shot.id.uuidString.prefix(8))].localFilePath resolved from originalRelativePath")
             }
+            let resolvedURL = inspection.resolvedURL
+            let byteSize = inspection.byteSize
             if let byteSize {
                 totalBytes += byteSize
             }
