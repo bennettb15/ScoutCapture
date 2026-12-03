@@ -13397,7 +13397,7 @@ private enum FastLaneSideControlSheetMode: Identifiable {
 }
 
 private final class FastLaneDeferredReferencePayload {
-    var pending: AppState.FastRuntimePreviewSideControlPayload?
+    var pending: FastRuntimeSideControlPayload?
     var guidedIsScrolling = false
     var requestID = UUID()
 }
@@ -13905,8 +13905,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @State private var showFastLaneSessionActionsSheet: Bool = false
     @State private var fastLaneSessionActionsSummarySnapshot: FastLaneSessionActionsSummary?
     @State private var fastLaneSessionActionsSummaryGeneration: UInt64 = 0
-    @State private var fastLaneSideControlCounts: AppState.FastRuntimePreviewSideControlCounts = .empty
-    @State private var fastLaneSideControlPayload: AppState.FastRuntimePreviewSideControlPayload = .empty
+    @State private var fastLaneSideControlCounts: FastRuntimeSideControlCounts = .empty
+    @State private var fastLaneSideControlPayload: FastRuntimeSideControlPayload = .empty
     @State private var fastLaneMediaUploadStatesByShotID: [UUID: String] = [:]
     @State private var fastLaneDeferredReferencePayload = FastLaneDeferredReferencePayload()
     @State private var fastLaneMissingIssueAngleByID: [UUID: Int] = [:]
@@ -13921,7 +13921,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @State private var fastLaneIssueThumbnailPathByID: [UUID: String] = [:]
     @State private var fastLaneIssueReferencePathByID: [UUID: String] = [:]
     @State private var fastLaneLocalImageIndex = FastLanePropertyImageIndex()
-    @State private var fastLanePendingMediaMapPayload: AppState.FastRuntimePreviewSideControlPayload?
+    @State private var fastLanePendingMediaMapPayload: FastRuntimeSideControlPayload?
     @State private var isRefreshingFastLaneMediaMaps = false
     @State private var fastLaneMediaMapRequestID = UUID()
     @State private var fastLaneMediaHydrationAttemptedKeys: Set<String> = []
@@ -14504,7 +14504,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func refreshFastLaneMissingIssueAngles(
         for observations: [Observation],
-        openingSnapshot: AppState.FastRuntimeOpeningLocalSnapshot? = nil
+        openingSnapshot: FastRuntimeOpeningSnapshot? = nil
     ) {
         let missing = observations.filter { fastLaneObservationDisplayAngleIndex($0) == nil }
         fastLaneMissingIssueAngleByID = missing.isEmpty ? [:] : appState.fastRuntimeNextReclassifiedAngles(
@@ -14531,7 +14531,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             refreshFastLaneSideControlMediaMaps(for: scopedPayload)
             return
         }
-        var openingSnapshot = AppState.FastRuntimeOpeningLocalSnapshot.empty
+        var openingSnapshot = FastRuntimeOpeningSnapshot.empty
         let payload = appState.fastRuntimePreviewSideControlPayload(
             propertyID: context.propertyID,
             sessionType: context.sessionType,
@@ -16127,7 +16127,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         guidedShots[index].skipReason = nil
         guidedShots[index].skipReasonNote = nil
         guidedShots[index].skipSessionID = nil
-        fastLaneSideControlPayload = AppState.FastRuntimePreviewSideControlPayload(
+        fastLaneSideControlPayload = FastRuntimeSideControlPayload(
             resolutionRequiredObservations: fastLaneSideControlPayload.resolutionRequiredObservations,
             activeObservations: fastLaneSideControlPayload.activeObservations,
             guidedShots: guidedShots,
@@ -16136,7 +16136,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         if let imagePath {
             fastLaneGuidedThumbnailPathByID[guidedID] = imagePath
         }
-        fastLaneSideControlCounts = AppState.FastRuntimePreviewSideControlCounts(
+        fastLaneSideControlCounts = FastRuntimeSideControlCounts(
             resolutionRequiredCount: fastLaneSideControlCounts.resolutionRequiredCount,
             activeIssueCount: fastLaneSideControlCounts.activeIssueCount,
             guidedRemainingCount: guidedShots.filter {
@@ -16207,7 +16207,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func primeFastLaneSideControlSnapshot() {
         let startedAt = Date()
-        var openingSnapshot = AppState.FastRuntimeOpeningLocalSnapshot.empty
+        var openingSnapshot = FastRuntimeOpeningSnapshot.empty
         let payload = appState.fastRuntimePreviewSideControlPayload(
             propertyID: context.propertyID,
             sessionType: context.sessionType,
@@ -16246,7 +16246,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         didRefreshFastLaneIssuePayload = true
     }
 
-    private func cacheFastLanePriorPhotoIdentities(from snapshot: AppState.FastRuntimeOpeningLocalSnapshot) {
+    private func cacheFastLanePriorPhotoIdentities(from snapshot: FastRuntimeOpeningSnapshot) {
         guard context.sessionType == .fullDocumentation,
               context.fullDocumentationMode == .followUp else { return }
         fastLanePriorPhotoIdentityCache.set(
@@ -16417,8 +16417,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLaneSideControlCounts(
-        from payload: AppState.FastRuntimePreviewSideControlPayload
-    ) -> AppState.FastRuntimePreviewSideControlCounts {
+        from payload: FastRuntimeSideControlPayload
+    ) -> FastRuntimeSideControlCounts {
         let localShots = fastLaneLocalShotRecords()
         let handledIssueIDs = Set(
             localShots.compactMap { shot -> UUID? in
@@ -16426,7 +16426,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 return shot.metadataContext?.issueID
             }
         )
-        return AppState.FastRuntimePreviewSideControlCounts(
+        return FastRuntimeSideControlCounts(
             resolutionRequiredCount: 0,
             activeIssueCount: payload.activeObservations.filter {
                 ($0.status == .active || $0.status == .resolutionRequired) &&
@@ -16655,7 +16655,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func makeFastLaneAngleReservationIndex(
-        openingSnapshot: AppState.FastRuntimeOpeningLocalSnapshot? = nil
+        openingSnapshot: FastRuntimeOpeningSnapshot? = nil
     ) -> FastLaneAngleReservationIndex {
         var index = FastLaneAngleReservationIndex()
         for shot in fastLaneLocalShotRecords() {
@@ -16685,7 +16685,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func reserveFastLanePayloadAngles(
-        _ payload: AppState.FastRuntimePreviewSideControlPayload,
+        _ payload: FastRuntimeSideControlPayload,
         in index: inout FastLaneAngleReservationIndex
     ) {
         for guided in payload.guidedShots {
@@ -16709,10 +16709,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func fastLanePayloadScopedToCurrentFastSession(
-        _ payload: AppState.FastRuntimePreviewSideControlPayload
-    ) -> AppState.FastRuntimePreviewSideControlPayload {
+        _ payload: FastRuntimeSideControlPayload
+    ) -> FastRuntimeSideControlPayload {
         guard context.sessionType != .punchlistVisit else {
-            return AppState.FastRuntimePreviewSideControlPayload(
+            return FastRuntimeSideControlPayload(
                 resolutionRequiredObservations: [],
                 activeObservations: payload.activeObservations,
                 guidedShots: [],
@@ -16793,7 +16793,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let localActive = localIssues.filter {
             !existingActiveIDs.contains($0.id) && $0.status != .resolved
         }
-        return AppState.FastRuntimePreviewSideControlPayload(
+        return FastRuntimeSideControlPayload(
             resolutionRequiredObservations: [],
             activeObservations: scopedActive + localActive,
             guidedShots: guided + currentSessionGuidedRows,
@@ -17412,7 +17412,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         ))
     }
 
-    private func refreshFastLaneSideControlMediaMaps(for payload: AppState.FastRuntimePreviewSideControlPayload) {
+    private func refreshFastLaneSideControlMediaMaps(for payload: FastRuntimeSideControlPayload) {
         fastLanePendingMediaMapPayload = payload
         guard !isRefreshingFastLaneMediaMaps else { return }
         processPendingFastLaneMediaMaps()
@@ -18029,7 +18029,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         } else {
             active.append(observation)
         }
-        let payload = AppState.FastRuntimePreviewSideControlPayload(
+        let payload = FastRuntimeSideControlPayload(
             resolutionRequiredObservations: fastLaneSideControlPayload.resolutionRequiredObservations,
             activeObservations: active,
             guidedShots: fastLaneSideControlPayload.guidedShots,
