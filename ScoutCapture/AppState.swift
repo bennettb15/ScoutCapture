@@ -33034,23 +33034,11 @@ final class AppState: ObservableObject {
         property: Property?,
         metadata: SessionMetadata?
     ) -> SupabasePropertyPayload {
-        let propertyName = normalizedSupabaseText(
-            property?.name ?? metadata?.propertyNameAtCapture
-        ) ?? "Property \(propertyID.uuidString)"
-
-        return SupabasePropertyPayload(
-            id: propertyID,
-            orgID: orgID,
-            captureProfile: property?.captureProfile?.rawValue,
-            clientName: normalizedSupabaseText(property?.clientName),
-            clientEmail: normalizedSupabaseText(property?.clientEmail),
-            clientPhone: normalizedSupabaseText(property?.clientPhone),
-            name: propertyName,
-            addressLine1: normalizedSupabaseText(property?.street ?? metadata?.propertyStreetAtCapture),
-            city: normalizedSupabaseText(property?.city ?? metadata?.propertyCityAtCapture),
-            state: normalizedSupabaseText(property?.state ?? metadata?.propertyStateAtCapture),
-            postalCode: normalizedSupabaseText(property?.zip ?? metadata?.propertyZipAtCapture),
-            isArchived: property?.isArchived ?? false,
+        LegacyPropertyPayloadFactory.make(
+            propertyID: propertyID,
+            organizationID: orgID,
+            property: property,
+            metadata: metadata,
             updatedBy: authenticatedSupabaseUser?.id
         )
     }
