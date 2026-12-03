@@ -989,42 +989,6 @@ struct ContentView: View {
         session.firstDeliveredAt ?? session.exportedAt ?? session.endedAt ?? session.startedAt
     }
 
-    static func currentGuidedOperationalHydrationRequests(
-        propertyID: UUID,
-        sessionID: UUID,
-        metadata: SessionMetadata,
-        localMediaExists: (String) -> Bool
-    ) -> [AppState.OperationalMediaHydrationRequest] {
-        guard metadata.propertyID == propertyID,
-              metadata.sessionID == sessionID else {
-            return []
-        }
-
-        return Array(Set(metadata.shots.compactMap { shot in
-            guard LocalConflictRules.shotMetadataIsOrdinaryGuidedWork(shot),
-                  shot.sessionID == sessionID,
-                  shot.lifecycleState.isActiveForDefaultWorkflows else {
-                return nil
-            }
-            let relativePath = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !relativePath.isEmpty, !localMediaExists(relativePath) else {
-                return nil
-            }
-            return AppState.OperationalMediaHydrationRequest(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                shotID: shot.shotID,
-                relativePathOverride: relativePath
-            )
-        }))
-        .sorted {
-            if $0.sessionID != $1.sessionID {
-                return $0.sessionID.uuidString < $1.sessionID.uuidString
-            }
-            return $0.shotID.uuidString < $1.shotID.uuidString
-        }
-    }
-
     private func scheduleCurrentGuidedHydrationIfNeeded(
         propertyID: UUID,
         sessionID: UUID?,
@@ -1042,7 +1006,7 @@ struct ContentView: View {
             guidedCurrentHydrationAttemptedRequestKeys = []
         }
 
-        let requests = Self.currentGuidedOperationalHydrationRequests(
+        let requests = GuidedCurrentMediaHydrationPlan().requests(
             propertyID: propertyID,
             sessionID: sessionID,
             metadata: metadata

@@ -1302,13 +1302,13 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             sessionID: fixture.session.id
         )
 
-        let missingRequests = ContentView.currentGuidedOperationalHydrationRequests(
+        let missingRequests = GuidedCurrentMediaHydrationPlan().requests(
             propertyID: fixture.property.id,
             sessionID: fixture.session.id,
             metadata: metadata,
             localMediaExists: { _ in false }
         )
-        let existingRequests = ContentView.currentGuidedOperationalHydrationRequests(
+        let existingRequests = GuidedCurrentMediaHydrationPlan().requests(
             propertyID: fixture.property.id,
             sessionID: fixture.session.id,
             metadata: metadata,
