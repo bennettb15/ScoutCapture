@@ -8083,15 +8083,15 @@ extension ContentView {
 
         let package: SessionExportZipPackage
         do {
-            package = try appState.makeSessionExportZipPackager().package(
+            package = try SessionExportPackagingUseCase(
+                formatter: appState.makeSessionExportZipFilenameFormatter(),
+                packager: appState.makeSessionExportZipPackager()
+            ).package(
                 exportRoot: exportRoot,
-                filename: appState.makeSessionExportZipFilenameFormatter().filename(
-                    propertyName: appState.selectedProperty?.name ?? reportLibrary.albumTitle,
-                    propertyID: appState.selectedProperty?.id,
-                    sessionID: appState.currentSession?.id,
-                    style: .cameraAndGallery
-                ),
-                expectedPaths: expectedPaths
+                expectedPaths: expectedPaths,
+                propertyName: appState.selectedProperty?.name ?? reportLibrary.albumTitle,
+                propertyID: appState.selectedProperty?.id,
+                sessionID: appState.currentSession?.id
             )
         } catch SessionExportZipPackageError.temporaryWriteFailed {
             throw NSError(domain: "ScoutCapture.Export", code: 5, userInfo: [NSLocalizedDescriptionKey: "Temporary ZIP write failed."])
