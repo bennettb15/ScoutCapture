@@ -131,37 +131,8 @@ final class ReportLibraryModel: ObservableObject {
     private var pendingHydrationSignature: String?
     private var pendingHydrationSessionID: UUID?
 
-    static func imageDimensions(at url: URL) -> (width: Int, height: Int) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
-            return (0, 0)
-        }
-
-        let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
-        let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-        return (width, height)
-    }
-
     init() {
         albumTitle = UserDefaults.standard.string(forKey: activeAlbumTitleKey) ?? ""
-    }
-
-    func setActiveReportTitle(_ title: String) {
-        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if t != albumTitle {
-            albumTitle = t
-            UserDefaults.standard.set(t, forKey: activeAlbumTitleKey)
-        } else {
-            albumTitle = t
-            UserDefaults.standard.set(t, forKey: activeAlbumTitleKey)
-        }
-    }
-
-    func fetchMatchingReportAlbums(completion: @escaping ([String]) -> Void) {
-        DispatchQueue.main.async {
-            completion([])
-        }
     }
 
     func setSessionContext(propertyID: UUID?, sessionID: UUID?) {
