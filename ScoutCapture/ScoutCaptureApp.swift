@@ -13566,28 +13566,6 @@ private struct FastLanePendingFlaggedDecision: Equatable, Identifiable {
     let priority: String
 }
 
-private final class FastLaneReadyInteractionTrace: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "ScoutCapture.ReadyInteractionTrace", qos: .utility)
-    private let fileURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("fast-lane-ready-interaction.txt", isDirectory: false)
-
-    func record(propertyID: UUID, event: String) {
-        #if DEBUG
-        let timestamp = Int(Date().timeIntervalSince1970 * 1_000)
-        let line = "time=\(timestamp) property=\(propertyID.uuidString) event=\(event)\n"
-        queue.async { [fileURL] in
-            if !FileManager.default.fileExists(atPath: fileURL.path) {
-                FileManager.default.createFile(atPath: fileURL.path, contents: nil)
-            }
-            guard let handle = try? FileHandle(forWritingTo: fileURL) else { return }
-            handle.seekToEndOfFile()
-            handle.write(Data(line.utf8))
-            handle.closeFile()
-        }
-        #endif
-    }
-}
-
 @MainActor
 private final class FastLanePriorPhotoIdentityCache {
     private var propertyID: UUID?
@@ -13852,7 +13830,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     let onDismiss: (FastRuntimeDraftCloseResult) -> Void
 
     @State private var previewRunningAt: Date?
-    @State private var readyInteractionTrace = FastLaneReadyInteractionTrace()
+    @State private var readyInteractionTrace = LocalFastLaneDiagnosticRecorder()
     @State private var fastLanePriorPhotoIdentityCache = FastLanePriorPhotoIdentityCache()
     @State private var cameraViewAppearedAt: Date?
     @State private var openingMetadataReadyAt: Date?
@@ -16301,16 +16279,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             "previewStart=\(duration(openingPreviewRequestedAt, previewRunningAt))",
             "total=\(duration(buttonTappedAt, previewRunningAt))"
         ].joined(separator: " ") + "\n"
-        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("fast-lane-open-diagnostic.txt", isDirectory: false)
-        DispatchQueue.global(qos: .utility).async {
-            try? Data(line.utf8).write(to: url, options: .atomic)
-        }
+        readyInteractionTrace.recordOpen(line)
         #endif
     }
 
     private func recordFastLaneReadyEvent(_ event: String) {
-        readyInteractionTrace.record(propertyID: context.propertyID, event: event)
+        readyInteractionTrace.recordReady(propertyID: context.propertyID, event: event)
     }
 
     private func prewarmFastLaneGuidedThumbnails(for guidedShots: [GuidedShot]) {
