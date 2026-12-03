@@ -22,14 +22,17 @@ struct SessionSnapshotUploadTransaction {
     func run(
         object: SnapshotStorageObject,
         row: DraftCheckpointRow,
-        didUploadStorage: () -> Void,
+        storageAlreadyUploaded: Bool = false,
+        didUploadStorage: () throws -> Void,
         didInsertRow: () -> Void
     ) async -> Outcome {
-        do {
-            try await uploadStorage(object)
-            didUploadStorage()
-        } catch {
-            return .storageFailed(error)
+        if !storageAlreadyUploaded {
+            do {
+                try await uploadStorage(object)
+                try didUploadStorage()
+            } catch {
+                return .storageFailed(error)
+            }
         }
         do {
             try await insertRow(row)

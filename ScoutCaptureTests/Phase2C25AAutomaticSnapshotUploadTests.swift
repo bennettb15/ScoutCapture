@@ -2228,6 +2228,46 @@ final class Phase2C25AAutomaticSnapshotUploadTests: XCTestCase {
         XCTAssertFalse(retrying.backendFeatureFlags.supabaseReadEnabled)
     }
 
+    func testRetrySkipsStorageWhenUploadedPayloadWasAlreadyCheckpointed() async throws {
+        let fixture = try makeFixture(autoUploadEnabled: false)
+        let failing = AppState(
+            localStore: fixture.store,
+            userDefaults: makeDefaults(autoUploadEnabled: true, propertyAllowlist: [fixture.property.id]),
+            environment: localEnvironment(),
+            sessionSnapshotStorageUploadOverride: { _ in
+                throw AppState.SessionSnapshotUploadError.remoteUnavailable("first attempt failed")
+            },
+            sessionSnapshotRowInsertOverride: { _ in XCTFail("row should not run on first attempt") },
+            disableCloudBackupForTests: true
+        )
+        configureAuthenticatedContext(failing, orgID: fixture.orgID)
+        _ = await failing.attemptAutomaticSessionSnapshotUploadForCompletedSealedCheckpoint(
+            session: fixture.session,
+            triggerSource: "sealCurrentSessionForExportLater",
+            attemptedAt: Date(timeIntervalSinceReferenceDate: 1_000)
+        )
+        var item = try XCTUnwrap(failing._debugSessionSnapshotUploadRetryWorkItemsForTests().first)
+        item.storageUploadCompleted = true
+        _ = try fixture.store.updateSessionSnapshotUploadRetryWorkItem(item)
+
+        var insertedRows: [AppState.SessionSnapshotUploadRow] = []
+        let retrying = AppState(
+            localStore: fixture.store,
+            userDefaults: makeDefaults(autoUploadEnabled: true, propertyAllowlist: [fixture.property.id]),
+            environment: localEnvironment(),
+            sessionSnapshotStorageUploadOverride: { _ in XCTFail("already uploaded payload should not upload again") },
+            sessionSnapshotRowInsertOverride: { row in insertedRows.append(row) },
+            disableCloudBackupForTests: true
+        )
+        configureAuthenticatedContext(retrying, orgID: fixture.orgID)
+        let summary = await retrying._debugPerformSessionSnapshotUploadRetryForTests(
+            now: Date(timeIntervalSinceReferenceDate: 1_100)
+        )
+        XCTAssertEqual(summary.succeededCount, 1)
+        XCTAssertEqual(insertedRows.count, 1)
+        XCTAssertTrue(try retrying._debugSessionSnapshotUploadRetryWorkItemsForTests().isEmpty)
+    }
+
     func testNoZIPArchiveCreationFailureStatusRebuildsArchiveAndQueuesRetryWork() async throws {
         let fixture = try makeFixture(autoUploadEnabled: false)
         let snapshotID = UUID()

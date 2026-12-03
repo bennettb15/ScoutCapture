@@ -15702,30 +15702,43 @@ final class AppState: ObservableObject {
                 try await prepareCanonicalShotStateForNoZIPSnapshotUpload(item: inFlight)
             }
             let artifacts = try makeSessionSnapshotUploadArtifacts(fromRetryItem: inFlight)
-            if !inFlight.storageUploadCompleted {
-                try await uploadSessionSnapshotStorageObject(artifacts.object)
-                inFlight.storageUploadCompleted = true
-                inFlight.updatedAt = Date()
-                inFlight = try snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(inFlight)
-                recordSessionSnapshotStorageUploadCompleted(
-                    snapshotID: inFlight.snapshotID,
-                    propertyID: inFlight.propertyID,
-                    sessionID: inFlight.sessionID,
-                    path: inFlight.storagePath,
-                    kind: .completed,
-                    trigger: inFlight.trigger
-                )
-            }
-
-            try await insertSessionSnapshotRow(artifacts.row)
-            recordSessionSnapshotRowInsertCompleted(
-                snapshotID: inFlight.snapshotID,
-                propertyID: inFlight.propertyID,
-                sessionID: inFlight.sessionID,
-                path: inFlight.storagePath,
-                kind: .completed,
-                trigger: inFlight.trigger
+            let transaction = SessionSnapshotUploadTransaction(
+                uploadStorage: { object in try await self.uploadSessionSnapshotStorageObject(object) },
+                insertRow: { row in try await self.insertSessionSnapshotRow(row) }
             )
+            switch await transaction.run(
+                object: artifacts.object,
+                row: artifacts.row,
+                storageAlreadyUploaded: inFlight.storageUploadCompleted,
+                didUploadStorage: {
+                    inFlight.storageUploadCompleted = true
+                    inFlight.updatedAt = Date()
+                    inFlight = try self.snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(inFlight)
+                    self.recordSessionSnapshotStorageUploadCompleted(
+                        snapshotID: inFlight.snapshotID,
+                        propertyID: inFlight.propertyID,
+                        sessionID: inFlight.sessionID,
+                        path: inFlight.storagePath,
+                        kind: .completed,
+                        trigger: inFlight.trigger
+                    )
+                },
+                didInsertRow: {
+                    self.recordSessionSnapshotRowInsertCompleted(
+                        snapshotID: inFlight.snapshotID,
+                        propertyID: inFlight.propertyID,
+                        sessionID: inFlight.sessionID,
+                        path: inFlight.storagePath,
+                        kind: .completed,
+                        trigger: inFlight.trigger
+                    )
+                }
+            ) {
+            case .succeeded:
+                break
+            case .storageFailed(let error), .rowFailed(let error):
+                throw error
+            }
             try? snapshotUploadWorkStore.removeSessionSnapshotUploadRetryWorkItem(id: inFlight.id)
             persistSessionSnapshotCloudStatus(for: inFlight, status: .uploaded)
             let result = SessionSnapshotUploadResult(
