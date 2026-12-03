@@ -1901,11 +1901,6 @@ struct ContentView: View {
         return nil
     }
 
-    private static func observationContextValue(building: String?, elevation: String?, detailType: String?) -> String? {
-        let value = conciseContextLabel(building: building, elevation: elevation, detailType: detailType)
-        return value.isEmpty ? nil : value
-    }
-
     private func appendObservationHistoryEvent(
         _ event: ObservationHistoryEvent,
         to observation: inout Observation
@@ -7933,65 +7928,44 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
 
-        let normalizedBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedElevation = (CanonicalElevation.normalize(elevation) ?? elevation).trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedDetailType = detailType.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedBuilding.isEmpty, !normalizedElevation.isEmpty, !normalizedDetailType.isEmpty else { return }
+        guard let location = FlaggedIssueReclassificationPolicy.normalizedLocation(
+            building: building, elevation: elevation, detailType: detailType
+        ) else { return }
 
         do {
             let observations = try appState.cameraObservations(propertyID: propertyID)
-            guard var updated = observations.first(where: { $0.id == observation.id }) else { return }
+            guard let current = observations.first(where: { $0.id == observation.id }) else { return }
 
-            let shotID = updated.linkedShotID ?? updated.shots.last?.id
-            let beforeContext = Self.observationContextValue(
-                building: updated.building,
-                elevation: updated.targetElevation,
-                detailType: updated.detailType
-            )
+            let shotID = current.linkedShotID ?? current.shots.last?.id
             let assignedAngle = FlaggedAngleSelectionUseCase(reader: appState).nextAvailableAngle(
                 propertyID: propertyID,
                 currentSessionID: sessionID,
-                building: normalizedBuilding,
-                elevation: normalizedElevation,
-                detailType: normalizedDetailType,
+                building: location.building,
+                elevation: location.elevation,
+                detailType: location.detailType,
                 excludingShotID: shotID
             )
+            guard let result = FlaggedIssueReclassificationPolicy.reclassify(
+                current,
+                building: location.building,
+                elevation: location.elevation,
+                detailType: location.detailType,
+                angleIndex: assignedAngle,
+                sessionID: sessionID
+            ) else { return }
 
-            updated.building = normalizedBuilding
-            updated.targetElevation = normalizedElevation
-            updated.detailType = normalizedDetailType
-            updated.targetAngleIndex = assignedAngle
-            updated.updatedAt = Date()
-            updated.updatedInSessionID = sessionID
-            appendObservationHistoryEvent(
-                ObservationHistoryEvent(
-                    timestamp: updated.updatedAt,
-                    sessionID: sessionID,
-                    kind: .reclassified,
-                    beforeValue: beforeContext,
-                    afterValue: Self.observationContextValue(
-                        building: normalizedBuilding,
-                        elevation: normalizedElevation,
-                        detailType: normalizedDetailType
-                    ),
-                    field: "location",
-                    shotID: shotID
-                ),
-                to: &updated
-            )
-
-            _ = try appState.cameraUpdateObservation(updated)
-            if let shotID {
+            _ = try appState.cameraUpdateObservation(result.observation)
+            if let shotID = result.shotID {
                 updateShotMetadataLocation(
                     propertyID: propertyID,
                     shotID: shotID,
-                    building: normalizedBuilding,
-                    elevation: normalizedElevation,
-                    detailType: normalizedDetailType,
-                    angleIndex: assignedAngle,
+                    building: result.building,
+                    elevation: result.elevation,
+                    detailType: result.detailType,
+                    angleIndex: result.angleIndex,
                     isGuided: false,
-                    issueID: updated.id,
-                    issueStatus: updated.status.issueStatusValue,
+                    issueID: result.observation.id,
+                    issueStatus: result.observation.status.issueStatusValue,
                     captureKind: "reclassified"
                 )
             }
