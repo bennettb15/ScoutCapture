@@ -5603,6 +5603,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeRetakeRecordPruner: any FastRuntimeRetakeRecordPruning
     private let fastRuntimeCaptureRecordStore: any FastRuntimeCaptureRecordStoring
     private let fastRuntimeRecoveredShotRecordMapper: any FastRuntimeRecoveredShotRecordMapping
+    private let legacyDraftRecoveryCandidateSelector: any LegacyDraftRecoveryCandidateSelecting
     private let fastRuntimeDraftRootPreparer: any FastRuntimeDraftRootPreparing
     private let fastRuntimeCompletionFileInspector: any FastRuntimeCompletionFileInspecting
     private let fastRuntimeCompletionMarkerStore: any FastRuntimeCompletionMarkerStoring
@@ -6356,6 +6357,7 @@ final class AppState: ObservableObject {
         fastRuntimeRetakeRecordPruner: (any FastRuntimeRetakeRecordPruning)? = nil,
         fastRuntimeCaptureRecordStore: (any FastRuntimeCaptureRecordStoring)? = nil,
         fastRuntimeRecoveredShotRecordMapper: (any FastRuntimeRecoveredShotRecordMapping)? = nil,
+        legacyDraftRecoveryCandidateSelector: (any LegacyDraftRecoveryCandidateSelecting)? = nil,
         fastRuntimeDraftRootPreparer: (any FastRuntimeDraftRootPreparing)? = nil,
         fastRuntimeCompletionFileInspector: (any FastRuntimeCompletionFileInspecting)? = nil,
         fastRuntimeCompletionMarkerStore: (any FastRuntimeCompletionMarkerStoring)? = nil,
@@ -6523,6 +6525,8 @@ final class AppState: ObservableObject {
             ?? FileFastRuntimeCaptureRecordStore()
         self.fastRuntimeRecoveredShotRecordMapper = fastRuntimeRecoveredShotRecordMapper
             ?? FastRuntimeRecoveredShotRecordMapper()
+        self.legacyDraftRecoveryCandidateSelector = legacyDraftRecoveryCandidateSelector
+            ?? LegacyDraftRecoveryCandidateSelector()
         self.fastRuntimeDraftRootPreparer = fastRuntimeDraftRootPreparer
             ?? FileFastRuntimeDraftRootPreparer()
         self.fastRuntimeCompletionFileInspector = fastRuntimeCompletionFileInspector
@@ -45653,28 +45657,23 @@ final class AppState: ObservableObject {
             } ?? .distantPast
             for draft in drafts {
                 let metadata = try sessionMetadataReader.loadSessionMetadata(propertyID: propertyID, sessionID: draft.id)
-                // Property UUID and the local session path identify these
-                // originals. The demo property's organization can change after
-                // capture; its old org ID must not hide a newer local draft.
-                guard metadata.status == .draft,
-                      !metadata.isSealed,
-                      metadata.propertyID == propertyID,
-                      metadata.sessionID == draft.id,
-                      !fastRuntimeDraftSessionWasFinalized(propertyID: propertyID, sessionID: draft.id),
-                      metadata.capturedByUserID == nil || metadata.capturedByUserID == authenticatedSupabaseUser?.id else {
+                guard let captured = legacyDraftRecoveryCandidateSelector.capturedShots(
+                    session: draft,
+                    metadata: metadata,
+                    propertyID: propertyID,
+                    currentUserID: authenticatedSupabaseUser?.id,
+                    wasFinalized: fastRuntimeDraftSessionWasFinalized(propertyID: propertyID, sessionID: draft.id),
+                    indexedSessionID: indexedDraft?.sessionID,
+                    indexedNewestCapture: indexedNewestCapture
+                ) else {
 #if DEBUG
-                    print("[FastLaneRecovery] excluded session=\(draft.id.uuidString.prefix(8)) metadata_status=\(metadata.status.rawValue) sealed=\(metadata.isSealed) identity_match=\(metadata.propertyID == propertyID && metadata.sessionID == draft.id) user_match=\(metadata.capturedByUserID == nil || metadata.capturedByUserID == authenticatedSupabaseUser?.id)")
+                    print("[FastLaneRecovery] excluded session=\(draft.id.uuidString.prefix(8)) metadata_status=\(metadata.status.rawValue) sealed=\(metadata.isSealed)")
 #endif
                     continue
                 }
-                let captured = metadata.shots.filter { $0.isActiveForDefaultWorkflows }
-                let newestCapture = captured.map(\.createdAt).max() ?? .distantPast
 #if DEBUG
-                print("[FastLaneRecovery] candidate session=\(draft.id.uuidString.prefix(8)) shots=\(captured.count) guided=\(metadata.guidedShots.count) newer=\(indexedDraft == nil || newestCapture > indexedNewestCapture)")
+                print("[FastLaneRecovery] candidate session=\(draft.id.uuidString.prefix(8)) shots=\(captured.count) guided=\(metadata.guidedShots.count)")
 #endif
-                guard !captured.isEmpty,
-                      indexedDraft?.sessionID != draft.id,
-                      indexedDraft == nil || newestCapture > indexedNewestCapture else { continue }
                 let sourceURLs = captured.map { shot in
                     sessionFileLocator.originalsFolderURL(propertyID: propertyID, sessionID: draft.id)
                         .appendingPathComponent(shot.originalFilename, isDirectory: false)
