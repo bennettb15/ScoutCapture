@@ -902,6 +902,7 @@ private extension EnvironmentValues {
 struct SessionHubView: View {
     @Environment(\.propertyTapRoutePlanner) private var propertyTapRoutePlanner
     @Environment(\.hubExternalActionService) private var externalActionService
+    @Environment(\.sessionHubPropertyListProjector) private var propertyListProjector
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -956,7 +957,7 @@ struct SessionHubView: View {
     @State private var manualRefreshInFlight = false
     @State private var manualRefreshRotation: Double = 0
     @FocusState private var isSearchFieldFocused: Bool
-    @State private var propertyListFilter: PropertyListFilter = .all
+    @State private var propertyListFilter: SessionHubPropertyFilter = .all
     @State private var showCalendarComingSoonPopup: Bool = false
     @State private var showTemporaryMigrationExport: Bool = false
     @State private var showTemporaryMigrationImport: Bool = false
@@ -983,12 +984,6 @@ struct SessionHubView: View {
 
     private enum HubRoute: Hashable {
         case propertySession(propertyID: UUID, resumeDraft: Bool, initialSessionType: SessionType?)
-    }
-
-    private enum PropertyListFilter {
-        case all
-        case drafts
-        case pendingExport
     }
 
     private struct PendingExportFile: Identifiable {
@@ -1053,14 +1048,21 @@ struct SessionHubView: View {
     }
 
     private var filteredActiveProperties: [Property] {
-        activeProperties
-            .filter(matchesSearch(_:))
-            .filter(matchesPropertyFilter(_:))
+        activeProperties.filter { property in
+            propertyListProjector.includes(
+                listItem(for: property, includeStatus: true),
+                query: searchQuery, filter: propertyListFilter
+            )
+        }
     }
 
     private var filteredArchivedProperties: [Property] {
-        archivedProperties
-            .filter(matchesSearch(_:))
+        archivedProperties.filter { property in
+            propertyListProjector.includes(
+                listItem(for: property, includeStatus: false),
+                query: searchQuery, filter: .all
+            )
+        }
     }
 
     private var shouldShowStartupPlaceholders: Bool {
@@ -2552,7 +2554,7 @@ struct SessionHubView: View {
         isSearchFieldFocused = false
     }
 
-    private func togglePropertyFilter(_ filter: PropertyListFilter) {
+    private func togglePropertyFilter(_ filter: SessionHubPropertyFilter) {
         if propertyListFilter == filter {
             propertyListFilter = .all
         } else {
@@ -2569,15 +2571,14 @@ struct SessionHubView: View {
             appState.propertyCardBadgeModel(for: property.id).showPendingExport
     }
 
-    private func matchesPropertyFilter(_ property: Property) -> Bool {
-        switch propertyListFilter {
-        case .all:
-            return true
-        case .drafts:
-            return propertyHasDraft(property)
-        case .pendingExport:
-            return propertyHasPendingExport(property)
-        }
+    private func listItem(for property: Property, includeStatus: Bool) -> SessionHubPropertyListItem {
+        SessionHubPropertyListItem(
+            name: property.name,
+            clientLine: propertyClientLine(property),
+            addressLine: propertyAddressLine(property),
+            hasDraft: includeStatus && propertyListFilter == .drafts && propertyHasDraft(property),
+            hasPendingExport: includeStatus && propertyListFilter == .pendingExport && propertyHasPendingExport(property)
+        )
     }
 
     @ViewBuilder
@@ -4052,16 +4053,6 @@ struct SessionHubView: View {
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-    }
-
-    private func matchesSearch(_ property: Property) -> Bool {
-        let query = normalizedSearchQuery
-        guard !query.isEmpty else { return true }
-
-        let name = property.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let clientLine = propertyClientLine(property)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        let addressLine = propertyAddressLine(property)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        return name.contains(query) || clientLine.contains(query) || addressLine.contains(query)
     }
 
     @ViewBuilder
