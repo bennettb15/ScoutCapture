@@ -5006,18 +5006,15 @@ struct SessionHubView: View {
             propertyFolderName: propertyFolderName,
             sessionID: session.id
         )
-        let originalsRoot = exportRoot.appendingPathComponent("Originals", isDirectory: true)
-        try FileManager.default.createDirectory(at: originalsRoot, withIntermediateDirectories: true)
-        var expectedPaths = Set([
+        let coreExpectedPaths: Set<String> = [
             "session.json",
             "validation.txt",
             "sessions.csv",
             "shots.csv",
             "issues.csv",
             "issue_history.csv",
-            "guided_rows.csv",
-            "Originals/"
-        ])
+            "guided_rows.csv"
+        ]
         let sessionMetadata = try pendingExportDataPreparer.loadSessionMetadata(propertyID: property.id, sessionID: session.id)
 #if DEBUG
         print("Pending export sessionStartedAt: \(sessionMetadata.startedAt)")
@@ -5033,17 +5030,9 @@ struct SessionHubView: View {
             print("Pending export reExportExpiresAt: \(reExportExpiresAt)")
         }
 #endif
-        for originalFile in validationArtifacts.originalFiles {
-            let data = try Data(contentsOf: originalFile.sourceURL)
-            let attrs = try? FileManager.default.attributesOfItem(atPath: originalFile.sourceURL.path)
-            let modifiedAt = (attrs?[.modificationDate] as? Date) ?? (attrs?[.creationDate] as? Date)
-            let destinationURL = originalsRoot.appendingPathComponent(originalFile.filename)
-            try data.write(to: destinationURL, options: .atomic)
-            if let modifiedAt {
-                try? FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: destinationURL.path)
-            }
-            expectedPaths.insert("Originals/\(originalFile.filename)")
-        }
+        let expectedPaths = coreExpectedPaths.union(
+            try appState.makeSessionExportOriginalFileStager().stage(validationArtifacts.originalFiles, in: exportRoot)
+        )
         progress?(.originals)
         try validationArtifacts.sessionData.write(to: exportRoot.appendingPathComponent("session.json"), options: .atomic)
         try validationArtifacts.validationData.write(to: exportRoot.appendingPathComponent("validation.txt"), options: .atomic)

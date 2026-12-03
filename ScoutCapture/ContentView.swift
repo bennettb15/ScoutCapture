@@ -12727,7 +12727,6 @@ extension ContentView {
     }
 
     private func buildSessionExportArchive(progress: ((ExportChecklistStep) -> Void)? = nil) throws -> URL {
-        let fileManager = FileManager.default
         guard let propertyID = appState.selectedPropertyID,
               let session = appState.currentSession else {
             throw NSError(domain: "ScoutCapture.Export", code: 1, userInfo: [NSLocalizedDescriptionKey: "No active session for export."])
@@ -12740,30 +12739,15 @@ extension ContentView {
             propertyFolderName: propertyFolderName,
             sessionID: sessionID
         )
-        let originalsRoot = exportRoot.appendingPathComponent("Originals", isDirectory: true)
-        try fileManager.createDirectory(at: originalsRoot, withIntermediateDirectories: true)
-
-        var expectedPaths = Set([
+        let expectedPaths = Set([
             "session.json",
             "validation.txt",
             "sessions.csv",
             "shots.csv",
             "issues.csv",
             "issue_history.csv",
-            "guided_rows.csv",
-            "Originals/"
-        ])
-        for originalFile in exportArtifacts.originalFiles {
-            let data = try Data(contentsOf: originalFile.sourceURL)
-            let attrs = try? fileManager.attributesOfItem(atPath: originalFile.sourceURL.path)
-            let modifiedAt = (attrs?[.modificationDate] as? Date) ?? (attrs?[.creationDate] as? Date)
-            let destinationURL = originalsRoot.appendingPathComponent(originalFile.filename)
-            try data.write(to: destinationURL, options: .atomic)
-            if let modifiedAt {
-                try? fileManager.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: destinationURL.path)
-            }
-            expectedPaths.insert("Originals/\(originalFile.filename)")
-        }
+            "guided_rows.csv"
+        ]).union(try appState.makeSessionExportOriginalFileStager().stage(exportArtifacts.originalFiles, in: exportRoot))
         progress?(.originals)
         try exportArtifacts.sessionData.write(to: exportRoot.appendingPathComponent("session.json"), options: .atomic)
         try exportArtifacts.validationData.write(to: exportRoot.appendingPathComponent("validation.txt"), options: .atomic)
