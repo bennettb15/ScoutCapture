@@ -7236,12 +7236,12 @@ extension ContentView {
         let sessionID = captureTarget.sessionID
 
         do {
-            let allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let reassigned = GuidedShotReassignmentPolicy.reassign(
-                allGuidedShots,
+            let useCase = GuidedShotReassignmentUseCase(store: appState)
+            guard let plan = try useCase.prepare(
+                propertyID: propertyID,
+                sessionID: sessionID,
                 sourceID: source.id,
-                targetID: targetID,
-                sessionID: sessionID
+                targetID: targetID
             ) else { return }
 
             if armedGuidedShotID == source.id {
@@ -7253,7 +7253,7 @@ extension ContentView {
                 showGuidedAlignmentOverlay = false
             }
 
-            _ = try saveNormalizedGuidedShots(reassigned, propertyID: propertyID)
+            try useCase.save(plan, propertyID: propertyID, sessionID: sessionID)
             refreshGuidedShots()
             guidedThumbnailRefreshToken = UUID()
             refreshSessionActionsSummaryIfVisible()
