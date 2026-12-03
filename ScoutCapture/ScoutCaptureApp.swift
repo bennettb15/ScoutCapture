@@ -4431,7 +4431,7 @@ struct SessionHubView: View {
     private func beginFastLaneDraftResume(
         property: Property,
         context: ActiveCaptureContext,
-        summary: AppState.FastRuntimeDraftSummary,
+        summary: FastRuntimeSavedDraftSummary,
         storageRoot: URL
     ) {
         fastLaneOpeningProperty = property
@@ -4458,7 +4458,7 @@ struct SessionHubView: View {
     private func presentFastLaneDraftResume(
         property: Property,
         context: ActiveCaptureContext,
-        summary: AppState.FastRuntimeDraftSummary,
+        summary: FastRuntimeSavedDraftSummary,
         storageRoot: URL
     ) {
         let buttonTappedAt = Date()
@@ -4670,12 +4670,7 @@ struct SessionHubView: View {
     }
 
     private func lockPromptMessage(for block: CaptureSessionEntryBlock) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return AppState.sessionEntryBlockMessage(for: block) { lockedAt in
-            formatter.string(from: lockedAt)
-        }
+        block.message()
     }
 
     #if DEBUG
@@ -24044,12 +24039,7 @@ struct PropertySessionView: View {
     }
 
     private func lockMessage(for block: CaptureSessionEntryBlock) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return AppState.sessionEntryBlockMessage(for: block) { lockedAt in
-            formatter.string(from: lockedAt)
-        }
+        block.message()
     }
 
     private struct InitialSessionTypeChoiceSheet: View {

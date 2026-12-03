@@ -3502,28 +3502,13 @@ final class AppState: ObservableObject {
 
     typealias SessionEntryCoordinationBlock = CaptureSessionEntryBlock
 
-    static let coordinationUnavailableLockMessage = "Unable to verify property coordination. Please try again."
+    static let coordinationUnavailableLockMessage = CaptureSessionEntryBlock.unavailableMessage
 
     static func sessionEntryBlockMessage(
         for block: SessionEntryCoordinationBlock,
         lockedAtFormatter: ((Date) -> String)? = nil
     ) -> String {
-        if block.ownerDescription == coordinationUnavailableLockMessage {
-            return coordinationUnavailableLockMessage
-        }
-        switch block.blockContext {
-        case "occupied":
-            return "Locked by: \(block.ownerDescription)"
-        case "draft":
-            return "Draft in progress by: \(block.ownerDescription)"
-        case "pending_export":
-            return "Locked by: \(block.ownerDescription)"
-        case "verification_failed":
-            return coordinationUnavailableLockMessage
-        default:
-            break
-        }
-        return "Locked by \(block.ownerDescription)."
+        block.message(lockedAtFormatter: lockedAtFormatter)
     }
 
     enum SessionEntryCoordinationStatus: Equatable {
