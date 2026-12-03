@@ -3233,31 +3233,7 @@ final class AppState: ObservableObject {
         let noBehaviorChangedText: String
     }
 
-    enum QueueDebtAcknowledgementError: LocalizedError, Equatable {
-        case notFound
-        case notFailed
-        case ineligibleClassification(String)
-        case unsupportedOperation(String)
-        case missingRLSError
-        case payloadMismatch(String)
-
-        var errorDescription: String? {
-            switch self {
-            case .notFound:
-                return "Queue item was not found."
-            case .notFailed:
-                return "Only failed queue items can be acknowledged as historical debt."
-            case .ineligibleClassification(let classification):
-                return "Queue item classification is not eligible for historical acknowledgement: \(classification)."
-            case .unsupportedOperation(let operation):
-                return "Queue operation is not eligible for historical acknowledgement: \(operation)."
-            case .missingRLSError:
-                return "Queue item does not have a row-level security failure message."
-            case .payloadMismatch(let reason):
-                return "Queue payload did not match queue metadata: \(reason)."
-            }
-        }
-    }
+    typealias QueueDebtAcknowledgementError = OfflineQueueDebtAcknowledgementError
 
     struct MediaDiagnosticItem: Equatable, Identifiable {
         let id: UUID
@@ -5308,7 +5284,12 @@ final class AppState: ObservableObject {
             throw QueueDebtAcknowledgementError.notFound
         }
         let inspectionItem = makeQueueDebtInspectionItem(item)
-        try validateHistoricalQueueDebtAcknowledgement(item: item, inspectionItem: inspectionItem)
+        try OfflineQueueDebtAcknowledgementValidator.validate(
+                item: item,
+                classification: inspectionItem.classification,
+                payloadSummary: inspectionItem.payloadSummary,
+                sanitizeError: Self.sanitizedDiagnosticsErrorMessage
+            )
 
         item.acknowledgedAt = Date()
         item.acknowledgedReason = Self.sanitizedDiagnosticsErrorMessage(reason)
@@ -10794,7 +10775,12 @@ final class AppState: ObservableObject {
         }
         let inspectionItem = makeQueueDebtInspectionItem(item)
         do {
-            try validateHistoricalQueueDebtAcknowledgement(item: item, inspectionItem: inspectionItem)
+            try OfflineQueueDebtAcknowledgementValidator.validate(
+                item: item,
+                classification: inspectionItem.classification,
+                payloadSummary: inspectionItem.payloadSummary,
+                sanitizeError: Self.sanitizedDiagnosticsErrorMessage
+            )
             return true
         } catch {
             return false
@@ -10809,7 +10795,12 @@ final class AppState: ObservableObject {
         guard item.operation == "upsert_property" || item.operation == "upsert_session" else { return false }
         let inspectionItem = makeQueueDebtInspectionItem(item)
         do {
-            try validateHistoricalQueueDebtAcknowledgement(item: item, inspectionItem: inspectionItem)
+            try OfflineQueueDebtAcknowledgementValidator.validate(
+                item: item,
+                classification: inspectionItem.classification,
+                payloadSummary: inspectionItem.payloadSummary,
+                sanitizeError: Self.sanitizedDiagnosticsErrorMessage
+            )
             return true
         } catch {
             return false
@@ -13054,95 +13045,6 @@ final class AppState: ObservableObject {
             acknowledgedClassification: item.acknowledgedClassification,
             acknowledgementSource: item.acknowledgementSource
         )
-    }
-
-    private func validateHistoricalQueueDebtAcknowledgement(
-        item: OfflineQueuedMutation,
-        inspectionItem: QueueDebtInspectionItem
-    ) throws {
-        guard item.status == .failed else {
-            throw QueueDebtAcknowledgementError.notFailed
-        }
-        guard item.operation == "upsert_property" || item.operation == "upsert_session" else {
-            throw QueueDebtAcknowledgementError.unsupportedOperation(item.operation)
-        }
-        guard inspectionItem.classification == .staleRLSPropertyUpsert ||
-                inspectionItem.classification == .staleRLSSessionParentProperty else {
-            throw QueueDebtAcknowledgementError.ineligibleClassification(inspectionItem.classification.rawValue)
-        }
-        let normalizedError = (item.lastError ?? "").lowercased()
-        guard normalizedError.contains("row-level security") ||
-                normalizedError.contains("row level security") ||
-                normalizedError.contains("rls") else {
-            throw QueueDebtAcknowledgementError.missingRLSError
-        }
-        guard inspectionItem.payloadSummary.decodeError == nil else {
-            throw QueueDebtAcknowledgementError.payloadMismatch(inspectionItem.payloadSummary.decodeError ?? "decode failed")
-        }
-
-        switch item.operation {
-        case "upsert_property":
-            let payload = try decodedPropertyDebtPayload(for: item)
-            guard inspectionItem.payloadSummary.payloadPropertyID == item.entityID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("property payload ID does not match queue entity ID")
-            }
-            guard payload.property.id == item.entityID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("decoded property ID does not match queue entity ID")
-            }
-            guard item.propertyID == nil || inspectionItem.payloadSummary.payloadPropertyID == item.propertyID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("property payload ID does not match queue property ID")
-            }
-            guard item.propertyID == nil || payload.property.id == item.propertyID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("decoded property ID does not match queue property ID")
-            }
-            guard inspectionItem.payloadSummary.payloadOrgID == item.organizationID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("property payload org ID does not match queue org ID")
-            }
-            guard payload.property.orgID == item.organizationID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("decoded property org ID does not match queue org ID")
-            }
-        case "upsert_session":
-            let payload = try decodedSessionDebtPayload(for: item)
-            let queueSessionID = item.sessionID ?? item.entityID
-            guard inspectionItem.payloadSummary.payloadSessionID == queueSessionID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("session payload ID does not match queue session ID")
-            }
-            guard payload.session.id == queueSessionID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("decoded session ID does not match queue session ID")
-            }
-            guard inspectionItem.payloadSummary.payloadPropertyID == item.propertyID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("session payload property ID does not match queue property ID")
-            }
-            guard payload.session.propertyID == item.propertyID,
-                  payload.property.id == item.propertyID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("decoded session parent property ID does not match queue property ID")
-            }
-            guard inspectionItem.payloadSummary.payloadOrgID == item.organizationID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("session payload org ID does not match queue org ID")
-            }
-            guard payload.session.orgID == item.organizationID,
-                  payload.property.orgID == item.organizationID else {
-                throw QueueDebtAcknowledgementError.payloadMismatch("decoded session org ID does not match queue org ID")
-            }
-        default:
-            throw QueueDebtAcknowledgementError.unsupportedOperation(item.operation)
-        }
-    }
-
-    private func decodedPropertyDebtPayload(for item: OfflineQueuedMutation) throws -> QueuedPropertyMutationPayload {
-        do {
-            return try JSONDecoder().decode(QueuedPropertyMutationPayload.self, from: item.payloadData)
-        } catch {
-            throw QueueDebtAcknowledgementError.payloadMismatch(Self.sanitizedDiagnosticsErrorMessage(error.localizedDescription))
-        }
-    }
-
-    private func decodedSessionDebtPayload(for item: OfflineQueuedMutation) throws -> QueuedSessionMutationPayload {
-        do {
-            return try JSONDecoder().decode(QueuedSessionMutationPayload.self, from: item.payloadData)
-        } catch {
-            throw QueueDebtAcknowledgementError.payloadMismatch(Self.sanitizedDiagnosticsErrorMessage(error.localizedDescription))
-        }
     }
 
     private func makeDivergenceDebtInspectionItem(
