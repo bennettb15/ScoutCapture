@@ -6007,6 +6007,7 @@ final class AppState: ObservableObject {
     private let userDefaults: UserDefaults
     private let selectionPreferenceStore: any SelectionPreferenceStoring
     private let propertyCaptureProfilePreferenceStore: any PropertyCaptureProfilePreferenceStoring
+    private let cameraOptionsPreferenceStore: any CameraOptionsPreferenceStoring
     private let localActivityFeedStore: any LocalActivityFeedStoring
     private let syncCursorStore: any SyncCursorStoring
     private let verifiedSnapshotShotSetStore: any VerifiedSnapshotShotSetStoring
@@ -6625,6 +6626,7 @@ final class AppState: ObservableObject {
         sessionFileLocator: (any SessionFileLocating)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
         propertyCaptureProfilePreferenceStore: (any PropertyCaptureProfilePreferenceStoring)? = nil,
+        cameraOptionsPreferenceStore: (any CameraOptionsPreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
         verifiedSnapshotShotSetStore: (any VerifiedSnapshotShotSetStoring)? = nil,
@@ -6748,6 +6750,8 @@ final class AppState: ObservableObject {
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
         self.propertyCaptureProfilePreferenceStore = propertyCaptureProfilePreferenceStore
             ?? UserDefaultsPropertyCaptureProfilePreferenceStore(userDefaults: userDefaults)
+        self.cameraOptionsPreferenceStore = cameraOptionsPreferenceStore
+            ?? UserDefaultsCameraOptionsPreferenceStore(userDefaults: userDefaults)
         self.localActivityFeedStore = localActivityFeedStore
             ?? UserDefaultsLocalActivityFeedStore(userDefaults: userDefaults)
         self.syncCursorStore = syncCursorStore ?? UserDefaultsSyncCursorStore(userDefaults: userDefaults)
@@ -54524,6 +54528,22 @@ final class AppState: ObservableObject {
 
     func cameraSavePropertyCaptureProfilePreference(_ profile: CaptureProfile, for propertyID: UUID) {
         propertyCaptureProfilePreferenceStore.saveProfile(profile, for: propertyID)
+    }
+
+    func cameraSavedBuildingOptions() -> [String]? {
+        cameraOptionsPreferenceStore.buildingOptions()
+    }
+
+    func cameraSaveBuildingOptions(_ options: [String]) {
+        cameraOptionsPreferenceStore.saveBuildingOptions(options)
+    }
+
+    func cameraSavedTradeOptions() -> [String]? {
+        cameraOptionsPreferenceStore.tradeOptions()
+    }
+
+    func cameraSaveTradeOptions(_ options: [String]) {
+        cameraOptionsPreferenceStore.saveTradeOptions(options)
     }
 
     private func knownLocalSessionCaptureProfile(propertyID: UUID, session: Session) -> CaptureProfile? {

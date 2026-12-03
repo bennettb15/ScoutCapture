@@ -3554,8 +3554,6 @@ struct ContentView: View {
     @State private var showGrid: Bool = false
     @State private var showLevel: Bool = false
 
-    private let buildingOptionsDefaultsKey = "scout.capture.building.options.v1"
-    private let tradeOptionsDefaultsKey = "scout.capture.trade.options.v1"
     private static let defaultTradeOptions: [String] = [
         "Masonry",
         "Roofing",
@@ -5824,10 +5822,7 @@ struct ContentView: View {
     }
 
     private func loadBuildingOptions() {
-        guard let data = UserDefaults.standard.data(forKey: buildingOptionsDefaultsKey),
-              let decoded = try? JSONDecoder().decode([String].self, from: data) else {
-            return
-        }
+        guard let decoded = appState.cameraSavedBuildingOptions() else { return }
         let cleaned = decoded
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -5854,14 +5849,11 @@ struct ContentView: View {
         } else {
             selectedBuilding = selectedCode
         }
-        if let data = try? JSONEncoder().encode(final) {
-            UserDefaults.standard.set(data, forKey: buildingOptionsDefaultsKey)
-        }
+        appState.cameraSaveBuildingOptions(final)
     }
 
     private func loadTradeOptions() {
-        guard let data = UserDefaults.standard.data(forKey: tradeOptionsDefaultsKey),
-              let decoded = try? JSONDecoder().decode([String].self, from: data) else {
+        guard let decoded = appState.cameraSavedTradeOptions() else {
             tradeOptions = Self.canonicalTradeOptions(tradeOptions, selectedTrade: selectedTrade)
             return
         }
@@ -5895,9 +5887,7 @@ struct ContentView: View {
            tradeOptions.contains(where: { Self.tradeKey($0) == Self.tradeKey(selectedTrade) }) == false {
             selectedTrade = ""
         }
-        if let data = try? JSONEncoder().encode(final) {
-            UserDefaults.standard.set(data, forKey: tradeOptionsDefaultsKey)
-        }
+        appState.cameraSaveTradeOptions(final)
     }
     
     private func debugOverlayInline() -> some View {
