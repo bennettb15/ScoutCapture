@@ -60263,28 +60263,10 @@ final class AppState: ObservableObject {
         sessionMetadataReader: any SessionMetadataReading,
         sessionFileLocator: any SessionFileLocating
     ) -> Int {
-        guard let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id) else {
-            return 0
-        }
-        return metadata.shots.filter { shot in
-            guard shot.lifecycleState.isActiveForDefaultWorkflows else { return false }
-            if shot.createdAt < session.startedAt { return false }
-            if let endedAt = session.endedAt, shot.createdAt > endedAt { return false }
-            let captureKind = normalizedRowDetailText(shot.captureKind)?.lowercased()
-            if captureKind == "reference" ||
-                captureKind == "reclassified" ||
-                captureKind == "restored" ||
-                captureKind == "historical" {
-                return false
-            }
-            let originalRelative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !originalRelative.isEmpty else { return false }
-            return sessionFileLocator.resolveSessionRelativeFileURL(
-                propertyID: session.propertyID,
-                sessionID: session.id,
-                relativePath: originalRelative
-            ) != nil
-        }.count
+        SessionMaterialCaptureCountUseCase(
+            metadataReader: sessionMetadataReader,
+            fileLocator: sessionFileLocator
+        ).count(for: session)
     }
 
     private static func isPendingDelivery(
@@ -60752,28 +60734,10 @@ final class AppState: ObservableObject {
     }
 
     private func sessionMaterialContentCount(_ session: Session) -> Int {
-        guard let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id) else {
-            return 0
-        }
-        return metadata.shots.filter { shot in
-            guard shot.lifecycleState.isActiveForDefaultWorkflows else { return false }
-            if shot.createdAt < session.startedAt { return false }
-            if let endedAt = session.endedAt, shot.createdAt > endedAt { return false }
-            let captureKind = normalizedSupabaseText(shot.captureKind)?.lowercased()
-            if captureKind == "reference" ||
-                captureKind == "reclassified" ||
-                captureKind == "restored" ||
-                captureKind == "historical" {
-                return false
-            }
-            let originalRelative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !originalRelative.isEmpty else { return false }
-            return sessionFileLocator.resolveSessionRelativeFileURL(
-                propertyID: session.propertyID,
-                sessionID: session.id,
-                relativePath: originalRelative
-            ) != nil
-        }.count
+        SessionMaterialCaptureCountUseCase(
+            metadataReader: sessionMetadataReader,
+            fileLocator: sessionFileLocator
+        ).count(for: session)
     }
 
     private func logInitialSessionTypeSelectionDecision(
