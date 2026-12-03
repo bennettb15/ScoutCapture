@@ -55900,7 +55900,7 @@ final class AppState: ObservableObject {
               !trimmed.isEmpty else {
             return false
         }
-        return FileManager.default.fileExists(atPath: trimmed)
+        return downloadedMediaFileStore.exists(at: URL(fileURLWithPath: trimmed))
     }
 
     private func fastRuntimeSessionID(fromStoredPath candidate: String?) -> UUID? {
