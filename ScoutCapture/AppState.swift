@@ -13393,38 +13393,6 @@ final class AppState: ObservableObject {
         case checksumGenerationFailed
     }
 
-    private struct SessionSnapshotPayloadForChecksum: Codable {
-        let snapshotSchemaVersion: Int
-        let sessionMetadataSchemaVersion: Int?
-        let trigger: String
-        let generatedAt: Date
-        let appVersion: String?
-        let sourceDeviceID: String?
-        let orgID: UUID?
-        let propertyID: UUID
-        let sessionID: UUID
-        let sessionType: SessionType?
-        let status: Session.Status
-        let isSealed: Bool
-        let exportedAt: Date?
-        let firstDeliveredAt: Date?
-        let reExportExpiresAt: Date?
-        let actor: SessionSnapshotActorIdentity?
-        let capturedBy: SessionSnapshotActorIdentity?
-        let uploadedBy: SessionSnapshotActorIdentity?
-        let shotCount: Int
-        let issueCount: Int
-        let guidedCount: Int
-        let mediaManifestCount: Int
-        let missingLocalOriginalsCount: Int
-        let supabaseStorageMetadataCount: Int
-        let rawSessionJSON: String
-        let sessionNotes: String?
-        let rawSessionJSONSHA256: String
-        let rawSessionJSONByteCount: Int
-        let mediaManifest: [SessionSnapshotMediaManifestItem]
-    }
-
     private struct SessionSnapshotBuildResult {
         let envelope: SessionSnapshotEnvelope
         let payloadData: Data
@@ -13538,10 +13506,7 @@ final class AppState: ObservableObject {
 
         let payloadData: Data
         do {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.sortedKeys]
-            payloadData = try encoder.encode(payload)
+            payloadData = try payload.encodedForChecksum()
         } catch {
             throw SessionSnapshotPreviewError.checksumGenerationFailed
         }
@@ -13659,10 +13624,7 @@ final class AppState: ObservableObject {
 
         let payloadData: Data
         do {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.sortedKeys]
-            payloadData = try encoder.encode(payload)
+            payloadData = try payload.encodedForChecksum()
         } catch {
             throw SessionSnapshotPreviewError.checksumGenerationFailed
         }
@@ -45188,10 +45150,7 @@ final class AppState: ObservableObject {
             rawSessionJSONByteCount: rawData.count,
             mediaManifest: manifest
         )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys]
-        let payloadData = try encoder.encode(payload)
+        let payloadData = try payload.encodedForChecksum()
         let envelope = SessionSnapshotEnvelope(
             id: sessionID,
             snapshotSchemaVersion: payload.snapshotSchemaVersion,
