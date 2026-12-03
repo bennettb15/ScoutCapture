@@ -7076,58 +7076,20 @@ extension ContentView {
         propertyID: UUID,
         sessionID: UUID?
     ) -> [GuidedShot] {
-        guard let sessionID,
-              let session = (appState.cameraLocalSessions(propertyID: propertyID)
-                .first { $0.id == sessionID } ?? appState.currentSession),
-              let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
-            return guidedShots.map { guided in
-                var scoped = guided
-                scoped.shot = nil
-                scoped.isCompleted = false
-                scoped.skipReason = nil
-                scoped.skipReasonNote = nil
-                scoped.skipSessionID = nil
-                return scoped
-            }
+        let session = sessionID.flatMap { id in
+            appState.cameraLocalSessions(propertyID: propertyID).first { $0.id == id }
+                ?? appState.currentSession
         }
-
-        let sessionShotIDs = Set(metadata.shots.map(\.shotID))
-        return guidedShots.map { guided in
-            var scoped = guided
-            if let shot = guided.shot {
-                let rawPath = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let belongsToSession =
-                    sessionShotIDs.contains(shot.id) &&
-                    shot.capturedAt >= session.startedAt &&
-                    (session.endedAt.map { shot.capturedAt <= $0 } ?? true) &&
-                    !rawPath.isEmpty &&
-                    ReportAssetPathResolver.reportAsset(from: rawPath) != nil
-                if belongsToSession {
-                    scoped.isCompleted = true
-                } else {
-                    if !rawPath.isEmpty {
-                        let existingReferencePath = scoped.referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        let existingReferenceID = scoped.referenceImageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        if existingReferencePath.isEmpty {
-                            scoped.referenceImagePath = rawPath
-                        }
-                        if existingReferenceID.isEmpty {
-                            scoped.referenceImageLocalIdentifier = rawPath
-                        }
-                    }
-                    scoped.isCompleted = false
-                }
-            } else {
-                scoped.isCompleted = false
-            }
-
-            if scoped.skipSessionID != sessionID {
-                scoped.skipReason = nil
-                scoped.skipReasonNote = nil
-                scoped.skipSessionID = nil
-            }
-            return scoped
+        let metadata = sessionID.flatMap { id in
+            try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: id)
         }
+        return GuidedCurrentSessionScopePolicy().scope(
+            guidedShots,
+            sessionID: sessionID,
+            session: session,
+            metadata: metadata,
+            photoAvailable: { ReportAssetPathResolver.reportAsset(from: $0) != nil }
+        )
     }
 
     private func refreshUIAfterRetakeSuccess(existingFilename: String?, newLocalIdentifier: String?) {
