@@ -7228,52 +7228,16 @@ extension ContentView {
     }
 
     private func persistedAngleIndexForIssue(propertyID: UUID, issueID: UUID) -> Int? {
-        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID)
-            .sorted { $0.startedAt > $1.startedAt }
-        var best: (updatedAt: Date, angleIndex: Int)? = nil
-        for session in orderedSessions {
-            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
-                continue
-            }
-            for shot in metadata.shots where shot.issueID == issueID {
-                let candidate = (updatedAt: shot.updatedAt, angleIndex: max(1, shot.angleIndex))
-                if let current = best {
-                    if candidate.updatedAt > current.updatedAt {
-                        best = candidate
-                    }
-                } else {
-                    best = candidate
-                }
-            }
-        }
-        return best?.angleIndex
+        FlaggedIssueMetadataSummaryUseCase(reader: appState).latestAngle(
+            propertyID: propertyID, issueID: issueID
+        )
     }
 
     private func latestTradeForIssue(propertyID: UUID, issueID: UUID) -> String? {
-        let orderedSessions = appState.cameraLocalSessions(propertyID: propertyID)
-            .sorted { $0.startedAt > $1.startedAt }
-        var best: (updatedAt: Date, trade: String)? = nil
-        for session in orderedSessions {
-            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
-                continue
-            }
-            for shot in metadata.shots where shot.issueID == issueID {
-                let trimmedTrade = shot.trade?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                guard !trimmedTrade.isEmpty else { continue }
-                let candidate = (
-                    updatedAt: shot.updatedAt,
-                    trade: Self.canonicalTradeLabel(trimmedTrade, preferredOptions: tradeOptions)
-                )
-                if let current = best {
-                    if candidate.updatedAt > current.updatedAt {
-                        best = candidate
-                    }
-                } else {
-                    best = candidate
-                }
-            }
-        }
-        return best?.trade
+        guard let trade = FlaggedIssueMetadataSummaryUseCase(reader: appState).latestTrade(
+            propertyID: propertyID, issueID: issueID
+        ) else { return nil }
+        return Self.canonicalTradeLabel(trade, preferredOptions: tradeOptions)
     }
 
     private func applyFlaggedShotMetadataOverrides(
