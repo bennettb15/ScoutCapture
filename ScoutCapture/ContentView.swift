@@ -9054,20 +9054,14 @@ extension ContentView {
     }
 
     private func isGuidedShotCapturedInCurrentSession(_ shot: Shot?) -> Bool {
-        guard let shot else { return false }
-        guard activeSessionShotIDs.contains(shot.id) else { return false }
-        guard let startedAt = appState.currentSession?.startedAt else { return false }
-        if shot.capturedAt < startedAt {
-            return false
-        }
-        if let endedAt = appState.currentSession?.endedAt, shot.capturedAt > endedAt {
-            return false
-        }
-        let path = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !path.isEmpty, ReportAssetPathResolver.reportAsset(from: path) != nil else {
-            return false
-        }
-        return true
+        LocalGuidedPhotoResolver().isCapturedInCurrentSession(
+            shot,
+            context: GuidedPhotoCaptureContext(
+                sessionShotIDs: activeSessionShotIDs,
+                sessionStartedAt: appState.currentSession?.startedAt,
+                sessionEndedAt: appState.currentSession?.endedAt
+            )
+        )
     }
 
     private func sessionShotIDsForActiveSession(propertyID: UUID, sessionID: UUID?) -> Set<UUID> {

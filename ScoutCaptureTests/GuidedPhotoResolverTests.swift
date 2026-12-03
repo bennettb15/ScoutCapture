@@ -86,6 +86,28 @@ final class GuidedPhotoResolverTests: XCTestCase {
         }
     }
 
+    func testSeededCarryoverAndOutOfWindowShotsAreNotCurrentCaptures() throws {
+        let file = try makePhotoFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let oldShot = Shot(
+            id: UUID(), capturedAt: Date(timeIntervalSince1970: 10),
+            imageLocalIdentifier: file.path
+        )
+        let lateShot = Shot(
+            id: UUID(), capturedAt: Date(timeIntervalSince1970: 40),
+            imageLocalIdentifier: file.path
+        )
+        let context = GuidedPhotoCaptureContext(
+            sessionShotIDs: [oldShot.id, lateShot.id],
+            sessionStartedAt: Date(timeIntervalSince1970: 20),
+            sessionEndedAt: Date(timeIntervalSince1970: 30)
+        )
+
+        XCTAssertFalse(resolver.isCapturedInCurrentSession(oldShot, context: context))
+        XCTAssertFalse(resolver.isCapturedInCurrentSession(lateShot, context: context))
+        XCTAssertFalse(resolver.isCapturedInCurrentSession(nil, context: context))
+    }
+
     func testRetiredViewOpensPreservedPhoto() throws {
         let file = try makePhotoFile()
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

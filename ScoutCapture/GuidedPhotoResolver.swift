@@ -27,6 +27,11 @@ enum GuidedPhotoViewResolution {
 @MainActor
 protocol GuidedPhotoResolving {
     func isCapturedInCurrentSession(
+        _ shot: Shot?,
+        context: GuidedPhotoCaptureContext
+    ) -> Bool
+
+    func isCapturedInCurrentSession(
         _ guidedShot: GuidedShot,
         context: GuidedPhotoCaptureContext
     ) -> Bool
@@ -47,7 +52,14 @@ struct LocalGuidedPhotoResolver: GuidedPhotoResolving {
         _ guidedShot: GuidedShot,
         context: GuidedPhotoCaptureContext
     ) -> Bool {
-        guard let shot = guidedShot.shot,
+        isCapturedInCurrentSession(guidedShot.shot, context: context)
+    }
+
+    func isCapturedInCurrentSession(
+        _ shot: Shot?,
+        context: GuidedPhotoCaptureContext
+    ) -> Bool {
+        guard let shot,
               context.sessionShotIDs.contains(shot.id),
               let startedAt = context.sessionStartedAt,
               shot.capturedAt >= startedAt else { return false }
