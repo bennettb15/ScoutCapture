@@ -8342,40 +8342,18 @@ extension ContentView {
         issueStatus: String? = nil,
         captureKind: String? = nil
     ) {
-        let sessions = appState.cameraLocalSessions(propertyID: propertyID)
-        var didUpdate = false
-        for session in sessions {
-            guard var metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id),
-                  let idx = metadata.shots.firstIndex(where: { $0.shotID == shotID }) else { continue }
-
-            ShotLocationReclassification.apply(
-                to: &metadata.shots[idx],
-                building: building,
-                elevation: elevation,
-                detailType: detailType,
-                angleIndex: angleIndex,
-                isGuided: isGuided,
-                issueID: issueID,
-                issueStatus: issueStatus,
-                captureKind: captureKind
-            )
-
-            try? appState.cameraSaveSessionMetadata(
-                propertyID: propertyID,
-                sessionID: session.id,
-                metadata: metadata
-            )
-            appState.scheduleShotMetadataSupabaseWriteIfNeeded(
-                propertyID: propertyID,
-                sessionID: session.id,
-                shotID: shotID,
-                reason: "location_classification_update"
-            )
-            didUpdate = true
-        }
-        if !didUpdate {
-            return
-        }
+        ShotLocationReclassificationUseCase(store: appState).apply(
+            propertyID: propertyID,
+            shotID: shotID,
+            building: building,
+            elevation: elevation,
+            detailType: detailType,
+            angleIndex: angleIndex,
+            isGuided: isGuided,
+            issueID: issueID,
+            issueStatus: issueStatus,
+            captureKind: captureKind
+        )
     }
 
     private func reassignGuidedShot(_ source: GuidedShot, to targetID: UUID) {
