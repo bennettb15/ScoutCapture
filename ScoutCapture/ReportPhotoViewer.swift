@@ -618,7 +618,7 @@ struct ReportPhotoViewer: View {
                 sessionID: shot.sessionID,
                 shotID: shot.shotID,
                 reason: reason,
-                retiredByUserID: appState.authenticatedSupabaseUser?.id
+                retiredByUserID: appState.captureActorIdentity.userID
             )
             retireMatchingGuidedItemIfNeeded(for: shot, reason: reason)
             shotMetadataMutationSyncer.scheduleShotMetadataMutationSync(
@@ -673,7 +673,7 @@ struct ReportPhotoViewer: View {
                 sessionID: shot.sessionID,
                 guidedShotID: matching.id,
                 reason: reason,
-                retiredByUserID: appState.authenticatedSupabaseUser?.id
+                retiredByUserID: appState.captureActorIdentity.userID
             )
         } catch {
             presentLifecycleError(error)
