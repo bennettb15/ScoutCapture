@@ -597,7 +597,7 @@ struct GuidedChecklistOverlay: View {
     var compactContextAngle: Bool = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.checklistAreaPreferenceStore) private var areaPreferenceStore
-    private var theme: ContentView.SheetControlTheme { .forScheme(colorScheme) }
+    private var theme: CameraPanelTheme { .forScheme(colorScheme) }
     let onClose: () -> Void
     let onSelectGuided: (GuidedShot) -> Void
     let onSkip: (GuidedShot, SkipReason, String?) -> Void
@@ -1134,7 +1134,7 @@ struct GuidedChecklistOverlay: View {
     }
 
     private func guidedDisplayLabel(for guidedShot: GuidedShot) -> String {
-        let concise = ContentView.conciseContextLabel(
+        let concise = CaptureContextLabel.concise(
             building: guidedShot.building,
             elevation: guidedShot.targetElevation,
             detailType: guidedShot.detailType
@@ -1256,7 +1256,7 @@ struct GuidedReassignSheet: View {
     let onSelect: (UUID) -> Void
 
     private func label(for guidedShot: GuidedShot) -> String {
-        let concise = ContentView.conciseContextLabel(
+        let concise = CaptureContextLabel.concise(
             building: guidedShot.building,
             elevation: guidedShot.targetElevation,
             detailType: guidedShot.detailType
@@ -1323,7 +1323,7 @@ struct RetiredGuidedChecklistRow: View {
     @State private var isThumbnailLoading: Bool = false
 
     private var title: String {
-        let composed = ContentView.conciseContextLabel(
+        let composed = CaptureContextLabel.concise(
             building: guidedShot.building,
             elevation: guidedShot.targetElevation,
             detailType: guidedShot.detailType
@@ -1551,7 +1551,7 @@ struct GuidedChecklistRow: View {
     }
 
     private var fullContextLabel: String {
-        let composed = ContentView.conciseContextLabel(
+        let composed = CaptureContextLabel.concise(
             building: guidedShot.building,
             elevation: guidedShot.targetElevation,
             detailType: guidedShot.detailType
@@ -1988,7 +1988,7 @@ struct ActiveIssuesSheet: View {
     @State private var inlineToastToken: Int = 0
     @State private var selectedArea: ChecklistArea = .all
 
-    private var theme: ContentView.SheetControlTheme { .forScheme(colorScheme) }
+    private var theme: CameraPanelTheme { .forScheme(colorScheme) }
 
     private struct FlaggedViewerState: Identifiable {
         let id = UUID()
@@ -2417,7 +2417,7 @@ struct ActiveIssuesSheet: View {
         let onSelect: (UUID) -> Void
 
         private func label(for observation: Observation) -> String {
-            let concise = ContentView.conciseContextLabel(
+            let concise = CaptureContextLabel.concise(
                 building: observation.building,
                 elevation: observation.targetElevation,
                 detailType: observation.detailType
@@ -2547,7 +2547,7 @@ struct ActiveIssuesSheet: View {
         @State private var noteSaveError: String? = nil
 
         private var title: String {
-            let composed = ContentView.conciseContextLabel(
+            let composed = CaptureContextLabel.concise(
                 building: observation.building,
                 elevation: observation.targetElevation,
                 detailType: observation.detailType
@@ -2843,7 +2843,7 @@ struct ActiveIssuesSheet: View {
         }
 
         private var contextLabel: String {
-            let composed = ContentView.conciseContextLabel(
+            let composed = CaptureContextLabel.concise(
                 building: observation.building,
                 elevation: observation.targetElevation,
                 detailType: observation.detailType

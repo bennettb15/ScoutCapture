@@ -10749,26 +10749,7 @@ extension ContentView {
     
     // MARK: - Manage Detail Types View
 
-    struct SheetControlTheme {
-        let fill: Color
-        let stroke: Color
-        let label: Color
-
-        static func forScheme(_ scheme: ColorScheme) -> SheetControlTheme {
-            if scheme == .light {
-                return SheetControlTheme(
-                    fill: Color.white.opacity(0.90),
-                    stroke: Color.black.opacity(0.14),
-                    label: Color.black.opacity(0.88)
-                )
-            }
-            return SheetControlTheme(
-                fill: Color.black.opacity(0.55),
-                stroke: Color.white.opacity(0.28),
-                label: Color.white
-            )
-        }
-    }
+    typealias SheetControlTheme = CameraPanelTheme
 
     private struct SharedActionMenuItem: Identifiable {
         let id = UUID()
