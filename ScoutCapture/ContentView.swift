@@ -7883,10 +7883,10 @@ extension ContentView {
     }
 
     private func sessionMetadataForActiveSession(propertyID: UUID, sessionID: UUID?) -> SessionMetadata? {
-        guard let sessionID else { return nil }
-        let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID)
-        guard metadata?.propertyID == propertyID, metadata?.sessionID == sessionID else { return nil }
-        return metadata
+        ScopedSessionMetadataUseCase(reader: appState).load(
+            propertyID: propertyID,
+            sessionID: sessionID
+        )
     }
 
     private func currentSessionMaterialShotIDs(
