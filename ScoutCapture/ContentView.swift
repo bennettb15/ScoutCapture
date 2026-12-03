@@ -461,12 +461,7 @@ struct ContentView: View {
     }
 
     private func guidedKey(for guidedShot: GuidedShot) -> String {
-        ShotMetadata.makeShotKey(
-            building: guidedShot.building ?? "",
-            elevation: guidedShot.targetElevation ?? "",
-            detailType: guidedShot.detailType ?? "",
-            angleIndex: max(1, guidedShot.angleIndex ?? 1)
-        )
+        GuidedReferenceMatchPolicy().key(for: guidedShot)
     }
 
     private func primeDeferredReferenceResolution() {
@@ -660,39 +655,11 @@ struct ContentView: View {
     }
 
     private func shotMetadata(_ shot: ShotMetadata, matches guidedShot: GuidedShot, guidedKey: String) -> Bool {
-        guard shot.isGuided else { return false }
-        if shot.shotKey.caseInsensitiveCompare(guidedKey) == .orderedSame {
-            return true
-        }
-        let guidedBuilding = (guidedShot.building ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let guidedElevation = CanonicalElevation.normalize(guidedShot.targetElevation) ?? (guidedShot.targetElevation ?? "")
-        let guidedDetail = (guidedShot.detailType ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let guidedAngle = max(1, guidedShot.angleIndex ?? 1)
-        return shot.building.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == guidedBuilding &&
-            (CanonicalElevation.normalize(shot.elevation) ?? shot.elevation) == guidedElevation &&
-            shot.detailType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == guidedDetail &&
-            shot.angleIndex == guidedAngle
+        GuidedReferenceMatchPolicy().matches(shot, guidedShot: guidedShot, guidedKey: guidedKey)
     }
 
     private func guidedSnapshot(_ snapshot: GuidedShot, matches guidedShot: GuidedShot, guidedKey targetGuidedKey: String) -> Bool {
-        if snapshot.id == guidedShot.id {
-            return true
-        }
-        if guidedKey(for: snapshot).caseInsensitiveCompare(targetGuidedKey) == .orderedSame {
-            return true
-        }
-        let snapshotBuilding = (snapshot.building ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let snapshotElevation = CanonicalElevation.normalize(snapshot.targetElevation) ?? (snapshot.targetElevation ?? "")
-        let snapshotDetail = (snapshot.detailType ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let snapshotAngle = max(1, snapshot.angleIndex ?? 1)
-        let guidedBuilding = (guidedShot.building ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let guidedElevation = CanonicalElevation.normalize(guidedShot.targetElevation) ?? (guidedShot.targetElevation ?? "")
-        let guidedDetail = (guidedShot.detailType ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let guidedAngle = max(1, guidedShot.angleIndex ?? 1)
-        return snapshotBuilding == guidedBuilding &&
-            snapshotElevation == guidedElevation &&
-            snapshotDetail == guidedDetail &&
-            snapshotAngle == guidedAngle
+        GuidedReferenceMatchPolicy().matches(snapshot, guidedShot: guidedShot, guidedKey: targetGuidedKey)
     }
 
     private func resolvedGuidedSnapshotImagePath(_ guidedShot: GuidedShot) -> String? {
