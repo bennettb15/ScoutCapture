@@ -2766,7 +2766,7 @@ struct SessionHubView: View {
 
     private struct RecentlyDeletedPropertiesRecoveryView: View {
         @EnvironmentObject private var appState: AppState
-        @State private var properties: [AppState.RecentlyDeletedProperty] = []
+        @State private var properties: [RecentlyDeletedPropertyRecord] = []
         @State private var isLoading: Bool = true
         @State private var restoringPropertyID: UUID?
         @State private var errorMessage: String?
@@ -2825,7 +2825,7 @@ struct SessionHubView: View {
             isLoading = false
         }
 
-        private func restore(_ property: AppState.RecentlyDeletedProperty) {
+        private func restore(_ property: RecentlyDeletedPropertyRecord) {
             restoringPropertyID = property.id
             Task {
                 let restored = await appState.remoteRestoreProperty(id: property.id)
@@ -2836,7 +2836,7 @@ struct SessionHubView: View {
             }
         }
 
-        private func deletedDetail(for property: AppState.RecentlyDeletedProperty) -> String {
+        private func deletedDetail(for property: RecentlyDeletedPropertyRecord) -> String {
             let deletedText = property.deletedAt.formatted(date: .abbreviated, time: .shortened)
             return "Deleted \(deletedText) - restorable for 30 days"
         }
@@ -2844,7 +2844,7 @@ struct SessionHubView: View {
 
     private struct RecentlyDeletedSessionsRecoveryView: View {
         @EnvironmentObject private var appState: AppState
-        @State private var sessions: [AppState.RecentlyDeletedSession] = []
+        @State private var sessions: [SessionRecentlyDeletedRecord] = []
         @State private var isLoading: Bool = true
         @State private var restoringSessionID: UUID?
         @State private var errorMessage: String?
@@ -2906,7 +2906,7 @@ struct SessionHubView: View {
             isLoading = false
         }
 
-        private func restore(_ session: AppState.RecentlyDeletedSession) {
+        private func restore(_ session: SessionRecentlyDeletedRecord) {
             restoringSessionID = session.id
             Task {
                 let restored = await appState.remoteRestoreSession(session)
@@ -2919,12 +2919,12 @@ struct SessionHubView: View {
             }
         }
 
-        private func title(for session: AppState.RecentlyDeletedSession) -> String {
+        private func title(for session: SessionRecentlyDeletedRecord) -> String {
             let date = session.startedAt.formatted(date: .abbreviated, time: .shortened)
             return "\(session.status.capitalized) Session - \(date)"
         }
 
-        private func deletedDetail(for session: AppState.RecentlyDeletedSession) -> String {
+        private func deletedDetail(for session: SessionRecentlyDeletedRecord) -> String {
             let deletedText = session.deletedAt.formatted(date: .abbreviated, time: .shortened)
             return "Deleted \(deletedText) - restorable for 30 days"
         }
