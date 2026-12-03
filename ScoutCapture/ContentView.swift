@@ -8052,27 +8052,18 @@ extension ContentView {
     }
 
     private func activeFlaggedObservationsForGuidedSuppression(propertyID: UUID) -> [Observation] {
-        ((try? appState.cameraObservations(propertyID: propertyID)) ?? activeObservations)
-            .filter { $0.status == .active }
+        GuidedConflictEvidenceUseCase(
+            observationReader: appState, metadataReader: appState
+        ).activeObservations(propertyID: propertyID, fallback: activeObservations)
     }
 
     private func activeFlaggedGuidedSuppressionEvidence(
         propertyID: UUID,
         observations: [Observation]
     ) -> LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence {
-        let issueLinkedGuidedShots = appState.cameraLocalSessions(propertyID: propertyID)
-            .flatMap { session -> [ShotMetadata] in
-                guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id) else {
-                    return []
-                }
-                return metadata.shots.filter { shot in
-                    shot.isGuided && !LocalConflictRules.shotMetadataIsOrdinaryGuidedWork(shot)
-                }
-            }
-        return LocalConflictRules.activeFlaggedGuidedSuppressionEvidence(
-            observations: observations,
-            issueLinkedGuidedShots: issueLinkedGuidedShots
-        )
+        GuidedConflictEvidenceUseCase(
+            observationReader: appState, metadataReader: appState
+        ).suppressionEvidence(propertyID: propertyID, observations: observations)
     }
 
     private func visibleGuidedShots(
