@@ -1863,7 +1863,7 @@ struct GuidedChecklistRow: View {
             ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenPath)
             let maxAttempts = 25
             for attempt in 0..<maxAttempts {
-                if FileManager.default.fileExists(atPath: chosenPath) { break }
+                if ReportAssetPathResolver.fileExists(atPath: chosenPath) { break }
                 if attempt % 5 == 0 {
                     ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenPath)
                 }
@@ -3250,7 +3250,7 @@ struct ActiveIssuesSheet: View {
                 ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenID)
                 let maxAttempts = 75
                 for attempt in 0..<maxAttempts {
-                    if FileManager.default.fileExists(atPath: chosenID) { break }
+                    if ReportAssetPathResolver.fileExists(atPath: chosenID) { break }
                     if attempt % 5 == 0 {
                         ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenID)
                     }
