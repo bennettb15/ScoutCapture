@@ -7434,8 +7434,12 @@ extension ContentView {
     }
 
     private func retiredGuidedShotsForProperty(_ propertyID: UUID) -> [GuidedShot] {
-        let allGuidedShots = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
-        return restorableRetiredGuidedShots(from: allGuidedShots, propertyID: propertyID)
+        GuidedRetiredPropertyLookupUseCase(
+            guidedReader: appState,
+            restore: GuidedRetiredRestoreUseCase(
+                observationReader: appState, metadataReader: appState
+            )
+        ).rows(propertyID: propertyID)
     }
 
     private func saveNormalizedGuidedShots(_ guidedShots: [GuidedShot], propertyID: UUID) throws -> [GuidedShot] {
