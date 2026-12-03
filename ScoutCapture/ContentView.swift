@@ -615,9 +615,8 @@ struct ContentView: View {
             }
         )
 
-        let allObservations = appState.localObservations(propertyID: propertyID)
-        let flaggedProgress = FlaggedReferenceProgressPolicy().snapshot(
-            from: allObservations,
+        let flaggedProgress = FlaggedReferenceProgressUseCase(reader: appState).load(
+            propertyID: propertyID,
             currentSessionID: currentSession.id,
             currentSessionStart: currentSession.startedAt
         )
