@@ -9425,54 +9425,6 @@ extension ContentView {
         return text.range(of: pattern, options: .regularExpression) != nil
     }
 
-    private func resolveObservationFromChecklist(_ observation: Observation) {
-        guard let captureTarget = appState.activeCaptureTarget() else { return }
-        let propertyID = captureTarget.propertyID
-        let sessionID = captureTarget.sessionID
-
-        do {
-            let observations = try appState.cameraObservations(propertyID: propertyID)
-            guard let existing = observations.first(where: { $0.id == observation.id }),
-                  existing.status != .resolutionRequired else { return }
-
-            var updated = existing
-            if updated.resolutionStatement?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-                updated.resolutionStatement = "Condition no longer visibly present at time of documentation."
-            }
-            updated.recordFieldResolution(
-                requiresReview: appState.requiresReviewForFieldResolution(propertyID: propertyID),
-                sessionID: sessionID,
-                shotID: updated.linkedShotID
-            )
-
-            let persisted = try appState.cameraUpdateObservation(updated)
-            do {
-                try appState.cameraSyncFlaggedObservationToSessionMetadata(
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    observation: persisted,
-                    shotID: persisted.linkedShotID,
-                    trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
-                    activeCaptureKind: "follow_up_capture"
-                )
-                if let shotID = persisted.linkedShotID {
-                    appState.scheduleShotMetadataSupabaseWriteIfNeeded(
-                        propertyID: propertyID,
-                        sessionID: sessionID,
-                        shotID: shotID,
-                        reason: "flagged_issue_field_resolution"
-                    )
-                }
-            } catch {
-                // Keep checklist resolution resilient; the observation itself has already been saved.
-            }
-            showFlaggedActionToastNow(persisted.fieldResolutionToast)
-            refreshActiveIssues()
-        } catch {
-            // Keep UI responsive if persistence fails.
-        }
-    }
-
     private func reassignObservation(_ source: Observation, to targetID: UUID) {
         guard let captureTarget = appState.activeCaptureTarget() else { return }
         let propertyID = captureTarget.propertyID
