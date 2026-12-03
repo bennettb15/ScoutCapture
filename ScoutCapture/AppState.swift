@@ -30424,7 +30424,7 @@ final class AppState: ObservableObject {
             sessionID: sessionID,
             relativePath: relativePath
            ),
-           let data = try? Data(contentsOf: url) {
+           let data = diagnosticFileInspector.readDataIfPresent(url) {
             return data
         }
         let originalsRoot = sessionFileLocator.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
@@ -30435,7 +30435,7 @@ final class AppState: ObservableObject {
         var seen = Set<String>()
         for filename in filenames where seen.insert(filename).inserted {
             let url = originalsRoot.appendingPathComponent(filename, isDirectory: false)
-            if let data = try? Data(contentsOf: url) {
+            if let data = diagnosticFileInspector.readDataIfPresent(url) {
                 return data
             }
         }
