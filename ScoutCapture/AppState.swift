@@ -43436,12 +43436,7 @@ final class AppState: ObservableObject {
                 ])
             }
             let recordsURL = root.appendingPathComponent("Metadata/fast-lane-shots.json")
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let records = try decoder.decode(
-                [FastRuntimePrototypeShotRecord].self,
-                from: Data(contentsOf: recordsURL)
-            )
+            let records = try fastRuntimeCaptureRecordStore.loadShotsForCheckpoint(at: recordsURL)
             var durableURLs: [UUID: URL] = [:]
             var sourceURLs: [UUID: URL] = [:]
             for summary in dryRun.shots {
