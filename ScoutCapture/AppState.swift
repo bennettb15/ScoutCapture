@@ -13113,8 +13113,6 @@ final class AppState: ObservableObject {
             observation.sessionID.map(divergenceKey) ?? ""
         }
         let sessionCursor = activeOrganizationID.flatMap { readSyncCursor(entity: "sessions", orgID: $0) }
-        let fileManager = FileManager.default
-
         let items = remote.sessions
             .filter { localSessionsByID[divergenceKey($0.id)] == nil }
             .sorted {
@@ -13191,9 +13189,9 @@ final class AppState: ObservableObject {
                     parentPropertyExistsLocally: localProperty != nil,
                     localPropertyName: localProperty?.name,
                     localSessionRowExists: localSession != nil,
-                    localSessionFolderExists: fileManager.fileExists(atPath: sessionFolder.path),
-                    localSessionJSONExists: fileManager.fileExists(atPath: sessionJSON.path),
-                    localOriginalsFolderExists: fileManager.fileExists(atPath: originalsFolder.path),
+                    localSessionFolderExists: diagnosticFileInspector.fileExists(sessionFolder),
+                    localSessionJSONExists: diagnosticFileInspector.fileExists(sessionJSON),
+                    localOriginalsFolderExists: diagnosticFileInspector.fileExists(originalsFolder),
                     remoteShotCount: activeSessionShots.count,
                     remoteIssueObservationCount: remoteObservationCount,
                     remoteShotsWithStoragePathCount: shotsWithStorage.count,
