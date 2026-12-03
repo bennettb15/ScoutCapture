@@ -21268,7 +21268,7 @@ private struct FastLaneDetailNoteModal: View {
 }
 
 private func normalizedFastLaneDetailPriority(_ value: String?) -> String {
-    AppState.normalizedFastRuntimePriority(value)
+    FastRuntimeCaptureMetadata.normalizedPriority(value)
 }
 
 private func fastLaneCapitalizedLeading(_ value: String) -> String {
