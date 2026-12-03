@@ -14452,9 +14452,11 @@ final class AppState: ObservableObject {
             let envelope = buildResult.envelope
             if let requiredDraftFingerprint {
                 guard kind == .draft, session.status == .draft,
-                      Self.sessionSnapshotSHA256Hex(for: Data(
-                        "\(envelope.rawSessionJSONSHA256)|\(session.notes ?? "")".utf8
-                      )) == requiredDraftFingerprint else {
+                      DraftCheckpointPolicy.fingerprint(
+                        rawSessionJSONSHA256: envelope.rawSessionJSONSHA256,
+                        notes: session.notes,
+                        sha256Hex: Self.sessionSnapshotSHA256Hex(for:)
+                      ) == requiredDraftFingerprint else {
                     throw SessionSnapshotUploadError.notPreviewable("draft_changed_during_checkpoint")
                 }
             }
