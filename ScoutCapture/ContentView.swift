@@ -237,6 +237,7 @@ private extension View {
 
 final class AssetImageCache: ObservableObject {
     private let cache = NSCache<NSString, UIImage>()
+    private let decoder: any ReportAssetImageDecoding
     private let thumbnailQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.name = "ScoutCapture.AssetImageCache.Thumbnails"
@@ -247,27 +248,13 @@ final class AssetImageCache: ObservableObject {
     private let stateQueue = DispatchQueue(label: "ScoutCapture.AssetImageCache.State")
     private var inflightThumbnailCompletions: [NSString: [(UIImage?) -> Void]] = [:]
 
-    init() {
+    init(decoder: any ReportAssetImageDecoding = LocalReportAssetImageDecoder()) {
+        self.decoder = decoder
         cache.countLimit = 120
     }
 
     private func makeThumbnail(from asset: ReportAsset, pixelSize: CGFloat) -> UIImage? {
-        guard let source = CGImageSourceCreateWithURL(asset.fileURL as CFURL, nil) else {
-            return nil
-        }
-
-        let maxPixelSize = max(1, Int(ceil(pixelSize)))
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
-        ]
-
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return nil
-        }
-        return UIImage(cgImage: cgImage)
+        decoder.thumbnail(at: asset.fileURL, pixelSize: pixelSize)
     }
 
     func requestThumbnail(for asset: ReportAsset, pixelSize: CGFloat, completion: @escaping (UIImage?) -> Void) {
@@ -321,8 +308,7 @@ final class AssetImageCache: ObservableObject {
         }
         verboseLog("[GalleryImage] mode=full cache=miss id=\(asset.localIdentifier)")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let data = try? Data(contentsOf: asset.fileURL),
-                  let image = UIImage(data: data) else {
+            guard let image = self?.decoder.fullImage(at: asset.fileURL) else {
                 DispatchQueue.main.async { completion(nil) }
                 return
             }
