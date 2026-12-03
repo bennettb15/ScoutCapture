@@ -13768,6 +13768,17 @@ private extension EnvironmentValues {
     }
 }
 
+private struct FastLaneCaptureMetadataAssemblerEnvironmentKey: EnvironmentKey {
+    static let defaultValue: any FastLaneCaptureMetadataAssembling = FastLaneCaptureMetadataAssembler()
+}
+
+private extension EnvironmentValues {
+    var fastLaneCaptureMetadataAssembler: any FastLaneCaptureMetadataAssembling {
+        get { self[FastLaneCaptureMetadataAssemblerEnvironmentKey.self] }
+        set { self[FastLaneCaptureMetadataAssemblerEnvironmentKey.self] = newValue }
+    }
+}
+
 private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private struct FocusTap: Identifiable {
         let id = UUID()
@@ -13782,6 +13793,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLaneSessionActionPlanner) private var sessionActionPlanner
     @Environment(\.fastLaneMetadataSelectionPlanner) private var metadataSelectionPlanner
     @Environment(\.fastLaneNextCaptureDecisionPlanner) private var nextCaptureDecisionPlanner
+    @Environment(\.fastLaneCaptureMetadataAssembler) private var captureMetadataAssembler
     @Environment(\.fastLaneDraftExitServiceFactory) private var draftExitServiceFactory
     @Environment(\.fastLaneCompletionServiceFactory) private var completionServiceFactory
     @Environment(\.fastLaneCapturePersistenceServiceFactory) private var capturePersistenceServiceFactory
@@ -17375,22 +17387,11 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             return nil
         }()
 
-        return AppState.FastRuntimeCaptureMetadataContext(
-            captureProfile: current.captureProfile ?? fastLaneCaptureProfile.rawValue,
-            locationMode: current.locationMode,
-            building: current.building,
-            elevation: current.elevation,
-            detailType: current.detailType,
-            trade: decision.isFlagged ? current.trade : nil,
-            detailNote: current.detailNote,
-            priority: current.priority,
+        return captureMetadataAssembler.assemble(FastLaneCaptureMetadataInput(
+            current: current,
+            fallbackProfile: fastLaneCaptureProfile,
             angleIndex: angleIndex,
-            shotKey: current.shotKey,
-            isGuided: decision.isGuided,
-            isFlagged: decision.isFlagged,
-            issueID: decision.issueID,
-            issueStatus: decision.issueStatus,
-            captureIntentSource: decision.captureIntentSource,
+            decision: decision,
             supersedesShotID: supersedesShotID,
             propertyName: propertyName,
             propertyAddress: propertyAddress,
@@ -17402,7 +17403,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
             osVersion: UIDevice.current.systemVersion,
             deviceModel: UIDevice.current.model
-        )
+        ))
     }
 
     private func refreshFastLaneSideControlMediaMaps(for payload: AppState.FastRuntimePreviewSideControlPayload) {
