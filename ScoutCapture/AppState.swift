@@ -13493,12 +13493,13 @@ final class AppState: ObservableObject {
         let rawSessionJSON = String(data: enrichedRawData, encoding: .utf8) ?? enrichedRawData.base64EncodedString()
         let rawChecksum = Self.sessionSnapshotSHA256Hex(for: enrichedRawData)
         let manifest = enrichedMetadata.shots.map { shot in
-            Self.makeSessionSnapshotMediaManifestItem(
+            SessionSnapshotMediaManifestBuilder.liveItem(
                 for: shot,
                 propertyID: propertyID,
                 sessionID: session.id,
                 sessionFileLocator: sessionFileLocator,
-                mediaFileStore: downloadedMediaFileStore
+                mediaFileStore: downloadedMediaFileStore,
+                previewFilename: { Self.diagnosticsPreviewText($0, maxLength: 80) }
             )
         }
         let missingOriginals = manifest.filter { !$0.localOriginalExists }.count
@@ -13615,10 +13616,11 @@ final class AppState: ObservableObject {
         let rawSessionJSON = String(data: enrichedRawData, encoding: .utf8) ?? enrichedRawData.base64EncodedString()
         let rawChecksum = Self.sessionSnapshotSHA256Hex(for: enrichedRawData)
         let manifest = enrichedMetadata.shots.map { shot in
-            Self.makeSessionSnapshotMediaManifestItem(
-                forArchivedShot: shot,
+            SessionSnapshotMediaManifestBuilder.archivedItem(
+                for: shot,
                 payloadRoot: payloadRoot,
-                mediaFileStore: downloadedMediaFileStore
+                mediaFileStore: downloadedMediaFileStore,
+                previewFilename: { Self.diagnosticsPreviewText($0, maxLength: 80) }
             )
         }
         let missingOriginals = manifest.filter { !$0.localOriginalExists }.count
@@ -19042,72 +19044,6 @@ final class AppState: ObservableObject {
                 diagnostics.sessionSnapshotUpload.lastAutoFailureMessage = result.message
             }
         }
-    }
-
-    private static func makeSessionSnapshotMediaManifestItem(
-        for shot: ShotMetadata,
-        propertyID: UUID,
-        sessionID: UUID,
-        sessionFileLocator: any SessionFileLocating,
-        mediaFileStore: any DownloadedMediaFileStoring
-    ) -> SessionSnapshotMediaManifestItem {
-        let relativePath = trimmedNonEmpty(shot.originalRelativePath)
-        let localOriginalExists: Bool
-        if let relativePath,
-           let fileURL = sessionFileLocator.resolveSessionRelativeFileURL(
-            propertyID: propertyID,
-            sessionID: sessionID,
-            relativePath: relativePath
-           ) {
-            localOriginalExists = mediaFileStore.exists(at: fileURL)
-        } else {
-            localOriginalExists = false
-        }
-        return SessionSnapshotMediaManifestItem(
-            id: shot.shotID,
-            originalFilenamePreview: diagnosticsPreviewText(shot.originalFilename, maxLength: 80),
-            originalRelativePathPresent: relativePath != nil,
-            originalByteSize: shot.originalByteSize,
-            localOriginalExists: localOriginalExists,
-            storageBucketPresent: trimmedNonEmpty(shot.storageBucket) != nil,
-            storagePathPresent: trimmedNonEmpty(shot.storagePath) != nil,
-            checksumPresent: trimmedNonEmpty(shot.checksumSHA256) != nil,
-            storageByteSize: shot.byteSize,
-            capturedByUserID: shot.capturedByUserID,
-            capturedByEmail: trimmedNonEmpty(shot.capturedByEmail),
-            uploadedByUserID: shot.uploadedByUserID,
-            uploadedByEmail: trimmedNonEmpty(shot.uploadedByEmail)
-        )
-    }
-
-    private static func makeSessionSnapshotMediaManifestItem(
-        forArchivedShot shot: ShotMetadata,
-        payloadRoot: URL,
-        mediaFileStore: any DownloadedMediaFileStoring
-    ) -> SessionSnapshotMediaManifestItem {
-        let relativePath = trimmedNonEmpty(shot.originalRelativePath)
-        let localOriginalExists: Bool
-        if let relativePath {
-            let fileURL = payloadRoot.appendingPathComponent(relativePath, isDirectory: false)
-            localOriginalExists = mediaFileStore.exists(at: fileURL)
-        } else {
-            localOriginalExists = false
-        }
-        return SessionSnapshotMediaManifestItem(
-            id: shot.shotID,
-            originalFilenamePreview: diagnosticsPreviewText(shot.originalFilename, maxLength: 80),
-            originalRelativePathPresent: relativePath != nil,
-            originalByteSize: shot.originalByteSize,
-            localOriginalExists: localOriginalExists,
-            storageBucketPresent: trimmedNonEmpty(shot.storageBucket) != nil,
-            storagePathPresent: trimmedNonEmpty(shot.storagePath) != nil,
-            checksumPresent: trimmedNonEmpty(shot.checksumSHA256) != nil,
-            storageByteSize: shot.byteSize,
-            capturedByUserID: shot.capturedByUserID,
-            capturedByEmail: trimmedNonEmpty(shot.capturedByEmail),
-            uploadedByUserID: shot.uploadedByUserID,
-            uploadedByEmail: trimmedNonEmpty(shot.uploadedByEmail)
-        )
     }
 
     private nonisolated static func sessionSnapshotPreviewReason(for error: Error) -> String {
