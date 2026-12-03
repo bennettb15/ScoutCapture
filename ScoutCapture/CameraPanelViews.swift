@@ -595,6 +595,7 @@ struct GuidedChecklistOverlay: View {
     @ObservedObject var cache: AssetImageCache
     var isHydrating: Bool = false
     var compactContextAngle: Bool = false
+    var thumbnailAvailabilityRequester: any CameraThumbnailAvailabilityRequesting = LegacyUbiquitousThumbnailAvailabilityRequester()
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.checklistAreaPreferenceStore) private var areaPreferenceStore
     private var theme: CameraPanelTheme { .forScheme(colorScheme) }
@@ -736,6 +737,7 @@ struct GuidedChecklistOverlay: View {
                                     },
                                     refreshToken: refreshToken,
                                     cache: cache,
+                                    thumbnailAvailabilityRequester: thumbnailAvailabilityRequester,
                                     onTapSkip: {
                                         skipTarget = item
                                         showSkipReasonDialog = true
@@ -1508,6 +1510,7 @@ struct GuidedChecklistRow: View {
     let onTapRow: () -> Void
     let refreshToken: UUID
     @ObservedObject var cache: AssetImageCache
+    let thumbnailAvailabilityRequester: any CameraThumbnailAvailabilityRequesting
     let onTapSkip: () -> Void
     let onTapRetake: () -> Void
     let onTapUndoSkip: () -> Void
@@ -1855,12 +1858,12 @@ struct GuidedChecklistRow: View {
 
         isThumbnailLoading = true
         DispatchQueue.global(qos: .utility).async {
-            ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenPath)
+            thumbnailAvailabilityRequester.requestAvailability(for: chosenPath)
             let maxAttempts = 25
             for attempt in 0..<maxAttempts {
                 if ReportAssetPathResolver.fileExists(atPath: chosenPath) { break }
                 if attempt % 5 == 0 {
-                    ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenPath)
+                    thumbnailAvailabilityRequester.requestAvailability(for: chosenPath)
                 }
                 Thread.sleep(forTimeInterval: 0.20)
             }
@@ -1969,6 +1972,7 @@ struct ActiveIssuesSheet: View {
     let cache: AssetImageCache
     var photoResolver: any IssuePhotoResolving = LocalIssuePhotoResolver()
     var historyProjector: any IssueHistoryProjecting = IssueHistoryProjector()
+    var thumbnailAvailabilityRequester: any CameraThumbnailAvailabilityRequesting = LegacyUbiquitousThumbnailAvailabilityRequester()
     var compactContextAngle: Bool = false
     var selectionDisabledIssueIDs: Set<UUID> = []
     let onClose: () -> Void
@@ -2109,6 +2113,7 @@ struct ActiveIssuesSheet: View {
                                 tradeOptions: tradeOptions,
                                 mode: mode,
                                 cache: cache,
+                                thumbnailAvailabilityRequester: thumbnailAvailabilityRequester,
                                 portalNoteCount: portalNoteCountByIssueID[observation.id, default: 0],
                                 hasReferenceImage: referenceImageLocalID(for: observation) != nil,
                                 hasCapturedImage: capturedImageLocalID(for: observation) != nil,
@@ -2811,6 +2816,7 @@ struct ActiveIssuesSheet: View {
         let tradeOptions: [String]
         let mode: ActiveIssuesSheet.Mode
         let cache: AssetImageCache
+        let thumbnailAvailabilityRequester: any CameraThumbnailAvailabilityRequesting
         let portalNoteCount: Int
         let hasReferenceImage: Bool
         let hasCapturedImage: Bool
@@ -3243,12 +3249,12 @@ struct ActiveIssuesSheet: View {
 
             isThumbnailLoading = true
             DispatchQueue.global(qos: .utility).async {
-                ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenID)
+                thumbnailAvailabilityRequester.requestAvailability(for: chosenID)
                 let maxAttempts = 75
                 for attempt in 0..<maxAttempts {
                     if ReportAssetPathResolver.fileExists(atPath: chosenID) { break }
                     if attempt % 5 == 0 {
-                        ReportAssetPathResolver.requestUbiquitousDownloadIfNeeded(path: chosenID)
+                        thumbnailAvailabilityRequester.requestAvailability(for: chosenID)
                     }
                     Thread.sleep(forTimeInterval: 0.20)
                 }

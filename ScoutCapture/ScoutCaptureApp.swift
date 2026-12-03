@@ -14407,6 +14407,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 buildingCodeForOption: FastLaneMetadataOptions.buildingCode(from:),
                 buildingDisplayNameForOption: FastLaneMetadataOptions.buildingDisplayName(for:),
                 cache: fastLaneGalleryImageCache,
+                thumbnailAvailabilityRequester: NoopCameraThumbnailAvailabilityRequester(),
                 compactContextAngle: true,
                 selectionDisabledIssueIDs: fastLaneHandledIssueIDsInCurrentSession(),
                 onClose: {
@@ -14458,6 +14459,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 // reconcile; the completed refresh replaces the payload.
                 isHydrating: false,
                 compactContextAngle: true,
+                thumbnailAvailabilityRequester: NoopCameraThumbnailAvailabilityRequester(),
                 onClose: {
                     recordFastLaneReadyEvent("guided_list_closed")
                     fastLaneSideControlSheetMode = nil
