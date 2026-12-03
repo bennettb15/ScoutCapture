@@ -5054,41 +5054,33 @@ struct SessionHubView: View {
 #endif
         progress?(.sessionData)
 
-        let zipEntries = try appState.makeSessionExportZipEntryCollector().entries(in: exportRoot)
-        let zipData = appState.makeSessionExportZipEncoder().encode(entries: zipEntries)
-        let writeReceipt: SessionExportZipFileWriteReceipt
+        let package: SessionExportZipPackage
         do {
-            writeReceipt = try appState.makeSessionExportZipFileWriter().write(zipData, filename: exportZipFilename(for: property, session: session))
-        } catch SessionExportZipFileWriteError.temporaryWriteFailed {
+            package = try appState.makeSessionExportZipPackager().package(
+                exportRoot: exportRoot,
+                filename: exportZipFilename(for: property, session: session),
+                expectedPaths: expectedPaths
+            )
+        } catch SessionExportZipPackageError.temporaryWriteFailed {
             throw NSError(domain: "ScoutCapture.PendingExport", code: 5, userInfo: [NSLocalizedDescriptionKey: "Temporary ZIP write failed."])
-        } catch SessionExportZipFileWriteError.finalWriteFailed {
+        } catch SessionExportZipPackageError.finalWriteFailed {
             throw NSError(domain: "ScoutCapture.PendingExport", code: 6, userInfo: [NSLocalizedDescriptionKey: "Final ZIP write failed."])
-        }
-        let finalURL = writeReceipt.finalURL
-#if DEBUG
-        print("Pending export ZIP temp path: \(writeReceipt.temporaryURL.path)")
-        print("Pending export ZIP final path: \(finalURL.path)")
-        print("Pending export ZIP temp exists: YES, bytes: \(writeReceipt.temporarySize)")
-        print("Pending export ZIP final exists: YES, bytes: \(writeReceipt.finalSize)")
-#endif
-
-        let listedEntries = try listPendingExportZipEntryPaths(at: finalURL)
-#if DEBUG
-        let preview = Array(listedEntries.prefix(12))
-        print("Pending export ZIP entries count: \(listedEntries.count)")
-        print("Pending export ZIP entries preview: \(preview)")
-#endif
-        let zipRootFolderName = exportRoot.deletingLastPathComponent().lastPathComponent
-        let integrity = appState.makeSessionExportZipIntegrityChecker().check(
-            entryPaths: listedEntries,
-            expectedPaths: expectedPaths,
-            rootFolderName: zipRootFolderName
-        )
-        guard integrity.missingPaths.isEmpty else {
+        } catch SessionExportZipPackageError.integrityFailed {
             throw NSError(domain: "ScoutCapture.PendingExport", code: 7, userInfo: [NSLocalizedDescriptionKey: "ZIP integrity check failed."])
+        } catch SessionExportZipPackageError.endRecordMissing {
+            throw NSError(domain: "ScoutCapture.PendingExport", code: 8, userInfo: [NSLocalizedDescriptionKey: "EOCD not found."])
+        } catch SessionExportZipPackageError.endRecordTruncated {
+            throw NSError(domain: "ScoutCapture.PendingExport", code: 9, userInfo: [NSLocalizedDescriptionKey: "EOCD truncated."])
         }
+        let finalURL = package.file.finalURL
 #if DEBUG
-        guard integrity.actualPaths.contains("session.json"), integrity.actualPaths.contains("validation.txt") else {
+        print("Pending export ZIP temp path: \(package.file.temporaryURL.path)")
+        print("Pending export ZIP final path: \(finalURL.path)")
+        print("Pending export ZIP temp exists: YES, bytes: \(package.file.temporarySize)")
+        print("Pending export ZIP final exists: YES, bytes: \(package.file.finalSize)")
+        print("Pending export ZIP entries count: \(package.entryPaths.count)")
+        print("Pending export ZIP entries preview: \(Array(package.entryPaths.prefix(12)))")
+        guard package.actualPaths.contains("session.json"), package.actualPaths.contains("validation.txt") else {
             assertionFailure("Pending export ZIP root missing session.json or validation.txt")
             throw NSError(domain: "ScoutCapture.PendingExport", code: 10, userInfo: [NSLocalizedDescriptionKey: "ZIP root missing validation artifacts."])
         }
@@ -5113,16 +5105,6 @@ struct SessionHubView: View {
             .replacingOccurrences(of: "\t", with: " ")
         let compact = cleaned.replacingOccurrences(of: "  ", with: " ")
         return compact.isEmpty ? fallback : compact
-    }
-
-    private func listPendingExportZipEntryPaths(at url: URL) throws -> [String] {
-        do {
-            return try appState.makeSessionExportZipInspector().entryPaths(at: url)
-        } catch SessionExportZipInspectionError.endRecordMissing {
-            throw NSError(domain: "ScoutCapture.PendingExport", code: 8, userInfo: [NSLocalizedDescriptionKey: "EOCD not found."])
-        } catch SessionExportZipInspectionError.endRecordTruncated {
-            throw NSError(domain: "ScoutCapture.PendingExport", code: 9, userInfo: [NSLocalizedDescriptionKey: "EOCD truncated."])
-        }
     }
 
     private func requestDeleteProperty(_ property: Property) {

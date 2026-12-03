@@ -5875,6 +5875,7 @@ final class AppState: ObservableObject {
     private let sessionExportArtifactFileWriter: any SessionExportArtifactFileWriting
     private let sessionExportRootPreparer: any SessionExportRootPreparing
     private let sessionExportZipEntryCollector: any SessionExportZipEntryCollecting
+    private let sessionExportZipPackagerOverride: (any SessionExportZipPackaging)?
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6303,6 +6304,16 @@ final class AppState: ObservableObject {
         sessionExportZipEntryCollector
     }
 
+    func makeSessionExportZipPackager() -> any SessionExportZipPackaging {
+        sessionExportZipPackagerOverride ?? DefaultSessionExportZipPackager(
+            collector: sessionExportZipEntryCollector,
+            encoder: sessionExportZipEncoder,
+            writer: sessionExportZipFileWriter,
+            inspector: sessionExportZipInspector,
+            integrityChecker: sessionExportZipIntegrityChecker
+        )
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6666,6 +6677,7 @@ final class AppState: ObservableObject {
         sessionExportArtifactFileWriter: any SessionExportArtifactFileWriting = LocalSessionExportArtifactFileWriter(),
         sessionExportRootPreparer: any SessionExportRootPreparing = LocalSessionExportRootPreparer(),
         sessionExportZipEntryCollector: any SessionExportZipEntryCollecting = LocalSessionExportZipEntryCollector(),
+        sessionExportZipPackager: (any SessionExportZipPackaging)? = nil,
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
@@ -6795,6 +6807,7 @@ final class AppState: ObservableObject {
         self.sessionExportArtifactFileWriter = sessionExportArtifactFileWriter
         self.sessionExportRootPreparer = sessionExportRootPreparer
         self.sessionExportZipEntryCollector = sessionExportZipEntryCollector
+        self.sessionExportZipPackagerOverride = sessionExportZipPackager
         self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter
