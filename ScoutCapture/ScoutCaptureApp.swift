@@ -918,6 +918,9 @@ struct SessionHubView: View {
     @State private var manageSessionsProperty: Property? = nil
     @State private var pendingExportPromptSession: Session? = nil
     @State private var pendingExportPromptProperty: Property? = nil
+    @State private var pendingExportRecoveryProperty: Property? = nil
+    @State private var pendingExportRecoveryMessage: String? = nil
+    @State private var isPendingExportRecovering = false
     @State private var initialSessionTypePickerProperty: Property? = nil
     @State private var showFullDocumentationModeChoices = false
     @State private var shouldRecommendInitialOverview = false
@@ -1473,6 +1476,11 @@ struct SessionHubView: View {
             .overlay {
                 if pendingExportPromptSession != nil, pendingExportPromptProperty != nil {
                     pendingExportPromptOverlay
+                }
+            }
+            .overlay {
+                if let property = pendingExportRecoveryProperty {
+                    pendingExportRecoveryOverlay(for: property)
                 }
             }
             .overlay {
@@ -3750,6 +3758,79 @@ struct SessionHubView: View {
     }
 
     @ViewBuilder
+    private func pendingExportRecoveryOverlay(for property: Property) -> some View {
+        ZStack {
+            Color.black.opacity(0.45).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text("Delivery required")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundColor(.white)
+                Text(property.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.9))
+                Text("A completed session is waiting for export. Retry its handoff before starting another session.")
+                    .font(.system(size: 15))
+                    .foregroundColor(.white.opacity(0.86))
+                    .multilineTextAlignment(.center)
+                if let pendingExportRecoveryMessage {
+                    Text(pendingExportRecoveryMessage)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.orange)
+                        .multilineTextAlignment(.center)
+                }
+                HStack(spacing: 10) {
+                    customCapsuleToolbarButton(title: "Back", isEnabled: !isPendingExportRecovering) {
+                        pendingExportRecoveryProperty = nil
+                        pendingExportRecoveryMessage = nil
+                    }
+                    customCapsuleToolbarButton(
+                        title: isPendingExportRecovering ? "Retrying…" : "Retry Export",
+                        isEnabled: !isPendingExportRecovering,
+                        fill: .blue, stroke: .blue.opacity(0.9), label: .white
+                    ) {
+                        retryPendingExportRecovery(for: property)
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 20)
+            .frame(maxWidth: 430)
+            .background(Color.black.opacity(0.82))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.white.opacity(0.22), lineWidth: 1))
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func retryPendingExportRecovery(for property: Property) {
+        guard !isPendingExportRecovering else { return }
+        isPendingExportRecovering = true
+        pendingExportRecoveryMessage = nil
+        Task { @MainActor in
+            let outcome = await PendingExportRecoveryUseCase(backend: appState).recover(propertyID: property.id)
+            guard pendingExportRecoveryProperty?.id == property.id else {
+                isPendingExportRecovering = false
+                return
+            }
+            isPendingExportRecovering = false
+            switch outcome {
+            case let .local(foundProperty, session):
+                pendingExportRecoveryProperty = nil
+                pendingExportPromptProperty = foundProperty
+                pendingExportPromptSession = session
+            case .remoteRepaired:
+                pendingExportRecoveryProperty = nil
+                await appState.refreshVisiblePropertyStatusForHome(reason: "pending_export_recovered_from_hub")
+            case let .failed(message):
+                pendingExportRecoveryMessage = AppState.diagnosticsPreviewText(
+                    message ?? "Unable to retry export.", maxLength: 180
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
     private var pendingExportPromptOverlay: some View {
         let actionTitle = "Deliver Now"
         let titleText = "Delivery required"
@@ -4348,9 +4429,11 @@ struct SessionHubView: View {
             return
         }
         if route == .openPendingExportGate {
+            isOpeningProperty = false
             fastLaneOpeningProperty = nil
-            openProperty(property)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            pendingExportRecoveryProperty = property
+            pendingExportRecoveryMessage = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
                 guard tapToken == propertyTapToken else { return }
                 if pressedPropertyID == property.id { pressedPropertyID = nil }
             }
