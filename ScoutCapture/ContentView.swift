@@ -7956,7 +7956,6 @@ extension ContentView {
             return
         }
 
-        prepareSessionExportReferences()
         appState.sealCurrentSessionForExportNow()
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -8166,13 +8165,6 @@ extension ContentView {
         } catch {
             // Keep export flow resilient if reference backfill fails.
         }
-    }
-
-    private func prepareSessionExportReferences() {
-        _ = reportLibrary.assets.count
-        guard let propertyID = appState.selectedPropertyID else { return }
-        _ = (try? appState.cameraObservations(propertyID: propertyID)) ?? []
-        _ = (try? appState.cameraGuidedShots(propertyID: propertyID)) ?? []
     }
 
     private enum ExportChecklistStep {
