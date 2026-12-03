@@ -8095,12 +8095,11 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
         do {
-            let retired = try appState.cameraRetireGuidedShot(
+            _ = try GuidedLifecycleUseCase(store: appState).retire(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 guidedShotID: guidedShot.id,
-                reason: reason,
-                retiredByUserID: appState.authenticatedSupabaseUser?.id
+                reason: reason
             )
 
             if armedGuidedShotID == guidedShot.id {
@@ -8112,12 +8111,6 @@ extension ContentView {
                 showGuidedAlignmentOverlay = false
             }
 
-            appState.scheduleGuidedLifecycleShotMetadataSupabaseWriteIfNeeded(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                guidedShot: retired,
-                reason: "guided_lifecycle_retire"
-            )
             refreshAfterGuidedLifecycleChange(propertyID: propertyID, sessionID: sessionID)
         } catch {
             print("Failed to retire guided shot: \(error)")
@@ -8129,16 +8122,10 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
         do {
-            let restored = try appState.cameraRestoreRetiredGuidedShot(
+            _ = try GuidedLifecycleUseCase(store: appState).restore(
                 propertyID: propertyID,
                 sessionID: sessionID,
                 guidedShotID: guidedShot.id
-            )
-            appState.scheduleGuidedLifecycleShotMetadataSupabaseWriteIfNeeded(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                guidedShot: restored,
-                reason: "guided_lifecycle_restore"
             )
             refreshAfterGuidedLifecycleChange(propertyID: propertyID, sessionID: sessionID)
         } catch {
