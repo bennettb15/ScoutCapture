@@ -1242,39 +1242,7 @@ final class AppState: ObservableObject {
 
     typealias SessionSnapshotMediaManifestItem = DraftCheckpointMediaManifestItem
 
-    struct SessionSnapshotEnvelope: Codable, Equatable, Identifiable {
-        let id: UUID
-        let snapshotSchemaVersion: Int
-        let sessionMetadataSchemaVersion: Int?
-        let trigger: String
-        let generatedAt: Date
-        let appVersion: String?
-        let sourceDeviceID: String?
-        let orgID: UUID?
-        let propertyID: UUID
-        let sessionID: UUID
-        let sessionType: SessionType?
-        let status: Session.Status
-        let isSealed: Bool
-        let exportedAt: Date?
-        let firstDeliveredAt: Date?
-        let reExportExpiresAt: Date?
-        let actor: SessionSnapshotActorIdentity?
-        let capturedBy: SessionSnapshotActorIdentity?
-        let uploadedBy: SessionSnapshotActorIdentity?
-        let shotCount: Int
-        let issueCount: Int
-        let guidedCount: Int
-        let mediaManifestCount: Int
-        let missingLocalOriginalsCount: Int
-        let supabaseStorageMetadataCount: Int
-        let rawSessionJSON: String
-        let rawSessionJSONSHA256: String
-        let snapshotPayloadSHA256: String
-        let rawSessionJSONByteCount: Int
-        let snapshotPayloadByteCount: Int
-        let mediaManifest: [SessionSnapshotMediaManifestItem]
-    }
+    typealias SessionSnapshotEnvelope = SnapshotEnvelope
 
     struct SessionSnapshotPreviewRow: Equatable, Identifiable {
         let id: UUID
@@ -13511,38 +13479,9 @@ final class AppState: ObservableObject {
             throw SessionSnapshotPreviewError.checksumGenerationFailed
         }
 
-        let envelope = SessionSnapshotEnvelope(
-            id: session.id,
-            snapshotSchemaVersion: payload.snapshotSchemaVersion,
-            sessionMetadataSchemaVersion: payload.sessionMetadataSchemaVersion,
-            trigger: trigger,
-            generatedAt: generatedAt,
-            appVersion: payload.appVersion,
-            sourceDeviceID: payload.sourceDeviceID,
-            orgID: payload.orgID,
-            propertyID: payload.propertyID,
-            sessionID: payload.sessionID,
-            sessionType: payload.sessionType,
-            status: payload.status,
-            isSealed: payload.isSealed,
-            exportedAt: payload.exportedAt,
-            firstDeliveredAt: payload.firstDeliveredAt,
-            reExportExpiresAt: payload.reExportExpiresAt,
-            actor: payload.actor,
-            capturedBy: payload.capturedBy,
-            uploadedBy: payload.uploadedBy,
-            shotCount: payload.shotCount,
-            issueCount: payload.issueCount,
-            guidedCount: payload.guidedCount,
-            mediaManifestCount: payload.mediaManifestCount,
-            missingLocalOriginalsCount: payload.missingLocalOriginalsCount,
-            supabaseStorageMetadataCount: payload.supabaseStorageMetadataCount,
-            rawSessionJSON: rawSessionJSON,
-            rawSessionJSONSHA256: rawChecksum,
-            snapshotPayloadSHA256: Self.sessionSnapshotSHA256Hex(for: payloadData),
-            rawSessionJSONByteCount: enrichedRawData.count,
-            snapshotPayloadByteCount: payloadData.count,
-            mediaManifest: manifest
+        let envelope = SnapshotEnvelope.from(
+            payload: payload, payloadData: payloadData,
+            sha256Hex: Self.sessionSnapshotSHA256Hex(for:)
         )
         return SessionSnapshotBuildResult(envelope: envelope, payloadData: payloadData)
     }
@@ -13629,38 +13568,9 @@ final class AppState: ObservableObject {
             throw SessionSnapshotPreviewError.checksumGenerationFailed
         }
 
-        let envelope = SessionSnapshotEnvelope(
-            id: sessionID,
-            snapshotSchemaVersion: payload.snapshotSchemaVersion,
-            sessionMetadataSchemaVersion: payload.sessionMetadataSchemaVersion,
-            trigger: trigger,
-            generatedAt: generatedAt,
-            appVersion: payload.appVersion,
-            sourceDeviceID: payload.sourceDeviceID,
-            orgID: payload.orgID,
-            propertyID: payload.propertyID,
-            sessionID: payload.sessionID,
-            sessionType: payload.sessionType,
-            status: payload.status,
-            isSealed: payload.isSealed,
-            exportedAt: payload.exportedAt,
-            firstDeliveredAt: payload.firstDeliveredAt,
-            reExportExpiresAt: payload.reExportExpiresAt,
-            actor: payload.actor,
-            capturedBy: payload.capturedBy,
-            uploadedBy: payload.uploadedBy,
-            shotCount: payload.shotCount,
-            issueCount: payload.issueCount,
-            guidedCount: payload.guidedCount,
-            mediaManifestCount: payload.mediaManifestCount,
-            missingLocalOriginalsCount: payload.missingLocalOriginalsCount,
-            supabaseStorageMetadataCount: payload.supabaseStorageMetadataCount,
-            rawSessionJSON: rawSessionJSON,
-            rawSessionJSONSHA256: rawChecksum,
-            snapshotPayloadSHA256: Self.sessionSnapshotSHA256Hex(for: payloadData),
-            rawSessionJSONByteCount: enrichedRawData.count,
-            snapshotPayloadByteCount: payloadData.count,
-            mediaManifest: manifest
+        let envelope = SnapshotEnvelope.from(
+            payload: payload, payloadData: payloadData,
+            sha256Hex: Self.sessionSnapshotSHA256Hex(for:)
         )
         return SessionSnapshotBuildResult(envelope: envelope, payloadData: payloadData)
     }
@@ -45151,38 +45061,9 @@ final class AppState: ObservableObject {
             mediaManifest: manifest
         )
         let payloadData = try payload.encodedForChecksum()
-        let envelope = SessionSnapshotEnvelope(
-            id: sessionID,
-            snapshotSchemaVersion: payload.snapshotSchemaVersion,
-            sessionMetadataSchemaVersion: payload.sessionMetadataSchemaVersion,
-            trigger: payload.trigger,
-            generatedAt: payload.generatedAt,
-            appVersion: payload.appVersion,
-            sourceDeviceID: payload.sourceDeviceID,
-            orgID: payload.orgID,
-            propertyID: payload.propertyID,
-            sessionID: payload.sessionID,
-            sessionType: payload.sessionType,
-            status: payload.status,
-            isSealed: payload.isSealed,
-            exportedAt: payload.exportedAt,
-            firstDeliveredAt: payload.firstDeliveredAt,
-            reExportExpiresAt: payload.reExportExpiresAt,
-            actor: payload.actor,
-            capturedBy: payload.capturedBy,
-            uploadedBy: payload.uploadedBy,
-            shotCount: payload.shotCount,
-            issueCount: payload.issueCount,
-            guidedCount: payload.guidedCount,
-            mediaManifestCount: payload.mediaManifestCount,
-            missingLocalOriginalsCount: payload.missingLocalOriginalsCount,
-            supabaseStorageMetadataCount: payload.supabaseStorageMetadataCount,
-            rawSessionJSON: rawSessionJSON,
-            rawSessionJSONSHA256: rawChecksum,
-            snapshotPayloadSHA256: Self.sessionSnapshotSHA256Hex(for: payloadData),
-            rawSessionJSONByteCount: rawData.count,
-            snapshotPayloadByteCount: payloadData.count,
-            mediaManifest: manifest
+        let envelope = SnapshotEnvelope.from(
+            payload: payload, payloadData: payloadData,
+            sha256Hex: Self.sessionSnapshotSHA256Hex(for:)
         )
         return SessionSnapshotBuildResult(envelope: envelope, payloadData: payloadData)
     }
