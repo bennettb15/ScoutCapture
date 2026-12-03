@@ -7068,59 +7068,28 @@ extension ContentView {
             }
         }
 
-        let localIdentifier = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let fileNameFromIdentifier = URL(fileURLWithPath: localIdentifier).lastPathComponent
-        let originalFilename = fileNameFromIdentifier.isEmpty ? OriginalPhotoFormat.defaultFilename(for: shot.id) : fileNameFromIdentifier
-        let normalizedElevation = CanonicalElevation.normalize(elevationValue) ?? elevationValue
-        let shotKey = ShotMetadata.makeShotKey(
-            building: buildingValue,
-            elevation: normalizedElevation,
-            detailType: detailTypeValue,
-            angleIndex: max(1, angleIndexValue)
-        )
         let exifOrientation = capturedExifOrientation ?? Int(ReportLibraryModel.cgOrientationRawFromDevice(lastValidDeviceOrientation))
         let location = locationManager.currentLocationForCapture()
-        let captureActorUserID = appState.authenticatedSupabaseUser?.id
-        let captureActorEmail = (appState.authenticatedSupabaseUser?.email)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        var metadata = ShotMetadata(
-            shotID: shot.id,
+        let metadata = CapturedShotMetadataFactory.make(CapturedShotMetadataInput(
+            shot: shot,
             propertyID: propertyID,
             sessionID: sessionID,
-            createdAt: shot.capturedAt,
-            updatedAt: shot.capturedAt,
-            capturedByUserID: captureActorUserID,
-            capturedByEmail: captureActorEmail?.isEmpty == true ? nil : captureActorEmail,
-            uploadedByUserID: captureActorUserID,
-            uploadedByEmail: captureActorEmail?.isEmpty == true ? nil : captureActorEmail,
+            imageByteSize: imageData.count,
             building: buildingValue,
-            elevation: normalizedElevation,
+            elevation: elevationValue,
             detailType: detailTypeValue,
-            angleIndex: max(1, angleIndexValue),
-            trade: (isFlagged && !tradeValue.isEmpty) ? tradeValue : nil,
-            priority: (isFlagged && !priorityValue.isEmpty) ? priorityValue : nil,
-            shotKey: shotKey,
+            angleIndex: angleIndexValue,
             isGuided: isGuided,
             isFlagged: isFlagged,
             issueID: issueID,
             issueStatus: issueStatus,
             captureKind: captureKind,
             firstCaptureKind: firstCaptureKind,
-            noteText: noteValue,
-            noteCategory: nil,
-            originalFilename: originalFilename,
-            originalRelativePath: "Originals/\(originalFilename)",
-            originalByteSize: imageData.count,
-            storageBucket: nil,
-            storagePath: nil,
-            checksumSHA256: nil,
-            byteSize: imageData.count,
-            uploadState: "pending",
-            uploadAttempts: 0,
-            lastUploadError: nil,
-            stampedFilename: nil,
-            stampedRelativePath: nil,
+            note: noteValue,
+            trade: tradeValue,
+            priority: priorityValue,
+            actorUserID: appState.authenticatedSupabaseUser?.id,
+            actorEmail: appState.authenticatedSupabaseUser?.email,
             captureMode: camera.effectiveHDEnabled ? "hd" : "normal",
             lens: camera.selectedZoomId,
             exifOrientation: exifOrientation,
@@ -7129,10 +7098,7 @@ extension ContentView {
             accuracyMeters: location?.horizontalAccuracy,
             imageWidth: width,
             imageHeight: height
-        )
-        let readableStampedName = "\(readableStampedBaseName(for: metadata)).jpg"
-        metadata.stampedFilename = readableStampedName
-        metadata.stampedRelativePath = "Stamped/\(readableStampedName)"
+        ))
 
         do {
             let shotsCount = try appState.cameraPersistCapturedShot(
@@ -9346,41 +9312,6 @@ extension ContentView {
         progress?(.zipReady)
         return finalURL
     }
-
-    private func readableStampedBaseName(for shot: ShotMetadata) -> String {
-        let datePart = Self.exportFilenameDateFormatter.string(from: shot.updatedAt)
-        let anglePart = "A\(max(1, shot.angleIndex))"
-        let parts = [
-            sanitizeStampFilenamePart(shot.building),
-            sanitizeStampFilenamePart(shot.elevation),
-            sanitizeStampFilenamePart(shot.detailType),
-            anglePart,
-            datePart
-        ].filter { !$0.isEmpty }
-        let joined = parts.joined(separator: "_")
-        return joined.isEmpty ? shot.shotID.uuidString : joined
-    }
-
-    private func sanitizeStampFilenamePart(_ raw: String) -> String {
-        let normalized = raw
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: " ", with: "_")
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
-        let scalars = normalized.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
-        let collapsed = String(scalars)
-            .replacingOccurrences(of: "__", with: "_")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "_-"))
-        return String(collapsed.prefix(40))
-    }
-
-    private static let exportFilenameDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone.current
-        formatter.dateFormat = "yyyyMMdd_HHmmss"
-        return formatter
-    }()
 
     private func applyArmedIssueCaptureIfNeeded(with shot: Shot) -> Bool {
         guard let armedID = armedUpdateObservationID else { return false }
