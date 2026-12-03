@@ -7892,45 +7892,26 @@ extension ContentView {
         let propertyID = captureTarget.propertyID
         let sessionID = captureTarget.sessionID
 
-        let normalizedBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedElevation = (CanonicalElevation.normalize(elevation) ?? elevation).trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedDetailType = detailType.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedBuilding.isEmpty, !normalizedElevation.isEmpty, !normalizedDetailType.isEmpty else { return }
-
         do {
-            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
+            let allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
+            guard let reclassified = GuidedShotReclassificationPolicy.reclassify(
+                allGuidedShots,
+                guidedShotID: guidedShot.id,
+                building: building,
+                elevation: elevation,
+                detailType: detailType,
+                sessionID: sessionID
+            ) else { return }
 
-            let assignedAngle = GuidedAnglePolicy.nextAvailableAngle(
-                in: allGuidedShots,
-                building: normalizedBuilding,
-                elevation: normalizedElevation,
-                detailType: normalizedDetailType,
-                excludingGuidedShotID: guidedShot.id
-            )
-
-            allGuidedShots[idx].building = normalizedBuilding
-            allGuidedShots[idx].targetElevation = normalizedElevation
-            allGuidedShots[idx].detailType = normalizedDetailType
-            allGuidedShots[idx].angleIndex = assignedAngle
-            allGuidedShots[idx].title = guidedContextLabel(
-                building: normalizedBuilding,
-                elevation: normalizedElevation,
-                detailType: normalizedDetailType
-            )
-            allGuidedShots[idx].reassignedAt = Date()
-            allGuidedShots[idx].reassignedInSessionID = sessionID
-
-            let updatedGuided = allGuidedShots[idx]
-            _ = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
-            if let shotID = updatedGuided.shot?.id {
+            _ = try saveNormalizedGuidedShots(reclassified.shots, propertyID: propertyID)
+            if let shotID = reclassified.updatedShot.shot?.id {
                 updateShotMetadataLocation(
                     propertyID: propertyID,
                     shotID: shotID,
-                    building: normalizedBuilding,
-                    elevation: normalizedElevation,
-                    detailType: normalizedDetailType,
-                    angleIndex: assignedAngle,
+                    building: reclassified.building,
+                    elevation: reclassified.elevation,
+                    detailType: reclassified.detailType,
+                    angleIndex: reclassified.angleIndex,
                     isGuided: true
                 )
             }
