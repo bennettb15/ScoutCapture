@@ -10604,8 +10604,14 @@ final class AppState: ObservableObject {
                         from: item.payloadData
                     )
                     let property = OfflinePropertyReplayMapper.property(from: payload.property, queueItem: item)
-                    let session = queuedSessionFromPayload(payload, queueItem: item)
-                    let metadata = queuedSessionMetadataFromPayload(payload, session: session)
+                    let session = OfflineSessionReplayMapper.session(
+                        from: payload,
+                        queueItem: item,
+                        startedAt: parseSupabaseDateString(payload.session.startedAt),
+                        completedAt: payload.session.completedAt.flatMap(parseSupabaseDateString),
+                        fallbackNow: Date()
+                    )
+                    let metadata = OfflineSessionReplayMapper.metadata(from: payload, session: session)
                     try await performQueuedSessionRemoteWrite(
                         property: property,
                         session: session,
@@ -32107,48 +32113,6 @@ final class AppState: ObservableObject {
             recordShadowWriteDiagnostics(entity: .session, succeeded: false, error: error)
             throw error
         }
-    }
-
-    private func queuedSessionFromPayload(
-        _ payload: QueuedSessionMutationPayload,
-        queueItem: OfflineQueuedMutation
-    ) -> Session {
-        Session(
-            id: queueItem.sessionID ?? queueItem.entityID,
-            propertyID: queueItem.propertyID ?? payload.session.propertyID,
-            startedAt: parseSupabaseDateString(payload.session.startedAt) ?? Date(),
-            status: Session.Status(rawValue: payload.session.status) ?? .draft,
-            endedAt: payload.session.completedAt.flatMap(parseSupabaseDateString),
-            exportedAt: nil,
-            isSealed: payload.session.status == Session.Status.completed.rawValue,
-            captureProfile: CaptureProfile(storedValue: payload.session.captureProfile)
-        )
-    }
-
-    private func queuedSessionMetadataFromPayload(
-        _ payload: QueuedSessionMutationPayload,
-        session: Session
-    ) -> SessionMetadata {
-        SessionMetadata(
-            schemaVersion: 12,
-            propertyID: payload.session.propertyID,
-            sessionID: payload.session.id,
-            orgID: payload.property.orgID,
-            propertyNameAtCapture: payload.property.name,
-            propertyNameAtExport: nil,
-            captureProfile: payload.session.captureProfile,
-            startedAt: session.startedAt,
-            endedAt: session.endedAt,
-            status: session.status,
-            isBaselineSession: false,
-            exportedAt: nil,
-            isSealed: session.isSealed,
-            appVersion: "offline-replay",
-            deviceModel: "offline-replay",
-            osVersion: "offline-replay",
-            shots: [],
-            issues: []
-        )
     }
 
     private func queuedPropertyWritePathAvailable(for orgID: UUID) -> Bool {
