@@ -9463,25 +9463,15 @@ extension ContentView {
                 shotID: shot.id
             )
 
-            let persisted = try appState.cameraUpdateObservation(updated)
-            do {
-                try appState.cameraSyncFlaggedObservationToSessionMetadata(
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    observation: persisted,
-                    shotID: shot.id,
-                    trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
-                    activeCaptureKind: retakeContext == nil ? "follow_up_capture" : "retake"
-                )
-                appState.scheduleShotMetadataSupabaseWriteIfNeeded(
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    shotID: shot.id,
-                    reason: "flagged_issue_field_resolution"
-                )
-            } catch {
-                // Keep the capture decision flow resilient; the observation itself has already been saved.
-            }
+            let persisted = try FlaggedObservationFollowUpUseCase(store: appState).persist(
+                updated,
+                propertyID: propertyID,
+                sessionID: sessionID,
+                shotID: shot.id,
+                trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
+                isRetake: retakeContext != nil,
+                syncReason: "flagged_issue_field_resolution"
+            )
             showFlaggedActionToastNow(persisted.fieldResolutionToast)
             finalizeArmedIssueCaptureAfterDecision()
             refreshActiveIssues()
@@ -9568,25 +9558,15 @@ extension ContentView {
                 kind: .followUpCapture, shotID: shot.id
             ))
 
-            let persisted = try appState.cameraUpdateObservation(updated)
-            do {
-                try appState.cameraSyncFlaggedObservationToSessionMetadata(
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    observation: persisted,
-                    shotID: shot.id,
-                    trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
-                    activeCaptureKind: retakeContext == nil ? "follow_up_capture" : "retake"
-                )
-                appState.scheduleShotMetadataSupabaseWriteIfNeeded(
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    shotID: shot.id,
-                    reason: "flagged_issue_updated"
-                )
-            } catch {
-                // Keep flagged update flow resilient if metadata persistence fails.
-            }
+            let persisted = try FlaggedObservationFollowUpUseCase(store: appState).persist(
+                updated,
+                propertyID: propertyID,
+                sessionID: sessionID,
+                shotID: shot.id,
+                trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
+                isRetake: retakeContext != nil,
+                syncReason: "flagged_issue_updated"
+            )
             let note = Self.observationCurrentReasonText(updated) ?? ""
             if note.isEmpty {
                 showFlaggedActionToastNow("Update captured")
