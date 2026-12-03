@@ -1962,16 +1962,14 @@ struct ContentView: View {
         }
 
         var isCompletionEligible: Bool {
-            if fullDocumentationMode == .followUp && hasPendingSelectedPhoto {
-                return false
-            }
-            return AppState.sessionCanComplete(
+            SessionCompletionPolicy.canComplete(
                 sessionType: sessionType,
                 fullDocumentationMode: fullDocumentationMode,
                 hasBaseline: hasBaseline,
                 guidedRemainingCount: guidedRemainingCount,
                 flaggedRemainingCount: flaggedRemainingCount,
-                currentSessionCaptureCount: currentSessionCaptureCount
+                currentSessionCaptureCount: currentSessionCaptureCount,
+                hasPendingSelectedPhoto: hasPendingSelectedPhoto
             )
         }
 
@@ -1980,7 +1978,7 @@ struct ContentView: View {
         }
 
         var hasOutstandingChecklistItems: Bool {
-            AppState.sessionCompletionHasOutstandingChecklistItems(
+            SessionCompletionPolicy.hasOutstandingChecklistItems(
                 sessionType: sessionType,
                 fullDocumentationMode: fullDocumentationMode,
                 guidedRemainingCount: guidedRemainingCount,
@@ -1998,7 +1996,7 @@ struct ContentView: View {
         }
 
         var exportActionTitle: String {
-            AppState.sessionCompletionActionTitle(sessionType: sessionType)
+            SessionCompletionPolicy.actionTitle(sessionType: sessionType)
         }
 
         var exitActionTitle: String {

@@ -57205,11 +57205,12 @@ final class AppState: ObservableObject {
         guidedRemainingCount: Int,
         flaggedRemainingCount: Int
     ) -> Bool {
-        if sessionType == .punchlistVisit || fullDocumentationMode == .followUp {
-            // Open issues carry forward; they do not block completion of a focused visit.
-            return false
-        }
-        return guidedRemainingCount > 0 || flaggedRemainingCount > 0
+        SessionCompletionPolicy.hasOutstandingChecklistItems(
+            sessionType: sessionType,
+            fullDocumentationMode: fullDocumentationMode,
+            guidedRemainingCount: guidedRemainingCount,
+            flaggedRemainingCount: flaggedRemainingCount
+        )
     }
 
     nonisolated static func sessionCanComplete(
@@ -57220,17 +57221,18 @@ final class AppState: ObservableObject {
         flaggedRemainingCount: Int,
         currentSessionCaptureCount: Int
     ) -> Bool {
-        if sessionType == .punchlistVisit {
-            return currentSessionCaptureCount > 0
-        }
-        if fullDocumentationMode == .followUp {
-            return hasBaseline && currentSessionCaptureCount > 0
-        }
-        return hasBaseline && guidedRemainingCount == 0 && flaggedRemainingCount == 0
+        SessionCompletionPolicy.canComplete(
+            sessionType: sessionType,
+            fullDocumentationMode: fullDocumentationMode,
+            hasBaseline: hasBaseline,
+            guidedRemainingCount: guidedRemainingCount,
+            flaggedRemainingCount: flaggedRemainingCount,
+            currentSessionCaptureCount: currentSessionCaptureCount
+        )
     }
 
     nonisolated static func sessionCompletionActionTitle(sessionType: SessionType) -> String {
-        sessionType == .punchlistVisit ? "Complete Punchlist" : "Complete Session"
+        SessionCompletionPolicy.actionTitle(sessionType: sessionType)
     }
 
     private func persistReusableDraftSessionIfNeeded(_ session: Session) -> Session {
