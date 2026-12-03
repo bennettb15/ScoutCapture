@@ -2,6 +2,14 @@ import Foundation
 
 /// Resolves local report photo paths used by camera panels and gallery previews.
 enum ReportAssetPathResolver {
+    static func fileExists(atPath path: String) -> Bool {
+        FileManager.default.fileExists(atPath: path)
+    }
+
+    static func fileSizeBytes(atPath path: String) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber) ?? nil)?.intValue ?? 0
+    }
+
     static func reportAsset(from localIdentifier: String?) -> ReportAsset? {
         let trimmed = localIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmed.isEmpty else { return nil }

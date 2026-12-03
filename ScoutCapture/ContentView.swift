@@ -1068,7 +1068,7 @@ struct ContentView: View {
         ]
         for candidate in candidates {
             guard let candidate, !candidate.isEmpty else { continue }
-            if FileManager.default.fileExists(atPath: candidate) {
+            if ReportAssetPathResolver.fileExists(atPath: candidate) {
                 return candidate
             }
         }
@@ -1952,7 +1952,7 @@ struct ContentView: View {
         )?
         .imageLocalIdentifier?
         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !fallbackReference.isEmpty, FileManager.default.fileExists(atPath: fallbackReference) {
+        if !fallbackReference.isEmpty, ReportAssetPathResolver.fileExists(atPath: fallbackReference) {
             verboseLog("[FlagThumbResolve] matchBy=none target=\(target) chosenShotID=NONE chosenSession=NONE reason=referenceFallback source=reference pathExists=true")
             return GuidedSessionThumbnailResolution(source: .reference, sessionID: nil, path: fallbackReference, exists: true)
         }
@@ -1997,7 +1997,7 @@ struct ContentView: View {
                 )
             }
             let directPath = currentShot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !directPath.isEmpty, FileManager.default.fileExists(atPath: directPath) {
+            if !directPath.isEmpty, ReportAssetPathResolver.fileExists(atPath: directPath) {
                 verboseLog("[GuidedThumbResolve] propertyID=\(propertyID.uuidString) currentSessionID=\(currentSessionID.uuidString) guidedKey=\(key) chosenSource=current chosenSessionID=\(currentSessionID.uuidString) chosenPath=\(directPath) exists=true")
                 return GuidedSessionThumbnailResolution(source: .current, sessionID: currentSessionID, path: directPath, exists: true)
             }
@@ -2050,7 +2050,7 @@ struct ContentView: View {
             guidedShot.referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             guidedShot.referenceImageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         ]
-        .first(where: { !$0.isEmpty && FileManager.default.fileExists(atPath: $0) })
+        .first(where: { !$0.isEmpty && ReportAssetPathResolver.fileExists(atPath: $0) })
 
         if let fallbackReference {
             verboseLog("[GuidedThumbResolve] propertyID=\(propertyID.uuidString) currentSessionID=\(currentSessionID?.uuidString ?? "NONE") guidedKey=\(key) chosenSource=reference chosenSessionID=NONE chosenPath=\(fallbackReference) exists=true")
@@ -2100,7 +2100,7 @@ struct ContentView: View {
             .first?
             .imageLocalIdentifier?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !fallbackReference.isEmpty, FileManager.default.fileExists(atPath: fallbackReference) {
+        if !fallbackReference.isEmpty, ReportAssetPathResolver.fileExists(atPath: fallbackReference) {
             return GuidedSessionThumbnailResolution(
                 source: .reference,
                 sessionID: nil,
@@ -2135,7 +2135,7 @@ struct ContentView: View {
             guidedShot.referenceImagePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             guidedShot.referenceImageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         ]
-        .first(where: { !$0.isEmpty && FileManager.default.fileExists(atPath: $0) })
+        .first(where: { !$0.isEmpty && ReportAssetPathResolver.fileExists(atPath: $0) })
 
         if let fallbackReference {
             return GuidedSessionThumbnailResolution(source: .reference, sessionID: nil, path: fallbackReference, exists: true)
@@ -3018,7 +3018,7 @@ struct ContentView: View {
                   shot.createdAt >= currentSession.startedAt else { return nil }
             if let endedAt = currentSession.endedAt, shot.createdAt > endedAt { return nil }
             guard !shot.originalFilename.isEmpty,
-                  FileManager.default.fileExists(atPath: originals.appendingPathComponent(shot.originalFilename).path) else { return nil }
+                  ReportAssetPathResolver.fileExists(atPath: originals.appendingPathComponent(shot.originalFilename).path) else { return nil }
             return ElevationChecklistCapture(
                 shotID: shot.shotID, building: shot.building, elevation: shot.elevation,
                 detailType: shot.detailType, angleIndex: shot.angleIndex
@@ -8130,13 +8130,13 @@ extension ContentView {
             var referencePath: String? = nil
             if !stampedRelative.isEmpty {
                 let stampedURL = baselineSessionFolder.appendingPathComponent(stampedRelative, isDirectory: false)
-                if FileManager.default.fileExists(atPath: stampedURL.path) {
+                if ReportAssetPathResolver.fileExists(atPath: stampedURL.path) {
                     referencePath = stampedURL.path
                 }
             }
             if referencePath == nil, !originalRelative.isEmpty {
                 let originalURL = baselineSessionFolder.appendingPathComponent(originalRelative, isDirectory: false)
-                if FileManager.default.fileExists(atPath: originalURL.path) {
+                if ReportAssetPathResolver.fileExists(atPath: originalURL.path) {
                     referencePath = originalURL.path
                 }
             }
@@ -8394,7 +8394,7 @@ extension ContentView {
 
     private func loadGuidedArmedThumbnail(for guidedShot: GuidedShot, forcedPath: String? = nil) {
         let chosenPath = (forcedPath ?? guidedResolvedThumbnailPathByID[guidedShot.id])?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !chosenPath.isEmpty, FileManager.default.fileExists(atPath: chosenPath) else {
+        guard !chosenPath.isEmpty, ReportAssetPathResolver.fileExists(atPath: chosenPath) else {
             guidedReferenceAssetLocalID = nil
             guidedReferenceThumbnail = nil
             return
@@ -9959,8 +9959,8 @@ extension ContentView {
 
 #if DEBUG
         let sourceURL = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
-        let exists = FileManager.default.fileExists(atPath: sourceURL.path)
-        let sizeBytes = ((try? FileManager.default.attributesOfItem(atPath: sourceURL.path)[.size] as? NSNumber) ?? nil)?.intValue ?? 0
+        let exists = ReportAssetPathResolver.fileExists(atPath: sourceURL.path)
+        let sizeBytes = ReportAssetPathResolver.fileSizeBytes(atPath: sourceURL.path)
         print("Export session.json path source: \(sourceURL.path)")
         print("Export source exists: \(exists ? "YES" : "NO"), bytes: \(sizeBytes)")
         let raw = String(data: exportArtifacts.sessionData, encoding: .utf8) ?? ""
@@ -12683,8 +12683,8 @@ extension ContentView {
 
 #if DEBUG
             let sourceURL = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
-            let exists = FileManager.default.fileExists(atPath: sourceURL.path)
-            let sizeBytes = ((try? FileManager.default.attributesOfItem(atPath: sourceURL.path)[.size] as? NSNumber) ?? nil)?.intValue ?? 0
+            let exists = ReportAssetPathResolver.fileExists(atPath: sourceURL.path)
+            let sizeBytes = ReportAssetPathResolver.fileSizeBytes(atPath: sourceURL.path)
             print("Export session.json path source: \(sourceURL.path)")
             print("Export source exists: \(exists ? "YES" : "NO"), bytes: \(sizeBytes)")
             let raw = String(data: exportArtifacts.sessionData, encoding: .utf8) ?? ""
