@@ -30,6 +30,7 @@ protocol SessionExportArtifactStaging {
         _ request: SessionExportArtifactStagingRequest,
         progress: ((SessionExportArtifactStagingPhase) -> Void)?
     ) throws -> SessionExportArtifactStagingResult
+    func stageGallery(_ request: SessionExportArtifactStagingRequest) throws -> SessionExportArtifactStagingResult
 }
 
 struct DefaultSessionExportArtifactStager: SessionExportArtifactStaging {
@@ -63,5 +64,36 @@ struct DefaultSessionExportArtifactStager: SessionExportArtifactStaging {
         }
         progress?(.sessionData)
         return SessionExportArtifactStagingResult(root: root, expectedPaths: expectedPaths.union(originalPaths))
+    }
+
+    func stageGallery(_ request: SessionExportArtifactStagingRequest) throws -> SessionExportArtifactStagingResult {
+        let root = try rootPreparer.createRoot(
+            propertyFolderName: request.propertyFolderName,
+            sessionID: request.sessionID
+        )
+        let directories = try rootPreparer.prepareGalleryDirectories(in: root)
+        try artifactWriter.write(
+            sessionData: request.sessionData,
+            validationData: request.validationData,
+            csvFiles: request.csvFiles,
+            in: root
+        )
+        guard request.validationPassed else {
+            let message = String(data: request.validationData, encoding: .utf8) ?? "Export validation failed."
+            throw SessionExportArtifactStagingError.validationFailed(message)
+        }
+        try originalStager.stageGalleryCopies(
+            request.originalFiles,
+            originalsRoot: directories.originals,
+            stampedRoot: directories.stamped
+        )
+        let photoPaths = request.originalFiles.flatMap { original in
+            ["Originals/\(original.filename)", "Stamped/\(original.filename)"]
+        }
+        let expectedPaths = Set([
+            "session.json", "validation.txt", "sessions.csv", "shots.csv",
+            "issues.csv", "issue_history.csv", "guided_rows.csv", "Originals/", "Stamped/"
+        ] + photoPaths)
+        return SessionExportArtifactStagingResult(root: root, expectedPaths: expectedPaths)
     }
 }

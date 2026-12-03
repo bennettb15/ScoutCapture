@@ -10,10 +10,13 @@ private struct TestSessionExportRootPreparer: SessionExportRootPreparing {
     }
 
     func prepareGalleryDirectories(in root: URL) throws -> SessionExportGalleryDirectories {
-        SessionExportGalleryDirectories(
+        let directories = SessionExportGalleryDirectories(
             originals: root.appendingPathComponent("Originals"),
             stamped: root.appendingPathComponent("Stamped")
         )
+        try FileManager.default.createDirectory(at: directories.originals, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directories.stamped, withIntermediateDirectories: true)
+        return directories
     }
 }
 
@@ -22,6 +25,12 @@ private struct FixedSessionExportArtifactStager: SessionExportArtifactStaging {
                progress: ((SessionExportArtifactStagingPhase) -> Void)?) throws -> SessionExportArtifactStagingResult {
         SessionExportArtifactStagingResult(
             root: URL(fileURLWithPath: "/injected/export"), expectedPaths: ["injected.txt"]
+        )
+    }
+
+    func stageGallery(_ request: SessionExportArtifactStagingRequest) throws -> SessionExportArtifactStagingResult {
+        SessionExportArtifactStagingResult(
+            root: URL(fileURLWithPath: "/injected/gallery"), expectedPaths: ["injected-gallery.txt"]
         )
     }
 }
@@ -94,6 +103,55 @@ final class SessionExportArtifactStagerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("validation.txt")), Data("validation message".utf8))
     }
 
+    func testGalleryStageWritesOriginalAndStampedCopies() throws {
+        let base = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("ExportGalleryStage-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let source = base.appendingPathComponent("source.jpg")
+        let photo = Data([1, 2, 3])
+        try photo.write(to: source)
+        let root = base.appendingPathComponent("export", isDirectory: true)
+        let stager = DefaultSessionExportArtifactStager(
+            rootPreparer: TestSessionExportRootPreparer(root: root),
+            originalStager: LocalSessionExportOriginalFileStager(),
+            artifactWriter: LocalSessionExportArtifactFileWriter()
+        )
+
+        let result = try stager.stageGallery(request(source: source))
+
+        XCTAssertEqual(result.root, root)
+        XCTAssertTrue(result.expectedPaths.contains("Stamped/one.jpg"))
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Originals/one.jpg")), photo)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Stamped/one.jpg")), photo)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("validation.txt")), Data("validation message".utf8))
+    }
+
+    func testGalleryValidationFailureStopsBeforePhotoCopies() throws {
+        let base = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("ExportGalleryStage-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let source = base.appendingPathComponent("source.jpg")
+        try Data([1]).write(to: source)
+        let root = base.appendingPathComponent("export", isDirectory: true)
+        let stager = DefaultSessionExportArtifactStager(
+            rootPreparer: TestSessionExportRootPreparer(root: root),
+            originalStager: LocalSessionExportOriginalFileStager(),
+            artifactWriter: LocalSessionExportArtifactFileWriter()
+        )
+
+        XCTAssertThrowsError(try stager.stageGallery(request(source: source, validationPassed: false))) { error in
+            guard case SessionExportArtifactStagingError.validationFailed(let message) = error else {
+                return XCTFail("Expected validation failure, got \(error)")
+            }
+            XCTAssertEqual(message, "validation message")
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Originals").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Originals/one.jpg").path))
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("validation.txt")), Data("validation message".utf8))
+    }
+
     func testAppStateSuppliesInjectedStager() throws {
         let suite = "ExportStage-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -116,5 +174,7 @@ final class SessionExportArtifactStagerTests: XCTestCase {
         )
         XCTAssertEqual(result.root.path, "/injected/export")
         XCTAssertEqual(result.expectedPaths, ["injected.txt"])
+        let gallery = try app.makeSessionExportArtifactStager().stageGallery(request(source: root))
+        XCTAssertEqual(gallery.root.path, "/injected/gallery")
     }
 }

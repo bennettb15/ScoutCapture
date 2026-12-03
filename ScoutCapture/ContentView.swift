@@ -15470,13 +15470,27 @@ extension ContentView {
             let exportData = appState.makePendingExportDataPreparer()
             let exportArtifacts = try exportData.validatedSessionExportArtifacts(for: session)
             let propertyFolderName = try exportData.exportPropertyFolderName(propertyID: propertyID)
-            let exportRoot = try appState.makeSessionExportRootPreparer().createRoot(
-                propertyFolderName: propertyFolderName,
-                sessionID: sessionID
-            )
-            let galleryDirectories = try appState.makeSessionExportRootPreparer().prepareGalleryDirectories(in: exportRoot)
-            let originalsRoot = galleryDirectories.originals
-            let stampedRoot = galleryDirectories.stamped
+            let staged: SessionExportArtifactStagingResult
+            do {
+                staged = try appState.makeSessionExportArtifactStager().stageGallery(
+                    SessionExportArtifactStagingRequest(
+                        propertyFolderName: propertyFolderName,
+                        sessionID: sessionID,
+                        originalFiles: exportArtifacts.originalFiles,
+                        sessionData: exportArtifacts.sessionData,
+                        validationData: exportArtifacts.validationData,
+                        csvFiles: exportData.exportCSVFiles(for: exportArtifacts.metadata),
+                        validationPassed: exportArtifacts.prewritePassed && exportArtifacts.postwritePassed
+                    )
+                )
+            } catch SessionExportArtifactStagingError.validationFailed(let message) {
+                throw NSError(
+                    domain: "ScoutCapture.Export",
+                    code: 11,
+                    userInfo: [NSLocalizedDescriptionKey: "Export validation failed before ZIP creation.\n\n\(message)"]
+                )
+            }
+            let exportRoot = staged.root
 
 #if DEBUG
             let sourceURL = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
@@ -15506,26 +15520,6 @@ extension ContentView {
             }
             print("EXPORT ROOT: \(exportRoot.path)")
 #endif
-            try appState.makeSessionExportArtifactFileWriter().write(
-                sessionData: exportArtifacts.sessionData,
-                validationData: exportArtifacts.validationData,
-                csvFiles: exportData.exportCSVFiles(for: exportArtifacts.metadata),
-                in: exportRoot
-            )
-            if !exportArtifacts.prewritePassed || !exportArtifacts.postwritePassed {
-                let message = String(data: exportArtifacts.validationData, encoding: .utf8) ?? "Export validation failed."
-                throw NSError(
-                    domain: "ScoutCapture.Export",
-                    code: 11,
-                    userInfo: [NSLocalizedDescriptionKey: "Export validation failed before ZIP creation.\n\n\(message)"]
-                )
-            }
-            
-            try appState.makeSessionExportOriginalFileStager().stageGalleryCopies(
-                exportArtifacts.originalFiles,
-                originalsRoot: originalsRoot,
-                stampedRoot: stampedRoot
-            )
 #if DEBUG
             print("EXPORT ROOT FILES: \((try? StorageRoot.exportRootFilenames(exportRoot)) ?? [])")
 #endif
