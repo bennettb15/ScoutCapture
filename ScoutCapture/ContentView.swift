@@ -7101,33 +7101,16 @@ extension ContentView {
         ))
 
         do {
-            let shotsCount = try appState.cameraPersistCapturedShot(
-                metadata, propertyID: propertyID, sessionID: sessionID,
+            try CapturedShotPersistenceUseCase(store: appState).persist(
+                metadata,
                 captureProfile: captureProfile,
                 replaceGuidedKey: isGuidedRetakeCapture && isGuided
-            )
-            sessionCaptureProfileLocked = true
+            ) { shotsCount in
+                sessionCaptureProfileLocked = true
 #if DEBUG
-            print("[Session] shotsCount=\(shotsCount)")
+                print("[Session] shotsCount=\(shotsCount)")
 #endif
-            appState.scheduleShotMetadataSupabaseWriteIfNeeded(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                shotID: shot.id,
-                reason: "initial_capture",
-                allowInsert: true
-            )
-            appState.refreshCurrentSessionDraftBadgeAfterCapture(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                reason: "initial_capture_local_badge"
-            )
-            appState.promoteCurrentSessionToActiveCaptureLockIfNeeded(reason: "initial_capture")
-            appState.uploadOperationalMediaIfNeeded(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                shotID: shot.id
-            )
+            }
             return true
         } catch {
             print("Recoverable shot metadata persistence failure: \(error)")
