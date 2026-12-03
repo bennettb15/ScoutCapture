@@ -11027,12 +11027,18 @@ extension ContentView {
             }
 
             guidedReferenceThumbnail = nil
-            DispatchQueue.global(qos: .userInitiated).async {
-                let image = UIImage(contentsOfFile: path)
-                DispatchQueue.main.async {
-                    guard guidedReferenceAssetLocalID == path else { return }
-                    guidedReferenceThumbnail = image
-                }
+            let fallbackURL = URL(fileURLWithPath: path)
+            let fallbackAsset = ReportAsset(
+                localIdentifier: path,
+                fileURL: fallbackURL,
+                creationDate: nil,
+                pixelWidth: 0,
+                pixelHeight: 0,
+                originalFilename: fallbackURL.lastPathComponent
+            )
+            imageCache.requestFull(for: fallbackAsset) { image in
+                guard guidedReferenceAssetLocalID == path else { return }
+                guidedReferenceThumbnail = image
             }
             return
         }
