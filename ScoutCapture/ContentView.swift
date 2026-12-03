@@ -7347,54 +7347,12 @@ extension ContentView {
             return []
         }
 
-        let baselineSessionFolder = appState.cameraSessionFolderURL(propertyID: propertyID, sessionID: baselineSessionID)
-        var seeded: [GuidedShot] = []
-        seeded.reserveCapacity(baselineMetadata.shots.count)
-
-        for shot in baselineMetadata.shots
-            .filter({ LocalConflictRules.shotMetadataIsOrdinaryGuidedWork($0) })
-            .sorted(by: { lhs, rhs in
-                if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
-                if lhs.angleIndex != rhs.angleIndex { return lhs.angleIndex < rhs.angleIndex }
-                return lhs.shotID.uuidString < rhs.shotID.uuidString
-            }) {
-            let stampedRelative = shot.stampedRelativePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let originalRelative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-
-            var referencePath: String? = nil
-            if !stampedRelative.isEmpty {
-                let stampedURL = baselineSessionFolder.appendingPathComponent(stampedRelative, isDirectory: false)
-                if ReportAssetPathResolver.fileExists(atPath: stampedURL.path) {
-                    referencePath = stampedURL.path
-                }
-            }
-            if referencePath == nil, !originalRelative.isEmpty {
-                let originalURL = baselineSessionFolder.appendingPathComponent(originalRelative, isDirectory: false)
-                if ReportAssetPathResolver.fileExists(atPath: originalURL.path) {
-                    referencePath = originalURL.path
-                }
-            }
-
-            let title = Self.conciseContextLabel(
-                building: shot.building,
-                elevation: shot.elevation,
-                detailType: shot.detailType
+        let seeded = GuidedBaselineSeedUseCase(fileChecker: appState).seed(
+            from: baselineMetadata.shots,
+            sessionFolderURL: appState.cameraSessionFolderURL(
+                propertyID: propertyID, sessionID: baselineSessionID
             )
-
-            let seededShot = GuidedShot(
-                id: shot.shotID,
-                title: title.isEmpty ? "Guided Shot" : title,
-                building: shot.building,
-                targetElevation: shot.elevation,
-                detailType: shot.detailType,
-                angleIndex: max(1, shot.angleIndex),
-                referenceImageLocalIdentifier: referencePath,
-                referenceImagePath: referencePath,
-                shot: nil,
-                isCompleted: false
-            )
-            seeded.append(seededShot)
-        }
+        )
 
         let normalizedSeeded = GuidedAnglePolicy.normalizedWithStableAngles(seeded)
         if !normalizedSeeded.isEmpty {
