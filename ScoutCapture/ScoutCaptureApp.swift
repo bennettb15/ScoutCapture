@@ -24674,37 +24674,33 @@ struct PropertySessionView: View {
     }
 
     private func claimBlockedSession() {
-        if sessionEntryBlock?.blockContext == "pending_export",
-           let recovery = appState.recoverLocalPendingExportForPropertyOpen(propertyID: propertyID) {
-            sessionEntryBlock = nil
-            pendingExportRecoveryMessage = nil
-            isCheckingSessionCoordination = false
-            onPendingExportRecovered(recovery.property, recovery.session)
-            exitCaptureScreen()
+        guard sessionEntryBlock?.blockContext == "pending_export" else {
+            beginSessionCoordinationFlow(forceClaim: true)
             return
         }
-        if sessionEntryBlock?.blockContext == "pending_export" {
-            isCheckingSessionCoordination = true
-            pendingExportRecoveryMessage = nil
-            Task {
-                let result = await appState.recoverFastRuntimePendingExportReportHandoff(propertyID: propertyID)
-                await MainActor.run {
-                    isCheckingSessionCoordination = false
-                    if result.success {
-                        sessionEntryBlock = nil
-                        pendingExportRecoveryMessage = nil
-                        exitCaptureScreen()
-                    } else {
-                        pendingExportRecoveryMessage = AppState.diagnosticsPreviewText(
-                            result.message ?? "Unable to retry export.",
-                            maxLength: 180
-                        )
-                    }
+        isCheckingSessionCoordination = true
+        pendingExportRecoveryMessage = nil
+        Task {
+            let outcome = await PendingExportRecoveryUseCase(backend: appState).recover(propertyID: propertyID)
+            await MainActor.run {
+                isCheckingSessionCoordination = false
+                switch outcome {
+                case let .local(property, session):
+                    sessionEntryBlock = nil
+                    pendingExportRecoveryMessage = nil
+                    onPendingExportRecovered(property, session)
+                    exitCaptureScreen()
+                case .remoteRepaired:
+                    sessionEntryBlock = nil
+                    pendingExportRecoveryMessage = nil
+                    exitCaptureScreen()
+                case let .failed(message):
+                    pendingExportRecoveryMessage = AppState.diagnosticsPreviewText(
+                        message ?? "Unable to retry export.", maxLength: 180
+                    )
                 }
             }
-            return
         }
-        beginSessionCoordinationFlow(forceClaim: true)
     }
 
     private func primaryBlockedSessionActionTitle(

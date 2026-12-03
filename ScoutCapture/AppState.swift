@@ -107,12 +107,7 @@ final class AppState: ObservableObject {
 
     typealias SessionSnapshotCloudStatus = SnapshotCloudStatus
 
-    struct FastRuntimePendingExportRecoveryResult: Equatable {
-        let success: Bool
-        let sessionID: UUID?
-        let sessionType: SessionType?
-        let message: String?
-    }
+    typealias FastRuntimePendingExportRecoveryResult = PendingExportReportRecoveryResult
 
     private struct FastRuntimeCompletionRecoveryCandidate {
         let context: ActiveCaptureContext
