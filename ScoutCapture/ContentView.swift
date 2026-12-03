@@ -3864,11 +3864,7 @@ struct ContentView: View {
     }
 
     private func storedPropertyCaptureProfile(for propertyID: UUID) -> CaptureProfile? {
-        if let profile = appState.properties.first(where: { $0.id == propertyID })?.captureProfile ??
-            (appState.selectedProperty?.id == propertyID ? appState.selectedProperty?.captureProfile : nil) {
-            return profile
-        }
-        return appState.cameraPropertyCaptureProfilePreference(for: propertyID)
+        CaptureProfileInheritanceUseCase(reader: appState).storedProfile(propertyID: propertyID)
     }
 
     private func persistPropertyCaptureProfile(_ profile: CaptureProfile, for propertyID: UUID) {
@@ -3880,23 +3876,9 @@ struct ContentView: View {
         propertyID: UUID,
         currentSessionID: UUID
     ) -> CaptureProfile? {
-        if let storedProfile = storedPropertyCaptureProfile(for: propertyID) {
-            return storedProfile
-        }
-
-        let priorSessions = appState.cameraLocalSessions(propertyID: propertyID)
-            .filter { $0.id != currentSessionID }
-            .sorted { $0.startedAt > $1.startedAt }
-
-        for session in priorSessions {
-            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: session.id),
-                  let profile = CaptureProfile(storedValue: metadata.captureProfile) else {
-                continue
-            }
-            return profile
-        }
-
-        return nil
+        CaptureProfileInheritanceUseCase(reader: appState).inheritedProfile(
+            propertyID: propertyID, currentSessionID: currentSessionID
+        )
     }
 
     private func refreshCaptureProfileSessionState() {
