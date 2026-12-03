@@ -6028,6 +6028,7 @@ final class AppState: ObservableObject {
     private let fastLanePropertyImageIndexer: any FastLanePropertyImageIndexing
     private let fastLaneSavedShotPathResolver: any FastLaneSavedShotPathResolving
     private let diagnosticFileInspector: any DiagnosticFileInspecting
+    private let packageCandidateFileStore: any PackageCandidateFileStoring
     private let fastRuntimeDraftStorageCleaner: any FastRuntimeDraftStorageCleaning
     private let originalUploadProgressStore: any OriginalUploadProgressStoring
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
@@ -6779,6 +6780,7 @@ final class AppState: ObservableObject {
         fastLanePropertyImageIndexer: (any FastLanePropertyImageIndexing)? = nil,
         fastLaneSavedShotPathResolver: (any FastLaneSavedShotPathResolving)? = nil,
         diagnosticFileInspector: (any DiagnosticFileInspecting)? = nil,
+        packageCandidateFileStore: (any PackageCandidateFileStoring)? = nil,
         fastRuntimeDraftStorageCleaner: (any FastRuntimeDraftStorageCleaning)? = nil,
         originalUploadProgressStore: (any OriginalUploadProgressStoring)? = nil,
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
@@ -6951,6 +6953,7 @@ final class AppState: ObservableObject {
             ?? LocalFastLaneSavedShotPathResolver()
         self.diagnosticFileInspector = diagnosticFileInspector
             ?? LocalDiagnosticFileInspector()
+        self.packageCandidateFileStore = packageCandidateFileStore ?? LocalPackageCandidateFileStore()
         self.fastRuntimeDraftStorageCleaner = fastRuntimeDraftStorageCleaner
             ?? FileFastRuntimeDraftStorageCleaner()
         self.connectivityMonitor = connectivityMonitor ?? NWPathConnectivityMonitor()
@@ -29668,7 +29671,7 @@ final class AppState: ObservableObject {
             candidateDirectory
         ]
         let missingCandidateDirectoryPathsBefore = Set(candidateDirectoryHierarchy
-            .filter { !FileManager.default.fileExists(atPath: $0.path) }
+            .filter { !packageCandidateFileStore.exists(at: $0) }
             .map(\.path))
         let preFingerprint = phase2C27OMediaRestorationFixtureFingerprintForTests(
             propertyID: propertyID,
@@ -29702,8 +29705,8 @@ final class AppState: ObservableObject {
         for item in mediaItems {
             let filename = sanitizedStorageFilename(item.originalFilename, fallbackShotID: item.id)
             let originalURL = originalsDirectory.appendingPathComponent(filename, isDirectory: false)
-            if FileManager.default.fileExists(atPath: originalURL.path),
-               let data = try? Data(contentsOf: originalURL) {
+            if packageCandidateFileStore.exists(at: originalURL),
+               let data = packageCandidateFileStore.loadIfPresent(at: originalURL) {
                 originalPathsBefore.append(originalURL.path)
                 originalFingerprintsBefore[originalURL.path] = sha256Hex(for: data)
             }
@@ -29718,8 +29721,8 @@ final class AppState: ObservableObject {
             let originalURL = originalsDirectory.appendingPathComponent(filename, isDirectory: false)
             let originalExistedBefore = originalFingerprintsBefore[originalURL.path] != nil
 
-            if FileManager.default.fileExists(atPath: targetURL.path) {
-                guard let existingData = try? Data(contentsOf: targetURL) else {
+            if packageCandidateFileStore.exists(at: targetURL) {
+                guard let existingData = packageCandidateFileStore.loadIfPresent(at: targetURL) else {
                     itemEvidence.append(ProductionSingleSessionMediaRestorationItemEvidence(
                         id: item.id,
                         filename: filename,
@@ -29812,16 +29815,16 @@ final class AppState: ObservableObject {
             }
 
             do {
-                try FileManager.default.createDirectory(at: candidateDirectory, withIntermediateDirectories: true)
+                try packageCandidateFileStore.prepareDirectory(at: candidateDirectory)
                 createdCandidateDirectoryPaths.formUnion(missingCandidateDirectoryPathsBefore)
-                try data.write(to: targetURL, options: [.atomic])
+                try packageCandidateFileStore.write(data, to: targetURL)
                 createdCandidateFilePaths.insert(targetURL.path)
                 itemEvidence.append(ProductionSingleSessionMediaRestorationItemEvidence(
                     id: item.id,
                     filename: filename,
                     status: .restored,
                     checksumVerifiedBeforeAcceptance: true,
-                    candidateLocalPathPresent: FileManager.default.fileExists(atPath: targetURL.path),
+                    candidateLocalPathPresent: packageCandidateFileStore.exists(at: targetURL),
                     originalExistedBefore: originalExistedBefore,
                     originalPreserved: originalPreserved(path: originalURL.path, before: originalFingerprintsBefore),
                     failureReason: nil
@@ -29964,9 +29967,9 @@ final class AppState: ObservableObject {
                 blockers.append("unsafe_created_candidate_file")
                 continue
             }
-            guard FileManager.default.fileExists(atPath: filePath) else { continue }
+            guard packageCandidateFileStore.exists(at: URL(fileURLWithPath: filePath)) else { continue }
             do {
-                try FileManager.default.removeItem(atPath: filePath)
+                try packageCandidateFileStore.remove(at: URL(fileURLWithPath: filePath))
             } catch {
                 blockers.append(Self.diagnosticsPreviewText(error.localizedDescription, maxLength: 160) ?? "candidate_file_remove_failed")
             }
@@ -29977,11 +29980,12 @@ final class AppState: ObservableObject {
                 blockers.append("unsafe_created_candidate_directory")
                 continue
             }
-            guard FileManager.default.fileExists(atPath: directoryPath) else { continue }
-            let contents = (try? FileManager.default.contentsOfDirectory(atPath: directoryPath)) ?? []
+            let directoryURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
+            guard packageCandidateFileStore.exists(at: directoryURL) else { continue }
+            let contents = packageCandidateFileStore.contents(at: directoryURL)
             guard contents.isEmpty else { continue }
             do {
-                try FileManager.default.removeItem(atPath: directoryPath)
+                try packageCandidateFileStore.remove(at: directoryURL)
                 if directoryPath == candidateDirectory.path {
                     removedCandidateDirectory = true
                 }
@@ -29996,7 +30000,7 @@ final class AppState: ObservableObject {
             candidateID: rehearsal.candidateID
         )
         let originalsPreserved = rehearsal.existingOriginalPathsBefore.allSatisfy {
-            FileManager.default.fileExists(atPath: $0)
+            packageCandidateFileStore.exists(at: URL(fileURLWithPath: $0))
         }
         let restoredPreRestorationFixture = restoredFingerprint == rehearsal.preRestorationFixtureFingerprint &&
             originalsPreserved
@@ -30229,7 +30233,7 @@ final class AppState: ObservableObject {
                 overlayComparison: candidateEvidence.comparison
             )
             let candidateDirectoryRemoved = mediaRestoration.candidateDirectoryPath.map {
-                !FileManager.default.fileExists(atPath: $0)
+                !packageCandidateFileStore.exists(at: URL(fileURLWithPath: $0))
             } ?? false
             let preFingerprint = mediaRollback.preRestorationFixtureFingerprint ?? mediaRestoration.preRestorationFixtureFingerprint ?? "missing_pre_restoration_fingerprint"
             let restoredFingerprint = mediaRollback.restoredFixtureFingerprint ?? "missing_restored_fingerprint"
