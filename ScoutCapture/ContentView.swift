@@ -1234,15 +1234,10 @@ struct ContentView: View {
             return candidate.resolution
         }
 
-        let fallbackReference = (
-            observation.linkedShotID.flatMap { linkedID in
-                observation.shots.first(where: { $0.id == linkedID })
-            } ??
-            observation.shots.sorted { $0.capturedAt > $1.capturedAt }.first
-        )?
-        .imageLocalIdentifier?
-        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !fallbackReference.isEmpty, ReportAssetPathResolver.fileExists(atPath: fallbackReference) {
+        if let fallbackReference = FlaggedFallbackReferencePolicy().thumbnailPath(
+            for: observation,
+            fileExists: ReportAssetPathResolver.fileExists(atPath:)
+        ) {
             verboseLog("[FlagThumbResolve] matchBy=none target=\(target) chosenShotID=NONE chosenSession=NONE reason=referenceFallback source=reference pathExists=true")
             return GuidedSessionThumbnailResolution(source: .reference, sessionID: nil, path: fallbackReference, exists: true)
         }
@@ -1378,19 +1373,12 @@ struct ContentView: View {
             return candidate.resolution
         }
 
-        let fallbackReference = observation.shots
-            .filter { shot in
-                guard let currentSessionID else { return true }
-                guard observation.updatedInSessionID == currentSessionID || observation.resolvedInSessionID == currentSessionID else {
-                    return true
-                }
-                return !activeSessionShotIDs.contains(shot.id)
-            }
-            .sorted { $0.capturedAt < $1.capturedAt }
-            .first?
-            .imageLocalIdentifier?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !fallbackReference.isEmpty, ReportAssetPathResolver.fileExists(atPath: fallbackReference) {
+        if let fallbackReference = FlaggedFallbackReferencePolicy().issueReferencePath(
+            for: observation,
+            currentSessionID: currentSessionID,
+            currentSessionShotIDs: activeSessionShotIDs,
+            fileExists: ReportAssetPathResolver.fileExists(atPath:)
+        ) {
             return GuidedSessionThumbnailResolution(
                 source: .reference,
                 sessionID: nil,
