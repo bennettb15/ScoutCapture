@@ -23671,14 +23671,15 @@ private struct DebugToolsView: View {
                         ) {
                             let reportURL = appState.debugLegacyMigrationSummaryReportURL()
 
-                            guard FileManager.default.fileExists(atPath: reportURL.path) else {
+                            let fileInspector = appState.makeDiagnosticFileInspector()
+                            guard fileInspector.fileExists(reportURL) else {
                                 migrationPreflightErrorMessage = "Preflight report not found at: \(reportURL.path)"
                                 showMigrationPreflightError = true
                                 return
                             }
 
                             do {
-                                preflightReportText = try String(contentsOf: reportURL, encoding: .utf8)
+                                preflightReportText = try fileInspector.readText(reportURL)
                                 showPreflightReportSheet = true
                             } catch {
                                 migrationPreflightErrorMessage = "Unable to open preflight report: \(error.localizedDescription)"
@@ -24546,25 +24547,17 @@ private struct DebugToolsView: View {
         }
 
         let url = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
-        let fm = FileManager.default
-        let exists = fm.fileExists(atPath: url.path)
-        let sizeBytes: Int = {
-            guard exists,
-                  let attrs = try? fm.attributesOfItem(atPath: url.path),
-                  let size = attrs[.size] as? NSNumber else { return 0 }
-            return size.intValue
-        }()
+        let snapshot = appState.makeDiagnosticFileInspector().inspect(url)
 
         print("Expected session.json path: \(url.path)")
-        print("File exists: \(exists ? "YES" : "NO")")
-        print("File size bytes: \(sizeBytes)")
+        print("File exists: \(snapshot.exists ? "YES" : "NO")")
+        print("File size bytes: \(snapshot.sizeBytes)")
 
-        guard exists, let data = try? Data(contentsOf: url) else {
+        guard let raw = snapshot.rawText else {
             print("Unable to read session.json data.")
             return
         }
 
-        let raw = String(data: data, encoding: .utf8) ?? ""
         print("Raw contains \"\\\"shotKey\\\"\": \(raw.contains("\"shotKey\"") ? "YES" : "NO")")
         print("Raw contains \"\\\"originalRelativePath\\\"\": \(raw.contains("\"originalRelativePath\"") ? "YES" : "NO")")
 
@@ -24589,24 +24582,16 @@ private struct DebugToolsView: View {
         }
 
         let url = appState.debugSessionJSONURL(propertyID: propertyID, sessionID: sessionID)
-        let fm = FileManager.default
-        let exists = fm.fileExists(atPath: url.path)
-        let sizeBytes: Int = {
-            guard exists,
-                  let attrs = try? fm.attributesOfItem(atPath: url.path),
-                  let size = attrs[.size] as? NSNumber else { return 0 }
-            return size.intValue
-        }()
+        let snapshot = appState.makeDiagnosticFileInspector().inspect(url)
         print("Export session.json path source: \(url.path)")
-        print("Export source exists: \(exists ? "YES" : "NO")")
-        print("Export source size bytes: \(sizeBytes)")
+        print("Export source exists: \(snapshot.exists ? "YES" : "NO")")
+        print("Export source size bytes: \(snapshot.sizeBytes)")
 
-        guard exists, let data = try? Data(contentsOf: url) else {
+        guard let raw = snapshot.rawText else {
             print("Export source read failed.")
             return
         }
 
-        let raw = String(data: data, encoding: .utf8) ?? ""
         print("Export raw contains \"shotKey\": \(raw.contains("\"shotKey\"") ? "YES" : "NO")")
         print("Export raw contains \"originalRelativePath\": \(raw.contains("\"originalRelativePath\"") ? "YES" : "NO")")
 
