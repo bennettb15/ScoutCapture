@@ -5273,7 +5273,10 @@ extension ContentView {
 
         guard let issueID = armedUpdateObservationID ?? resolutionTargetObservation?.id,
               let propertyID = appState.selectedPropertyID,
-              let observation = appState.localObservations(propertyID: propertyID).first(where: { $0.id == issueID }) else {
+              let observation = IssueViewerObservationUseCase(reader: appState).find(
+                propertyID: propertyID,
+                issueID: issueID
+              ) else {
             return nil
         }
 
@@ -5297,7 +5300,10 @@ extension ContentView {
         }
         if let issueID = armedUpdateObservationID ?? resolutionTargetObservation?.id,
            let propertyID = appState.selectedPropertyID,
-           let observation = appState.localObservations(propertyID: propertyID).first(where: { $0.id == issueID }) {
+           let observation = IssueViewerObservationUseCase(reader: appState).find(
+               propertyID: propertyID,
+               issueID: issueID
+           ) {
             return Self.conciseContextLabel(
                 building: observation.building,
                 elevation: observation.targetElevation,
@@ -5313,7 +5319,10 @@ extension ContentView {
         var metadataSessionID: UUID? = appState.currentSession?.id
         if let issueID = armedUpdateObservationID ?? resolutionTargetObservation?.id,
            let propertyID = appState.selectedPropertyID,
-           let observation = appState.localObservations(propertyID: propertyID).first(where: { $0.id == issueID }) {
+           let observation = IssueViewerObservationUseCase(reader: appState).find(
+               propertyID: propertyID,
+               issueID: issueID
+           ) {
             metadataPropertyID = observation.propertyID
             metadataSessionID = flaggedMetadataSessionID(for: observation, isCaptured: isCaptured)
         }
