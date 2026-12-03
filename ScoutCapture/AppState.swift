@@ -20146,7 +20146,8 @@ final class AppState: ObservableObject {
         let backupContext = missingOriginalICloudBackupContext(
             shot: shot,
             propertyID: propertyID,
-            sessionID: sessionID
+            sessionID: sessionID,
+            fileInspector: fileInspector
         )
         let storageBucketPresent = trimmedNonEmpty(shot.storageBucket) != nil
         let storagePathPresent = trimmedNonEmpty(shot.storagePath) != nil
@@ -20331,7 +20332,8 @@ final class AppState: ObservableObject {
     private static func missingOriginalICloudBackupContext(
         shot: ShotMetadata,
         propertyID: UUID,
-        sessionID: UUID
+        sessionID: UUID,
+        fileInspector: any DiagnosticFileInspecting
     ) -> [String: String] {
         guard let backupRoot = StorageRoot.cloudBackupRootURL() else {
             return [
@@ -20343,8 +20345,7 @@ final class AppState: ObservableObject {
         }
         let latest = backupRoot.appendingPathComponent("latest", isDirectory: true)
         let manifestURL = latest.appendingPathComponent("manifest.json", isDirectory: false)
-        guard FileManager.default.fileExists(atPath: manifestURL.path),
-              let data = try? Data(contentsOf: manifestURL) else {
+        guard let data = fileInspector.readDataIfPresent(manifestURL) else {
             return [
                 "icloud_backup_manifest_available": "false",
                 "icloud_backup_manifest_logical_path_hit": "false",
@@ -20379,7 +20380,7 @@ final class AppState: ObservableObject {
         let blobHit = matchingRecords.contains { record in
             guard let contentRelativePath = record.contentRelativePath else { return false }
             let blobURL = latest.appendingPathComponent(contentRelativePath, isDirectory: false)
-            return FileManager.default.fileExists(atPath: blobURL.path)
+            return fileInspector.fileExists(blobURL)
         }
         return [
             "icloud_backup_manifest_available": "true",

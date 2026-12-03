@@ -3,6 +3,7 @@ import XCTest
 
 private struct StubDiagnosticFileInspector: DiagnosticFileInspecting {
     func fileExists(_ url: URL) -> Bool { true }
+    func readDataIfPresent(_ url: URL) -> Data? { Data("stub".utf8) }
     func inspect(_ url: URL) -> DiagnosticFileSnapshot {
         DiagnosticFileSnapshot(exists: true, sizeBytes: 7, rawText: "stub")
     }
@@ -22,8 +23,10 @@ final class DiagnosticFileInspectorTests: XCTestCase {
         let inspector = LocalDiagnosticFileInspector()
 
         XCTAssertFalse(inspector.fileExists(missing))
+        XCTAssertNil(inspector.readDataIfPresent(missing))
         XCTAssertNil(inspector.inspect(missing).rawText)
         XCTAssertTrue(inspector.fileExists(file))
+        XCTAssertEqual(inspector.readDataIfPresent(file), Data("{\"shotKey\":1}".utf8))
         XCTAssertEqual(inspector.inspect(file).sizeBytes, 13)
         XCTAssertEqual(inspector.inspect(file).rawText, "{\"shotKey\":1}")
         XCTAssertEqual(try inspector.readText(file), "{\"shotKey\":1}")

@@ -9,6 +9,7 @@ struct DiagnosticFileSnapshot {
 /// Reads files shown by diagnostic screens without tying those screens to local storage.
 protocol DiagnosticFileInspecting {
     func fileExists(_ url: URL) -> Bool
+    func readDataIfPresent(_ url: URL) -> Data?
     func inspect(_ url: URL) -> DiagnosticFileSnapshot
     func readText(_ url: URL) throws -> String
 }
@@ -16,6 +17,11 @@ protocol DiagnosticFileInspecting {
 struct LocalDiagnosticFileInspector: DiagnosticFileInspecting {
     func fileExists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path)
+    }
+
+    func readDataIfPresent(_ url: URL) -> Data? {
+        guard fileExists(url) else { return nil }
+        return try? Data(contentsOf: url)
     }
 
     func inspect(_ url: URL) -> DiagnosticFileSnapshot {
