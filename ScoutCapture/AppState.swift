@@ -10587,11 +10587,11 @@ final class AppState: ObservableObject {
                         QueuedPropertyMutationPayload.self,
                         from: item.payloadData
                     )
-                    let payload = canonicalQueuedPropertyPayload(
-                        decodedPayload.property,
+                    let payload = OfflinePropertyReplayMapper.canonicalPayload(
+                        from: decodedPayload.property,
                         queueItem: item
                     )
-                    let property = queuedPropertyFromPayload(payload.property, queueItem: item)
+                    let property = OfflinePropertyReplayMapper.property(from: payload.property, queueItem: item)
                     try await performQueuedPropertyRemoteWrite(property: property, payload: payload.property)
                     await reconcilePropertyShadowWrite(
                         propertyID: property.id,
@@ -10603,7 +10603,7 @@ final class AppState: ObservableObject {
                         QueuedSessionMutationPayload.self,
                         from: item.payloadData
                     )
-                    let property = queuedPropertyFromPayload(payload.property, queueItem: item)
+                    let property = OfflinePropertyReplayMapper.property(from: payload.property, queueItem: item)
                     let session = queuedSessionFromPayload(payload, queueItem: item)
                     let metadata = queuedSessionMetadataFromPayload(payload, session: session)
                     try await performQueuedSessionRemoteWrite(
@@ -32107,53 +32107,6 @@ final class AppState: ObservableObject {
             recordShadowWriteDiagnostics(entity: .session, succeeded: false, error: error)
             throw error
         }
-    }
-
-    private func queuedPropertyFromPayload(
-        _ payload: SupabasePropertyPayload,
-        queueItem: OfflineQueuedMutation
-    ) -> Property {
-        return Property(
-            id: payload.id,
-            orgId: queueItem.organizationID,
-            folderId: nil,
-            captureProfile: CaptureProfile(storedValue: payload.captureProfile),
-            clientName: nil,
-            clientPhone: nil,
-            clientEmail: nil,
-            name: payload.name,
-            address: payload.addressLine1,
-            street: payload.addressLine1,
-            city: payload.city,
-            state: payload.state,
-            zip: payload.postalCode,
-            baselineSessionID: nil,
-            isArchived: payload.isArchived,
-            createdAt: queueItem.createdAt,
-            updatedAt: queueItem.updatedAt
-        )
-    }
-
-    private func canonicalQueuedPropertyPayload(
-        _ payload: SupabasePropertyPayload,
-        queueItem: OfflineQueuedMutation
-    ) -> QueuedPropertyMutationPayload {
-        QueuedPropertyMutationPayload(
-            property: SupabasePropertyPayload(
-                id: queueItem.entityID,
-                orgID: queueItem.organizationID,
-                captureProfile: payload.captureProfile,
-                clientName: payload.clientName,
-                clientEmail: payload.clientEmail,
-                clientPhone: payload.clientPhone,
-                name: payload.name,
-                addressLine1: payload.addressLine1,
-                city: payload.city,
-                state: payload.state,
-                postalCode: payload.postalCode,
-                isArchived: payload.isArchived
-            )
-        )
     }
 
     private func queuedSessionFromPayload(
