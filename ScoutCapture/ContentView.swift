@@ -8547,48 +8547,38 @@ extension ContentView {
         guard let shot = pendingFlaggedDecisionShot else { return }
 
         do {
-            let observations = try appState.cameraObservations(propertyID: propertyID)
-            guard let existing = observations.first(where: { $0.id == targetID }) else {
-                finalizeArmedIssueCaptureAfterDecision()
-                return
-            }
-            guard existing.status != .resolutionRequired else {
-                finalizeArmedIssueCaptureAfterDecision()
-                refreshActiveIssues()
-                return
-            }
-
-            let updated = FlaggedFollowUpUpdatePolicy().updatedObservation(
-                from: existing,
+            let outcome = try FlaggedFollowUpUpdateUseCase(reader: appState, store: appState).execute(
+                propertyID: propertyID,
+                targetID: targetID,
                 shot: shot,
                 sessionID: sessionID,
                 building: selectedBuilding,
                 elevation: elevation,
                 detailType: currentDetailType,
                 defaultPriority: Self.flaggedPriorityOrDefault(selectedPriority),
-                defaultTrade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
+                trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
                 isRetake: retakeContext != nil
             )
-
-            let persisted = try FlaggedObservationFollowUpUseCase(store: appState).persist(
-                updated,
-                propertyID: propertyID,
-                sessionID: sessionID,
-                shotID: shot.id,
-                trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
-                isRetake: retakeContext != nil,
-                syncReason: "flagged_issue_updated"
-            )
-            let note = Self.observationCurrentReasonText(updated) ?? ""
-            if note.isEmpty {
-                showFlaggedActionToastNow("Update captured")
-            } else {
-                let preview = String(note.prefix(36))
-                showFlaggedActionToastNow("Update captured: \(preview)")
+            switch outcome {
+            case .missing:
+                finalizeArmedIssueCaptureAfterDecision()
+                return
+            case .resolutionRequired:
+                finalizeArmedIssueCaptureAfterDecision()
+                refreshActiveIssues()
+                return
+            case .saved(let updated):
+                let note = Self.observationCurrentReasonText(updated) ?? ""
+                if note.isEmpty {
+                    showFlaggedActionToastNow("Update captured")
+                } else {
+                    let preview = String(note.prefix(36))
+                    showFlaggedActionToastNow("Update captured: \(preview)")
+                }
+                finalizeArmedIssueCaptureAfterDecision()
+                refreshActiveIssues()
+                refreshGuidedShots()
             }
-            finalizeArmedIssueCaptureAfterDecision()
-            refreshActiveIssues()
-            refreshGuidedShots()
         } catch {
             finalizeArmedIssueCaptureAfterDecision()
         }
