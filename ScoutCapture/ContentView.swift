@@ -7055,14 +7055,13 @@ extension ContentView {
         guard !isGuidedShotCapturedInCurrentSession(guidedShot.shot) else { return }
 
         do {
-            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
-
-            allGuidedShots[idx].skipReason = reason
-            allGuidedShots[idx].skipReasonNote = reason == .other ? otherNote?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-            allGuidedShots[idx].skipSessionID = sessionID
-            allGuidedShots[idx].isCompleted = false
-            allGuidedShots[idx].shot = nil
+            guard try GuidedSkipUseCase(store: appState).markSkipped(
+                guidedShotID: guidedShot.id,
+                propertyID: propertyID,
+                sessionID: sessionID,
+                reason: reason,
+                otherNote: otherNote
+            ) else { return }
 
             if armedGuidedShotID == guidedShot.id {
                 armedGuidedShotID = nil
@@ -7074,7 +7073,6 @@ extension ContentView {
                 showGuidedAlignmentOverlay = false
             }
 
-            _ = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
             refreshGuidedShots()
             guidedThumbnailRefreshToken = UUID()
             refreshSessionActionsSummaryIfVisible()
@@ -7086,12 +7084,11 @@ extension ContentView {
     private func undoGuidedShotSkip(_ guidedShot: GuidedShot) {
         guard let propertyID = appState.selectedPropertyID else { return }
         do {
-            var allGuidedShots = try appState.cameraGuidedShots(propertyID: propertyID)
-            guard let idx = allGuidedShots.firstIndex(where: { $0.id == guidedShot.id }) else { return }
-            allGuidedShots[idx].skipReason = nil
-            allGuidedShots[idx].skipReasonNote = nil
-            allGuidedShots[idx].skipSessionID = nil
-            _ = try saveNormalizedGuidedShots(allGuidedShots, propertyID: propertyID)
+            guard try GuidedSkipUseCase(store: appState).undoSkip(
+                guidedShotID: guidedShot.id,
+                propertyID: propertyID,
+                sessionID: appState.activeCaptureTarget()?.sessionID
+            ) else { return }
             refreshGuidedShots()
             guidedThumbnailRefreshToken = UUID()
             refreshSessionActionsSummaryIfVisible()
