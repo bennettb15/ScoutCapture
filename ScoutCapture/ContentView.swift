@@ -8912,36 +8912,14 @@ extension ContentView {
         let sessionID = captureTarget.sessionID
 
         do {
-            guard let existing = try CameraIssueLookupUseCase(reader: appState).find(
+            guard try ResolutionRequiredCaptureUseCase(reader: appState, store: appState).confirm(
                 propertyID: propertyID,
-                issueID: target.id
-            ) else { return }
-
-            let updated = ResolutionRequiredCapturePolicy().updatedObservation(
-                from: existing,
+                issueID: target.id,
                 shot: shot,
                 sessionID: sessionID,
-                photoReference: resolutionCapturedPhotoRef
-            )
-            let persisted = try appState.cameraUpdateObservation(updated)
-            do {
-                try appState.cameraSyncFlaggedObservationToSessionMetadata(
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    observation: persisted,
-                    shotID: shot.id,
-                    trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions),
-                    activeCaptureKind: "follow_up_capture"
-                )
-                appState.scheduleShotMetadataSupabaseWriteIfNeeded(
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    shotID: shot.id,
-                    reason: "flagged_issue_resolved"
-                )
-            } catch {
-                // Keep resolution capture resilient; the observation itself has already been saved.
-            }
+                photoReference: resolutionCapturedPhotoRef,
+                trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions)
+            ) != nil else { return }
 
             resolutionTargetObservation = nil
             resetResolutionCapturePreview()
