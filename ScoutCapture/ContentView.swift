@@ -6941,153 +6941,19 @@ extension ContentView {
         activeFlaggedObservations: [Observation]? = nil,
         suppressionEvidence: LocalConflictRules.ActiveFlaggedGuidedSuppressionEvidence? = nil
     ) -> [GuidedShot] {
-        if let existing = try? appState.cameraGuidedShots(propertyID: propertyID), !existing.isEmpty {
-            let normalized = GuidedAnglePolicy.normalizedWithStableAngles(existing)
-            let observations = activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
-            let evidence = suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
-                propertyID: propertyID,
-                observations: observations
-            )
-            let persisted = persistableGuidedShotsAfterActiveFlaggedSuppression(
-                normalized,
-                activeFlaggedObservations: observations,
-                suppressionEvidence: evidence
-            )
-            if persisted != existing {
-                try? appState.cameraSaveGuidedShots(persisted, propertyID: propertyID)
-            }
-            let scoped = guidedShotsScopedToCurrentSession(
-                persisted,
-                propertyID: propertyID,
-                sessionID: sessionID
-            )
-            let visible = visibleGuidedShots(
-                from: scoped,
-                activeFlaggedObservations: observations,
-                suppressionEvidence: evidence
-            )
-            syncGuidedShotsToCurrentSessionMetadataIfPersisted(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                guidedShots: visible
-            )
-            return visible
-        }
-
-        guard let sessionID else {
-            return []
-        }
-        if let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID),
-           let session = (appState.cameraLocalSessions(propertyID: propertyID)
-            .first { $0.id == sessionID } ?? appState.currentSession) {
-            let recovered = GuidedCurrentSessionRecoveryUseCase().recover(
-                from: metadata,
-                session: session,
-                sessionFolderURL: appState.cameraSessionFolderURL(propertyID: propertyID, sessionID: sessionID)
-            )
-            if !recovered.isEmpty {
-                let normalized = GuidedAnglePolicy.normalizedWithStableAngles(recovered)
-                let observations = activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
-                let evidence = suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
-                    propertyID: propertyID,
-                    observations: observations
-                )
-                let visible = visibleGuidedShots(
-                    from: normalized,
-                    activeFlaggedObservations: observations,
-                    suppressionEvidence: evidence
-                )
-                try? appState.cameraSaveGuidedShots(
-                    persistableGuidedShotsAfterActiveFlaggedSuppression(
-                        normalized,
-                        activeFlaggedObservations: observations,
-                        suppressionEvidence: evidence
-                    ),
-                    propertyID: propertyID
-                )
-                syncGuidedShotsToCurrentSessionMetadataIfPersisted(
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    guidedShots: visible
-                )
-                print("[GuidedSeed] session=\(sessionID.uuidString) recoveredCount=\(normalized.count) source=current_session_metadata")
-                return visible
-            }
-        }
-        guard baselineState.hasBaseline, let baselineSessionID = baselineState.baselineSessionID else {
-            print("[GuidedSeed] session=\(sessionID.uuidString) seededCount=0")
-            return []
-        }
-
-        guard let baselineMetadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: baselineSessionID) else {
-            print("[GuidedSeed] session=\(sessionID.uuidString) seededCount=0")
-            return []
-        }
-
-        let seeded = GuidedBaselineSeedUseCase(fileChecker: appState).seed(
-            from: baselineMetadata.shots,
-            sessionFolderURL: appState.cameraSessionFolderURL(
-                propertyID: propertyID, sessionID: baselineSessionID
-            )
-        )
-
-        let normalizedSeeded = GuidedAnglePolicy.normalizedWithStableAngles(seeded)
-        if !normalizedSeeded.isEmpty {
-            let observations = activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
-            let evidence = suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
-                propertyID: propertyID,
-                observations: observations
-            )
-            let visible = visibleGuidedShots(
-                from: normalizedSeeded,
-                activeFlaggedObservations: observations,
-                suppressionEvidence: evidence
-            )
-            try? appState.cameraSaveGuidedShots(
-                persistableGuidedShotsAfterActiveFlaggedSuppression(
-                    normalizedSeeded,
-                    activeFlaggedObservations: observations,
-                    suppressionEvidence: evidence
-                ),
-                propertyID: propertyID
-            )
-            syncGuidedShotsToCurrentSessionMetadataIfPersisted(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                guidedShots: visible
-            )
-        }
-        let observations = activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
-        let evidence = suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
+        GuidedChecklistLoadUseCase(store: appState).load(
             propertyID: propertyID,
-            observations: observations
-        )
-        let visible = visibleGuidedShots(
-            from: normalizedSeeded,
-            activeFlaggedObservations: observations,
-            suppressionEvidence: evidence
-        )
-        print("[GuidedSeed] session=\(sessionID.uuidString) seededCount=\(visible.count)")
-        return visible
-    }
-
-    private func guidedShotsScopedToCurrentSession(
-        _ guidedShots: [GuidedShot],
-        propertyID: UUID,
-        sessionID: UUID?
-    ) -> [GuidedShot] {
-        let session = sessionID.flatMap { id in
-            appState.cameraLocalSessions(propertyID: propertyID).first { $0.id == id }
-                ?? appState.currentSession
-        }
-        let metadata = sessionID.flatMap { id in
-            try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: id)
-        }
-        return GuidedCurrentSessionScopePolicy().scope(
-            guidedShots,
             sessionID: sessionID,
-            session: session,
-            metadata: metadata,
+            baselineSessionID: baselineState.baselineSessionID,
+            hasBaseline: baselineState.hasBaseline,
+            activeObservations: {
+                activeFlaggedObservations ?? activeFlaggedObservationsForGuidedSuppression(propertyID: propertyID)
+            },
+            suppressionEvidence: { observations in
+                suppressionEvidence ?? activeFlaggedGuidedSuppressionEvidence(
+                    propertyID: propertyID, observations: observations
+                )
+            },
             photoAvailable: { ReportAssetPathResolver.reportAsset(from: $0) != nil }
         )
     }
