@@ -2,6 +2,8 @@ import Foundation
 
 /// Deletes only owned draft folders and prunes old incomplete temp captures.
 protocol FastRuntimeDraftStorageCleaning {
+    func exists(at root: URL) -> Bool
+    @discardableResult func removeRootIfPresent(at root: URL) throws -> Bool
     func removeCompletionRoots(storageRoot: URL?, summary: FastRuntimeSavedDraftSummary?,
                                context: ActiveCaptureContext, draftsRoot: URL?, tempRoot: URL) -> Int
     func pruneStaleTempRoots(at root: URL, now: Date, excludingSessionID: UUID?,
@@ -10,6 +12,17 @@ protocol FastRuntimeDraftStorageCleaning {
 
 struct FileFastRuntimeDraftStorageCleaner: FastRuntimeDraftStorageCleaning {
     var fileManager: FileManager = .default
+
+    func exists(at root: URL) -> Bool {
+        fileManager.fileExists(atPath: root.path)
+    }
+
+    @discardableResult
+    func removeRootIfPresent(at root: URL) throws -> Bool {
+        guard exists(at: root) else { return false }
+        try fileManager.removeItem(at: root)
+        return true
+    }
 
     func removeCompletionRoots(storageRoot: URL?, summary: FastRuntimeSavedDraftSummary?,
                                context: ActiveCaptureContext, draftsRoot: URL?, tempRoot: URL) -> Int {

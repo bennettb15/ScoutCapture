@@ -2,6 +2,23 @@ import XCTest
 @testable import ScoutCapture
 
 final class FastRuntimeDraftStorageCleanerTests: XCTestCase {
+    func testPrototypeRootRemovalHandlesMissingRootAndLeavesSibling() throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("PrototypeCleanup-\(UUID().uuidString)", isDirectory: true)
+        let draft = root.appendingPathComponent("draft", isDirectory: true)
+        let sibling = root.appendingPathComponent("sibling", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: draft, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+
+        let cleaner = FileFastRuntimeDraftStorageCleaner()
+        XCTAssertTrue(cleaner.exists(at: draft))
+        XCTAssertTrue(try cleaner.removeRootIfPresent(at: draft))
+        XCTAssertFalse(cleaner.exists(at: draft))
+        XCTAssertFalse(try cleaner.removeRootIfPresent(at: draft))
+        XCTAssertTrue(cleaner.exists(at: sibling))
+    }
+
     private func context(propertyID: UUID, sessionID: UUID) -> ActiveCaptureContext {
         ActiveCaptureContext(
             sessionID: sessionID, propertyID: propertyID, orgID: UUID(),

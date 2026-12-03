@@ -42900,7 +42900,7 @@ final class AppState: ObservableObject {
                 fastRuntimeDraftsByPropertyID = nextDrafts
                 draftPath = summary.draftRootPath
             } else if let tempStorageRoot {
-                _ = try? Self.removeFastRuntimePrototypeStorage(at: tempStorageRoot)
+                _ = try? removeFastRuntimePrototypeStorage(at: tempStorageRoot)
             }
             return FastRuntimePrototypeCloseResult(
                 propertyID: context.propertyID,
@@ -43022,7 +43022,7 @@ final class AppState: ObservableObject {
             var cleanupMilliseconds: Double?
             if let tempStorageRoot {
                 let cleanupStartedAt = Date()
-                tempDiscarded = (try? Self.removeFastRuntimePrototypeStorage(at: tempStorageRoot)) != nil
+                tempDiscarded = (try? removeFastRuntimePrototypeStorage(at: tempStorageRoot)) != nil
                 cleanupMilliseconds = Date().timeIntervalSince(cleanupStartedAt) * 1_000
             }
 
@@ -47312,7 +47312,8 @@ final class AppState: ObservableObject {
 
         let deleteResult = Self.deleteFastRuntimePrototypeStorageRoots(
             indexStore: fastRuntimeDraftIndexStore,
-            contextStore: fastRuntimeCaptureContextStore
+            contextStore: fastRuntimeCaptureContextStore,
+            storageCleaner: fastRuntimeDraftStorageCleaner
         )
         fastRuntimeDraftsByPropertyID = [:]
 
@@ -47431,13 +47432,13 @@ final class AppState: ObservableObject {
 
     private static func deleteFastRuntimePrototypeStorageRoots(
         indexStore: any FastRuntimeDraftIndexStoring,
-        contextStore: any FastRuntimeCaptureContextStoring
+        contextStore: any FastRuntimeCaptureContextStoring,
+        storageCleaner: any FastRuntimeDraftStorageCleaning
     ) -> (
         indexDeleted: Bool,
         draftFolderDeleted: Bool,
         tempFoldersDeletedCount: Int
     ) {
-        let fileManager = FileManager.default
         var indexDeleted = false
         var draftFolderDeleted = false
         var tempFoldersDeletedCount = 0
@@ -47445,14 +47446,14 @@ final class AppState: ObservableObject {
         indexDeleted = indexStore.delete()
 
         if let draftsRoot = try? fastRuntimeDraftsRootURL(),
-           fileManager.fileExists(atPath: draftsRoot.path) {
-            draftFolderDeleted = (try? fileManager.removeItem(at: draftsRoot)) != nil
+           storageCleaner.exists(at: draftsRoot) {
+            draftFolderDeleted = (try? storageCleaner.removeRootIfPresent(at: draftsRoot)) == true
         }
 
         let tempRoot = fastRuntimePrototypeTempRootURL()
-        if fileManager.fileExists(atPath: tempRoot.path) {
+        if storageCleaner.exists(at: tempRoot) {
             tempFoldersDeletedCount = contextStore.countContextFiles(at: tempRoot)
-            try? fileManager.removeItem(at: tempRoot)
+            try? storageCleaner.removeRootIfPresent(at: tempRoot)
         }
 
         return (indexDeleted, draftFolderDeleted, tempFoldersDeletedCount)
@@ -47489,9 +47490,8 @@ final class AppState: ObservableObject {
         )
     }
 
-    private static func removeFastRuntimePrototypeStorage(at root: URL) throws {
-        guard FileManager.default.fileExists(atPath: root.path) else { return }
-        try FileManager.default.removeItem(at: root)
+    private func removeFastRuntimePrototypeStorage(at root: URL) throws {
+        try fastRuntimeDraftStorageCleaner.removeRootIfPresent(at: root)
     }
 
     private static func stableFastRuntimeDraftRoot(context: ActiveCaptureContext) throws -> URL {
