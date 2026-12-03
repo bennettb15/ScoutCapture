@@ -36863,16 +36863,13 @@ final class AppState: ObservableObject {
                         sessionID: session.id,
                         relativePath: trimmedOriginalPath
                     )
-                    let fileExists = resolvedOriginalURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+                    let fileExists = resolvedOriginalURL.map { operationalOriginalFileReader.exists(at: $0) } ?? false
 
                     var checksumSHA256: String?
                     var fileSizeBytes: Int64?
                     if let resolvedOriginalURL, fileExists {
-                        if let attributes = try? FileManager.default.attributesOfItem(atPath: resolvedOriginalURL.path),
-                           let fileSize = attributes[.size] as? NSNumber {
-                            fileSizeBytes = fileSize.int64Value
-                        }
-                        if let data = try? Data(contentsOf: resolvedOriginalURL, options: [.mappedIfSafe]) {
+                        fileSizeBytes = operationalOriginalFileReader.byteSizeIfPresent(at: resolvedOriginalURL)
+                        if let data = try? operationalOriginalFileReader.loadMapped(at: resolvedOriginalURL) {
                             checksumSHA256 = sha256Hex(for: data)
                         }
                     }
