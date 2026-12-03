@@ -725,21 +725,6 @@ struct ContentView: View {
         return loaded
     }
 
-    private func guidedHistoricalRelativePathCandidates(for shot: ShotMetadata) -> [String] {
-        let existing = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !existing.isEmpty {
-            return [existing]
-        }
-        let originalFilename = shot.originalFilename.trimmingCharacters(in: .whitespacesAndNewlines)
-        if originalFilename.isEmpty {
-            return [
-                "Originals/\(OriginalPhotoFormat.defaultFilename(for: shot.shotID))",
-                "Originals/\(OriginalPhotoFormat.legacyHEICFilename(for: shot.shotID))"
-            ]
-        }
-        return ["Originals/\(originalFilename)"]
-    }
-
     private func guidedHistoricalResolvedSessionImagePath(
         for shot: ShotMetadata,
         propertyID: UUID,
@@ -755,7 +740,7 @@ struct ContentView: View {
             return resolved
         }
 
-        let fallbackRelativePaths = guidedHistoricalRelativePathCandidates(for: shot)
+        let fallbackRelativePaths = OriginalPhotoPathCandidates().relativePaths(for: shot)
         guard let primaryFallbackRelativePath = fallbackRelativePaths.first, !primaryFallbackRelativePath.isEmpty else {
             return resolved
         }
@@ -1124,21 +1109,6 @@ struct ContentView: View {
             .first
     }
 
-    private func flaggedHistoricalRelativePathCandidates(for shot: ShotMetadata) -> [String] {
-        let existing = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !existing.isEmpty {
-            return [existing]
-        }
-        let originalFilename = shot.originalFilename.trimmingCharacters(in: .whitespacesAndNewlines)
-        if originalFilename.isEmpty {
-            return [
-                "Originals/\(OriginalPhotoFormat.defaultFilename(for: shot.shotID))",
-                "Originals/\(OriginalPhotoFormat.legacyHEICFilename(for: shot.shotID))"
-            ]
-        }
-        return ["Originals/\(originalFilename)"]
-    }
-
     private func flaggedResolvedSessionImagePath(
         for shot: ShotMetadata,
         propertyID: UUID,
@@ -1154,7 +1124,7 @@ struct ContentView: View {
             return resolved
         }
 
-        let fallbackRelativePaths = flaggedHistoricalRelativePathCandidates(for: shot)
+        let fallbackRelativePaths = OriginalPhotoPathCandidates().relativePaths(for: shot)
         guard let primaryFallbackRelativePath = fallbackRelativePaths.first, !primaryFallbackRelativePath.isEmpty else {
             return resolved
         }

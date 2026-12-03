@@ -102,7 +102,7 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
                 }
                 .first
             guard let match else { continue }
-            for relative in relativePathCandidates(for: match) {
+            for relative in OriginalPhotoPathCandidates().relativePaths(for: match) {
                 if let resolved = sources.files.resolveSessionRelativeFileURL(
                     propertyID: propertyID,
                     sessionID: session.id,
@@ -148,17 +148,6 @@ struct LocalFastLaneHistoricalReferenceResolver: FastLaneHistoricalReferenceReso
                 belongsToCurrentSession: belongsToCurrentSession
             )
         }.first
-    }
-
-    private func relativePathCandidates(for shot: ShotMetadata) -> [String] {
-        let relative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !relative.isEmpty { return [relative] }
-        let filename = shot.originalFilename.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !filename.isEmpty { return ["Originals/\(filename)"] }
-        return [
-            "Originals/\(OriginalPhotoFormat.defaultFilename(for: shot.shotID))",
-            "Originals/\(OriginalPhotoFormat.legacyHEICFilename(for: shot.shotID))"
-        ]
     }
 
     private func trimmedNonEmpty(_ value: String?) -> String? {
