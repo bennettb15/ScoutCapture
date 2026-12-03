@@ -131,20 +131,14 @@ private enum ChecklistArea: String, CaseIterable, Identifiable {
         }
     }
 
-    static func saved(for list: String, sessionID: UUID?) -> Self {
+    static func saved(for list: String, sessionID: UUID?, store: any ChecklistAreaPreferenceStoring) -> Self {
         guard let sessionID else { return .all }
-        let key = "ScoutCapture.checklistArea.\(list).\(sessionID.uuidString)"
-        return Self(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .all
+        return Self(rawValue: store.load(list: list, sessionID: sessionID) ?? "") ?? .all
     }
 
-    func save(for list: String, sessionID: UUID?) {
+    func save(for list: String, sessionID: UUID?, store: any ChecklistAreaPreferenceStoring) {
         guard let sessionID else { return }
-        let key = "ScoutCapture.checklistArea.\(list).\(sessionID.uuidString)"
-        if self == .all {
-            UserDefaults.standard.removeObject(forKey: key)
-        } else {
-            UserDefaults.standard.set(rawValue, forKey: key)
-        }
+        store.save(self == .all ? nil : rawValue, list: list, sessionID: sessionID)
     }
 }
 
@@ -602,6 +596,7 @@ struct GuidedChecklistOverlay: View {
     var isHydrating: Bool = false
     var compactContextAngle: Bool = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.checklistAreaPreferenceStore) private var areaPreferenceStore
     private var theme: ContentView.SheetControlTheme { .forScheme(colorScheme) }
     let onClose: () -> Void
     let onSelectGuided: (GuidedShot) -> Void
@@ -830,7 +825,7 @@ struct GuidedChecklistOverlay: View {
                     .padding(.bottom, 4)
                     ChecklistAreaFilter(selection: selectedArea, remainingCounts: remainingCounts) { area in
                         selectedArea = area
-                        area.save(for: "guided", sessionID: currentSessionID)
+                        area.save(for: "guided", sessionID: currentSessionID, store: areaPreferenceStore)
                     }
                     }
                 }
@@ -1010,12 +1005,12 @@ struct GuidedChecklistOverlay: View {
             .position(x: w * 0.5, y: h * 0.5)
             .statusBarHidden(isLandscape)
             .onAppear {
-                selectedArea = .saved(for: "guided", sessionID: currentSessionID)
+                selectedArea = .saved(for: "guided", sessionID: currentSessionID, store: areaPreferenceStore)
                 UIDevice.current.beginGeneratingDeviceOrientationNotifications()
                 refreshOrientation()
             }
             .onChange(of: currentSessionID) { _, newID in
-                selectedArea = .saved(for: "guided", sessionID: newID)
+                selectedArea = .saved(for: "guided", sessionID: newID, store: areaPreferenceStore)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
                 refreshOrientation()
@@ -1954,6 +1949,7 @@ struct ActiveIssuesSheet: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.checklistAreaPreferenceStore) private var areaPreferenceStore
     let mode: Mode
     let observations: [Observation]
     let isHydrating: Bool
@@ -2207,7 +2203,7 @@ struct ActiveIssuesSheet: View {
                     if mode == .activeIssues {
                         ChecklistAreaFilter(selection: selectedArea, remainingCounts: issueRemainingCounts) { area in
                             selectedArea = area
-                            area.save(for: "flagged", sessionID: currentSessionID)
+                            area.save(for: "flagged", sessionID: currentSessionID, store: areaPreferenceStore)
                         }
                     }
                     }
@@ -2288,12 +2284,12 @@ struct ActiveIssuesSheet: View {
             .position(x: w * 0.5, y: h * 0.5)
             .statusBarHidden(isLandscape)
             .onAppear {
-                selectedArea = .saved(for: "flagged", sessionID: currentSessionID)
+                selectedArea = .saved(for: "flagged", sessionID: currentSessionID, store: areaPreferenceStore)
                 UIDevice.current.beginGeneratingDeviceOrientationNotifications()
                 refreshOrientation()
             }
             .onChange(of: currentSessionID) { _, newID in
-                selectedArea = .saved(for: "flagged", sessionID: newID)
+                selectedArea = .saved(for: "flagged", sessionID: newID, store: areaPreferenceStore)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
                 refreshOrientation()
