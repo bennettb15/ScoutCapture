@@ -47512,18 +47512,11 @@ final class AppState: ObservableObject {
     }
 
     private static func fastRuntimeDraftsRootURL() throws -> URL {
-        try FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        .appendingPathComponent("ScoutCaptureFastRuntimeDrafts", isDirectory: true)
+        try FastRuntimePrototypeStoragePaths.draftsRootURL()
     }
 
     private static func fastRuntimePrototypeTempRootURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("ScoutCaptureFastRuntimePrototype", isDirectory: true)
+        FastRuntimePrototypeStoragePaths.temporaryRootURL()
     }
 
     func sessionEntryBlock(for status: LightweightPropertyEntryStatus) -> SessionEntryCoordinationBlock? {
