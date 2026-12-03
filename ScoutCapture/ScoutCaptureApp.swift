@@ -4669,7 +4669,7 @@ struct SessionHubView: View {
         }
     }
 
-    private func lockPromptMessage(for block: AppState.SessionEntryCoordinationBlock) -> String {
+    private func lockPromptMessage(for block: CaptureSessionEntryBlock) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
@@ -4923,25 +4923,25 @@ struct SessionHubView: View {
 
     private func fastLaneInitialEntryLockBlock(
         for result: AppState.FastRuntimePrototypeResult
-    ) -> AppState.SessionEntryCoordinationBlock? {
+    ) -> CaptureSessionEntryBlock? {
         if let entryBlock = result.entryBlock {
             return entryBlock
         }
         switch result.entryState {
         case .lockedByOtherUser?:
-            return AppState.SessionEntryCoordinationBlock(
+            return CaptureSessionEntryBlock(
                 ownerDescription: "another signed-in user",
                 lockedAt: nil,
                 blockContext: "occupied"
             )
         case .lockedByCurrentUser?:
-            return AppState.SessionEntryCoordinationBlock(
+            return CaptureSessionEntryBlock(
                 ownerDescription: result.isCurrentDeviceOccupiedClaim ? "this device" : "your account on another device",
                 lockedAt: nil,
                 blockContext: "occupied"
             )
         case .pendingExport?:
-            return AppState.SessionEntryCoordinationBlock(
+            return CaptureSessionEntryBlock(
                 ownerDescription: "another signed-in user",
                 lockedAt: nil,
                 blockContext: "pending_export"
@@ -13176,7 +13176,7 @@ private struct PropertyEntryLockPrompt: Identifiable {
     let id = UUID()
     let propertyID: UUID
     let propertyName: String
-    let block: AppState.SessionEntryCoordinationBlock
+    let block: CaptureSessionEntryBlock
 }
 
 private struct DebugFastRuntimePrototypeView: View {
@@ -23460,7 +23460,7 @@ struct PropertySessionView: View {
     @State private var isCheckingSessionBeforeOpen: Bool = true
     @State private var isCheckingSessionCoordination: Bool = false
     @State private var isAwaitingInitialSessionTypeSelection: Bool = false
-    @State private var sessionEntryBlock: AppState.SessionEntryCoordinationBlock? = nil
+    @State private var sessionEntryBlock: CaptureSessionEntryBlock? = nil
     @State private var pendingExportRecoveryMessage: String? = nil
     @State private var didSchedulePostOpenReferenceReconcile: Bool = false
     @State private var isVerifyingSessionAfterPresentation: Bool = false
@@ -24030,7 +24030,7 @@ struct PropertySessionView: View {
     }
 
     private func primaryBlockedSessionActionTitle(
-        for block: AppState.SessionEntryCoordinationBlock
+        for block: CaptureSessionEntryBlock
     ) -> String {
         if block.blockContext == "pending_export" {
             return isCheckingSessionCoordination ? "Retrying..." : "Retry Export"
@@ -24043,7 +24043,7 @@ struct PropertySessionView: View {
         dismiss()
     }
 
-    private func lockMessage(for block: AppState.SessionEntryCoordinationBlock) -> String {
+    private func lockMessage(for block: CaptureSessionEntryBlock) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short

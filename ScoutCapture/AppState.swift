@@ -3500,21 +3500,7 @@ final class AppState: ObservableObject {
     typealias SessionCoordinationDiff = CaptureSessionCoordinationDiff
     typealias SessionCoordinationConflictReview = CaptureSessionCoordinationConflictReview
 
-    struct SessionEntryCoordinationBlock: Equatable {
-        let ownerDescription: String
-        let lockedAt: Date?
-        let blockContext: String
-
-        init(
-            ownerDescription: String,
-            lockedAt: Date?,
-            blockContext: String = "unknown"
-        ) {
-            self.ownerDescription = ownerDescription
-            self.lockedAt = lockedAt
-            self.blockContext = blockContext
-        }
-    }
+    typealias SessionEntryCoordinationBlock = CaptureSessionEntryBlock
 
     static let coordinationUnavailableLockMessage = "Unable to verify property coordination. Please try again."
 
