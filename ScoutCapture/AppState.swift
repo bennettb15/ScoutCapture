@@ -76,10 +76,7 @@ final class AppState: ObservableObject {
         let message: String?
     }
 
-    struct SessionSnapshotAutoUploadEligibility: Equatable {
-        let allowed: Bool
-        let reason: String
-    }
+    typealias SessionSnapshotAutoUploadEligibility = SnapshotAutoUploadEligibility
 
     struct SessionSnapshotUploadRetryRunSummary: Equatable {
         let didStart: Bool
@@ -14504,50 +14501,29 @@ final class AppState: ObservableObject {
         session: Session,
         orgID: UUID?
     ) -> SessionSnapshotAutoUploadEligibility {
-        guard backendFeatureFlags.sessionSnapshotAutoUploadEnabled else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "auto_upload_disabled")
-        }
-        guard !backendFeatureFlags.sessionSnapshotAutoUploadKillSwitch else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "kill_switch_active")
-        }
-        let productionAutoUploadTargetAllowed =
+        let productionTargetAllowed =
             backendFeatureFlags.sessionSnapshotProductionAutoUploadTargetEnabled &&
             supabaseConfiguration.isExactProductionSnapshotAutoUploadTarget
-        let allowlistRequired = !productionAutoUploadTargetAllowed
-        guard !allowlistRequired || backendFeatureFlags.sessionSnapshotAutoUploadHasAllowlist else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "allowlist_empty")
-        }
-        guard session.status == .completed, session.isSealed, session.deletedAt == nil else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "session_not_completed_sealed")
-        }
-        guard backendFeatureFlags.sessionSnapshotShadowWriteEnabled else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "snapshot_shadow_write_disabled")
-        }
-        guard supabaseConfiguration.isConfigured else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "supabase_config_invalid")
-        }
-        guard supabaseConfiguration.isSessionSnapshotShadowWriteOverrideAllowed || productionAutoUploadTargetAllowed else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "snapshot_target_not_approved")
-        }
-        guard !supabaseConfiguration.isProductionSnapshotValidationManualOnly || productionAutoUploadTargetAllowed else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "production_validation_manual_only")
-        }
-        guard let orgID else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "missing_org_id")
-        }
-        guard !backendFeatureFlags.sessionSnapshotAutoUploadHasAllowlist ||
-            sessionSnapshotAutoUploadAllowlistMatches(propertyID: session.propertyID, orgID: orgID) else {
-            return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "allowlist_no_match")
-        }
-        if requiresAuthentication {
-            guard isAuthenticationReady, authenticatedSupabaseUser != nil else {
-                return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "authentication_not_ready")
-            }
-            guard isOrganizationContextReady, activeOrganizationID == orgID else {
-                return SessionSnapshotAutoUploadEligibility(allowed: false, reason: "active_org_required")
-            }
-        }
-        return SessionSnapshotAutoUploadEligibility(allowed: true, reason: "eligible")
+        return SessionSnapshotAutoUploadPolicy.evaluate(
+            session: session,
+            orgID: orgID,
+            context: .init(
+                autoUploadEnabled: backendFeatureFlags.sessionSnapshotAutoUploadEnabled,
+                killSwitchActive: backendFeatureFlags.sessionSnapshotAutoUploadKillSwitch,
+                productionTargetAllowed: productionTargetAllowed,
+                hasAllowlist: backendFeatureFlags.sessionSnapshotAutoUploadHasAllowlist,
+                allowlistMatches: orgID.map {
+                    sessionSnapshotAutoUploadAllowlistMatches(propertyID: session.propertyID, orgID: $0)
+                } ?? false,
+                shadowWriteEnabled: backendFeatureFlags.sessionSnapshotShadowWriteEnabled,
+                backendConfigured: supabaseConfiguration.isConfigured,
+                targetApproved: supabaseConfiguration.isSessionSnapshotShadowWriteOverrideAllowed || productionTargetAllowed,
+                productionManualOnly: supabaseConfiguration.isProductionSnapshotValidationManualOnly,
+                requiresAuthentication: requiresAuthentication,
+                authenticationReady: isAuthenticationReady && authenticatedSupabaseUser != nil,
+                organizationContextMatches: isOrganizationContextReady && activeOrganizationID == orgID
+            )
+        )
     }
 
     private func logSessionSnapshotAutoUploadEligibilityTrace(
