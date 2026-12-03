@@ -37,6 +37,7 @@ struct LocalRepositoryComposition {
     var portalPunchlistOverlayApplier: any PortalPunchlistOverlayApplying { LocalPortalPunchlistOverlayApplier(store: store) }
     var observationReferenceMerger: any ObservationReferenceMerging { LocalObservationReferenceMerger(store: store) }
     var observationCatalogWriter: any ObservationCatalogWriting { LocalObservationCatalogWriter(store: store) }
+    var observationReopenStore: any ObservationReopenPersisting { LocalObservationReopenStore(store: store) }
     var observationCatalogReader: any ObservationCatalogReading { LocalObservationCatalogReader(store: store) }
     var sessionCatalogReader: any SessionCatalogReading { LocalSessionCatalogReader(store: store) }
     var sessionArchiveReader: any SessionArchiveReading { LocalSessionArchiveReader(store: store) }

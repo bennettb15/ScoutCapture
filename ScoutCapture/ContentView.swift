@@ -3631,7 +3631,6 @@ final class DetailTypesModel: ObservableObject {
 struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
-    private let localStore = LocalStore()
     private let propertyCaptureProfileDefaultsPrefix = "scout.captureProfile.property"
     let onExitToHub: (() -> Void)?
     
@@ -11681,8 +11680,8 @@ extension ContentView {
             if let existingFilename {
                 let trimmed = existingFilename.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
-                    let existingPath = localStore
-                        .originalsDirectoryURL(propertyID: propertyID, sessionID: sessionID)
+                    let existingPath = appState
+                        .cameraOriginalsFolderURL(propertyID: propertyID, sessionID: sessionID)
                         .appendingPathComponent(trimmed)
                         .path
                     imageCache.invalidate(localIdentifier: existingPath)
@@ -14723,38 +14722,16 @@ extension ContentView {
         reportLibrary.setActiveIssueCount(activeObservations.filter { $0.status == .active }.count)
         showFlaggedActionToastNow("Issue reopened")
 
-        let store = localStore
+        let reopenStore = appState.makeObservationReopenStore()
         let state = appState
         let library = reportLibrary
         DispatchQueue.global(qos: .userInitiated).async {
             let persisted: Observation
             do {
-                let observations = try store.fetchObservations(propertyID: propertyID)
-                guard let existing = observations.first(where: { $0.id == observation.id }) else {
-                    throw NSError(
-                        domain: "ScoutCapture.Reopen",
-                        code: 1,
-                        userInfo: [NSLocalizedDescriptionKey: "Issue no longer exists locally."]
-                    )
-                }
-                var updated = existing
-                updated.status = .active
-                updated.resolvedInSessionID = nil
-                updated.updatedInSessionID = sessionID
-                updated.historyEvents.append(reopenEvent)
-                updated.historyEvents.sort { $0.timestamp < $1.timestamp }
-
-                persisted = try store.updateObservation(updated)
-                if let shotID = persisted.linkedShotID {
-                    _ = try store.syncFlaggedObservationUpdateToSessionMetadata(
-                        propertyID: propertyID,
-                        sessionID: sessionID,
-                        observation: persisted,
-                        shotID: shotID,
-                        trade: persisted.trade,
-                        activeCaptureKind: "follow_up_capture"
-                    )
-                }
+                persisted = try reopenStore.reopen(
+                    propertyID: propertyID, sessionID: sessionID,
+                    observationID: observation.id, historyEvent: reopenEvent
+                )
             } catch {
                 DispatchQueue.main.async {
                     activeObservations = previousActiveObservations

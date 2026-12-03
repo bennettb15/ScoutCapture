@@ -5968,6 +5968,10 @@ final class AppState: ObservableObject {
     private var observationCatalogWriter: any ObservationCatalogWriting {
         observationCatalogWriterOverride ?? localRepositoryComposition.observationCatalogWriter
     }
+    private let observationReopenStoreOverride: (any ObservationReopenPersisting)?
+    private var observationReopenStore: any ObservationReopenPersisting {
+        observationReopenStoreOverride ?? localRepositoryComposition.observationReopenStore
+    }
     private let observationCatalogReaderOverride: (any ObservationCatalogReading)?
     private var observationCatalogReader: any ObservationCatalogReading {
         observationCatalogReaderOverride ?? localRepositoryComposition.observationCatalogReader
@@ -6223,6 +6227,10 @@ final class AppState: ObservableObject {
 
     func makeShotLifecycleStore() -> any ShotLifecycleStoring {
         shotLifecycleStore
+    }
+
+    func makeObservationReopenStore() -> any ObservationReopenPersisting {
+        observationReopenStore
     }
 
     func makePendingExportDataPreparer() -> any PendingExportDataPreparing {
@@ -6566,6 +6574,7 @@ final class AppState: ObservableObject {
         sessionCatalogReader: (any SessionCatalogReading)? = nil,
         observationCatalogReader: (any ObservationCatalogReading)? = nil,
         observationCatalogWriter: (any ObservationCatalogWriting)? = nil,
+        observationReopenStore: (any ObservationReopenPersisting)? = nil,
         observationReferenceMerger: (any ObservationReferenceMerging)? = nil,
         portalPunchlistOverlayApplier: (any PortalPunchlistOverlayApplying)? = nil,
         fastRuntimeSideControlRowsReader: (any FastRuntimeSideControlRowsReading)? = nil,
@@ -6682,6 +6691,7 @@ final class AppState: ObservableObject {
         self.sessionCatalogReaderOverride = sessionCatalogReader
         self.observationCatalogReaderOverride = observationCatalogReader
         self.observationCatalogWriterOverride = observationCatalogWriter
+        self.observationReopenStoreOverride = observationReopenStore
         self.observationReferenceMergerOverride = observationReferenceMerger
         self.portalPunchlistOverlayApplierOverride = portalPunchlistOverlayApplier
         self.fastRuntimeSideControlRowsReaderOverride = fastRuntimeSideControlRowsReader
