@@ -33051,27 +33051,19 @@ final class AppState: ObservableObject {
         metadata: SessionMetadata,
         session: Session? = nil
     ) -> SupabaseSessionPayload {
-        // Session lock fields remain owned by the 2C-10b coordination helpers.
-        // The generic 2C-11 local conflict reducers intentionally do not touch
-        // `locked_*` payload state.
+        // Session lock fields remain owned by the coordination helpers.
         let coordinationState = sessionCoordinationStateBySessionID[sessionID]
-        return SupabaseSessionPayload(
-            id: sessionID,
-            orgID: orgID,
+        return LegacySessionPayloadFactory.make(
+            sessionID: sessionID,
             propertyID: propertyID,
-            title: normalizedSupabaseText(metadata.propertyNameAtCapture ?? property?.name),
-            status: metadata.status.rawValue,
-            startedAt: metadata.startedAt.ISO8601Format(),
-            completedAt: metadata.endedAt?.ISO8601Format(),
-            exportedAt: metadata.exportedAt?.ISO8601Format(),
-            isSealed: metadata.isSealed,
-            firstDeliveredAt: metadata.firstDeliveredAt?.ISO8601Format(),
-            reExportExpiresAt: metadata.reExportExpiresAt?.ISO8601Format(),
-            captureProfile: session?.captureProfile?.rawValue ?? metadata.captureProfile ?? property?.captureProfile?.rawValue,
+            organizationID: orgID,
+            property: property,
+            metadata: metadata,
+            session: session,
             updatedBy: authenticatedSupabaseUser?.id,
             lockedByUserID: coordinationState?.lockedByUserID,
-            lockedByDeviceID: normalizedSupabaseText(coordinationState?.lockedByDeviceID),
-            lockedAt: coordinationState?.lockedAt?.ISO8601Format(),
+            lockedByDeviceID: coordinationState?.lockedByDeviceID,
+            lockedAt: coordinationState?.lockedAt,
             coordinationTier1Snapshot: sessionCoordinationTier1SnapshotString(metadata: metadata)
         )
     }
