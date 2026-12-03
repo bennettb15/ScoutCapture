@@ -4,6 +4,10 @@ import XCTest
 private final class RecordingSessionArchiveSnapshotStore: SessionArchiveSnapshotStoring {
     private(set) var deleted: (propertyID: UUID, sessionID: UUID, snapshotName: String)?
 
+    func archiveExists(atPath archivePath: String) -> Bool {
+        false
+    }
+
     func createSessionArchiveSnapshot(session: Session, trigger: String, deviceID: String?) throws -> URL? {
         nil
     }

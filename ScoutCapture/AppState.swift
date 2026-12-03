@@ -14245,7 +14245,7 @@ final class AppState: ObservableObject {
     private func makeSessionSnapshotUploadArtifacts(
         fromRetryItem item: SnapshotUploadRetryWorkItem
     ) throws -> (row: SessionSnapshotUploadRow, object: SessionSnapshotStorageObject) {
-        guard FileManager.default.fileExists(atPath: item.archivePath) else {
+        guard sessionArchiveSnapshotStore.archiveExists(atPath: item.archivePath) else {
             throw NSError(
                 domain: "ScoutCapture.SessionSnapshotUploadRetry",
                 code: 1,
