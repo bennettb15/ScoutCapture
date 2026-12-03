@@ -10331,49 +10331,15 @@ extension ContentView {
             let baselineGuidedKeys = baselineGuidedTemplateKeys(propertyID: propertyID)
             let baselineFlaggedKeys = baselineFlaggedTemplateKeys(propertyID: propertyID)
 
-            if var guided = try? appState.cameraGuidedShots(propertyID: propertyID) {
-                var didChangeGuided = false
-                if isBaselineSession {
-                    let before = guided.count
-                    guided.removeAll { shot in
-                        let imageID = shot.shot?.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        let shotID = shot.shot?.id
-                        if normalized.contains(imageID) { return true }
-                        if let shotID, deletedShotIDs.contains(shotID) { return true }
-                        return false
-                    }
-                    didChangeGuided = guided.count != before
-                } else {
-                    var toRemoveIDs = Set<UUID>()
-                    for index in guided.indices {
-                        let imageID = guided[index].shot?.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        let shotID = guided[index].shot?.id
-                        let matchesDeletedCapture = normalized.contains(imageID) || (shotID.map { deletedShotIDs.contains($0) } ?? false)
-                        guard matchesDeletedCapture else { continue }
-                        let key = GalleryChecklistKey.make(
-                            building: guided[index].building,
-                            elevation: guided[index].targetElevation,
-                            detailType: guided[index].detailType,
-                            angleIndex: guided[index].angleIndex
-                        )
-                        let isExistingTemplateItem = key.map { baselineGuidedKeys.contains($0) } ?? false
-                        if isExistingTemplateItem {
-                            guided[index].shot = nil
-                            guided[index].isCompleted = false
-                            didChangeGuided = true
-                        } else {
-                            toRemoveIDs.insert(guided[index].id)
-                            didChangeGuided = true
-                        }
-                    }
-                    if !toRemoveIDs.isEmpty {
-                        guided.removeAll { toRemoveIDs.contains($0.id) }
-                    }
-                }
-                if didChangeGuided {
-                    let normalizedGuided = GuidedAnglePolicy.normalizedWithStableAngles(guided)
-                    try? appState.cameraSaveGuidedShots(normalizedGuided, propertyID: propertyID)
-                }
+            if let guided = try? appState.cameraGuidedShots(propertyID: propertyID),
+               let updatedGuided = GalleryGuidedDeletionPolicy.updatedRows(
+                   guided,
+                   deletedImageIDs: normalized,
+                   deletedShotIDs: deletedShotIDs,
+                   isBaselineSession: isBaselineSession,
+                   baselineKeys: baselineGuidedKeys
+               ) {
+                try? appState.cameraSaveGuidedShots(updatedGuided, propertyID: propertyID)
             }
 
             if var observations = try? appState.cameraObservations(propertyID: propertyID) {
