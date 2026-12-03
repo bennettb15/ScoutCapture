@@ -43559,7 +43559,7 @@ final class AppState: ObservableObject {
         let reusablePreparedUploads = previousProgress?.preparedUploads.flatMap { uploads -> [FastRuntimePreparedOriginalUpload]? in
             guard uploads.count == dryRun.shots.count,
                   Set(uploads.map(\.shotID)) == expectedShotIDs,
-                  uploads.allSatisfy({ FileManager.default.fileExists(atPath: $0.localPath) }) else {
+                  uploads.allSatisfy({ !$0.localPath.isEmpty && fastRuntimeCompletionFileInspector.pathExists(URL(fileURLWithPath: $0.localPath)) }) else {
                 return nil
             }
             return uploads
