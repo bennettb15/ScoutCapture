@@ -6233,6 +6233,14 @@ final class AppState: ObservableObject {
         observationReopenStore
     }
 
+    func makeReportLibraryReadSources() -> ReportLibraryReadSources {
+        ReportLibraryReadSources(
+            sessions: sessionCatalogReader,
+            metadata: sessionMetadataReader,
+            files: sessionFileLocator
+        )
+    }
+
     func makePendingExportDataPreparer() -> any PendingExportDataPreparing {
         pendingExportDataPreparer
     }

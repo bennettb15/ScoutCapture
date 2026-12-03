@@ -455,6 +455,7 @@ final class ReportLibraryModel: ObservableObject {
     private let fileManager = FileManager.default
     private var propertyID: UUID?
     private var sessionID: UUID?
+    private var readSources: ReportLibraryReadSources?
     private var mediaHydrationHandler: MediaHydrationHandler?
     private var pendingHydrationSignature: String?
     private var pendingHydrationSessionID: UUID?
@@ -520,6 +521,10 @@ final class ReportLibraryModel: ObservableObject {
         reloadAssets()
     }
 
+    func setReadSources(_ sources: ReportLibraryReadSources) {
+        readSources = sources
+    }
+
     func setMediaHydrationHandler(_ handler: MediaHydrationHandler?) {
         mediaHydrationHandler = handler
     }
@@ -540,7 +545,7 @@ final class ReportLibraryModel: ObservableObject {
     }
 
     func reloadAssets() {
-        guard let propertyID, let sessionID else {
+        guard let propertyID, let sessionID, let readSources else {
             assets = []
             return
         }
@@ -548,10 +553,10 @@ final class ReportLibraryModel: ObservableObject {
             pendingHydrationSessionID = sessionID
             pendingHydrationSignature = nil
         }
-        let sessionFolder = localStore.sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
-        let originals = localStore.originalsDirectoryURL(propertyID: propertyID, sessionID: sessionID)
+        let sessionFolder = readSources.files.sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
+        let originals = readSources.files.originalsFolderURL(propertyID: propertyID, sessionID: sessionID)
         let sessionWindow: (start: Date, end: Date?)? = {
-            guard let session = (try? localStore.fetchSessions(propertyID: propertyID))?.first(where: { $0.id == sessionID }) else {
+            guard let session = (try? readSources.sessions.fetchSessions(propertyID: propertyID))?.first(where: { $0.id == sessionID }) else {
                 return nil
             }
             return (session.startedAt, session.endedAt)
@@ -560,7 +565,7 @@ final class ReportLibraryModel: ObservableObject {
         // Fast path: build the gallery list from session metadata without touching image bytes.
         // This keeps current/previous toggles responsive even when iCloud files are cold.
         var out: [ReportAsset] = []
-        let loadedMetadata = try? localStore.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
+        let loadedMetadata = try? readSources.metadata.loadSessionMetadata(propertyID: propertyID, sessionID: sessionID)
         let hasMetadataRows = !(loadedMetadata?.shots.isEmpty ?? true)
         if let metadata = loadedMetadata, hasMetadataRows {
             var missingRequests: [AppState.OperationalMediaHydrationRequest] = []
@@ -6822,6 +6827,7 @@ struct ContentView: View {
                 reportLibrary.setMediaHydrationHandler { requests in
                     await appState.ensureGalleryMediaAvailableForRequests(requests)
                 }
+                reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id
@@ -6858,6 +6864,7 @@ struct ContentView: View {
                 reportLibrary.setMediaHydrationHandler { requests in
                     await appState.ensureGalleryMediaAvailableForRequests(requests)
                 }
+                reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id
@@ -6878,6 +6885,7 @@ struct ContentView: View {
                 reportLibrary.setMediaHydrationHandler { requests in
                     await appState.ensureGalleryMediaAvailableForRequests(requests)
                 }
+                reportLibrary.setReadSources(appState.makeReportLibraryReadSources())
                 reportLibrary.setSessionContext(
                     propertyID: appState.selectedPropertyID,
                     sessionID: appState.currentSession?.id
