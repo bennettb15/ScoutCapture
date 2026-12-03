@@ -18232,72 +18232,23 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         priorityOverride: String? = nil,
         observation: Observation? = nil
     ) {
-        let root = fastStorageRoot ?? storageRoot ?? prototypeResult.tempStorageRoot
-        guard let root else { return }
+        guard let root = fastStorageRoot ?? storageRoot ?? prototypeResult.tempStorageRoot else { return }
         let metadataURL = root
             .appendingPathComponent("Metadata", isDirectory: true)
             .appendingPathComponent("fast-lane-shots.json", isDirectory: false)
-        let propertyID = context.propertyID
-        let sessionID = context.sessionID
-        let reason = fastLaneTrimmedNonEmpty(reasonOverride) ??
-            observation.map(fastLaneObservationReasonText)
-        let priority = normalizedFastLaneDetailPriority(priorityOverride ?? observation?.priority)
-        let issueStatus = observation?.status.issueStatusValue
-
-        guard let data = try? Data(contentsOf: metadataURL) else { return }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard var shots = try? decoder.decode([FastRuntimeShotRecord].self, from: data),
-              let index = shots.firstIndex(where: {
-                  $0.id == shotID &&
-                      $0.propertyID == propertyID &&
-                      $0.sessionID == sessionID
-              }) else {
-            return
-        }
-
-        let existing = shots[index]
-        let existingMetadata = AppState.normalizedFastRuntimeMetadataContext(
-            existing.metadataContext,
-            fallbackLocationMode: existing.captureLocationMode
-        )
-        let updatedMetadata = AppState.FastRuntimeCaptureMetadataContext(
-            captureProfile: existingMetadata.captureProfile,
-            locationMode: existingMetadata.locationMode,
-            building: existingMetadata.building,
-            elevation: existingMetadata.elevation,
-            detailType: existingMetadata.detailType,
-            trade: observation?.trade ?? existingMetadata.trade,
-            detailNote: reason ?? existingMetadata.detailNote,
-            priority: priority.isEmpty ? existingMetadata.priority : priority,
-            angleIndex: existingMetadata.angleIndex,
-            shotKey: existingMetadata.shotKey,
-            isGuided: existingMetadata.isGuided,
-            isFlagged: true,
+        let request = FastRuntimeIssueShotUpdate(
+            metadataURL: metadataURL,
+            propertyID: context.propertyID,
+            sessionID: context.sessionID,
+            shotID: shotID,
             issueID: issueID,
-            issueStatus: issueStatus ?? existingMetadata.issueStatus,
-            captureIntentSource: existingMetadata.captureIntentSource
-        )
-        shots[index] = FastRuntimeShotRecord(
-            id: existing.id,
-            sessionID: existing.sessionID,
-            propertyID: existing.propertyID,
-            orgID: existing.orgID,
-            sessionType: existing.sessionType,
-            capturedAt: existing.capturedAt,
-            localFilePath: existing.localFilePath,
-            originalRelativePath: existing.originalRelativePath,
             captureKind: captureKind,
-            firstCaptureKind: existing.firstCaptureKind,
-            captureLocationMode: existing.captureLocationMode,
-            metadataContext: updatedMetadata
+            reason: fastLaneTrimmedNonEmpty(reasonOverride) ?? observation.map(fastLaneObservationReasonText),
+            priority: normalizedFastLaneDetailPriority(priorityOverride ?? observation?.priority),
+            trade: observation?.trade,
+            issueStatus: observation?.status.issueStatusValue
         )
-
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let updated = try? encoder.encode(shots) else { return }
-        try? updated.write(to: metadataURL, options: .atomic)
+        appState.makeFastRuntimeIssueShotUpdater().update(request)
     }
 
     private func fastLanePostCaptureFeedback(for intent: FastLaneCaptureIntent) -> String? {
