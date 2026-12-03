@@ -14578,15 +14578,10 @@ final class AppState: ObservableObject {
     }
 
     private func sessionSnapshotAutoUploadOrgID(for session: Session) -> UUID? {
-        if let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id),
-           let orgID = metadata.orgID {
-            return orgID
-        }
-        if let property = (try? propertyCacheStore.fetchProperties())?.first(where: { $0.id == session.propertyID }),
-           let orgID = property.orgId {
-            return orgID
-        }
-        return nil
+        SessionSnapshotUploadOrganizationResolver(
+            metadataReader: sessionMetadataReader,
+            propertyCacheStore: propertyCacheStore
+        ).organizationID(for: session)
     }
 
     private func sessionSnapshotAutoUploadAllowlistMatches(propertyID: UUID, orgID: UUID?) -> Bool {
