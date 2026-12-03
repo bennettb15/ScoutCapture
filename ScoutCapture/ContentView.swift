@@ -658,7 +658,9 @@ struct ContentView: View {
         if let cached = cache[sessionID] {
             return cached
         }
-        guard let loaded = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID) else {
+        guard let loaded = ScopedSessionMetadataUseCase(reader: appState).load(
+            propertyID: propertyID, sessionID: sessionID
+        ) else {
             return nil
         }
         cache[sessionID] = loaded
@@ -8232,7 +8234,7 @@ extension ContentView {
               captureTarget.canCapture else {
             return
         }
-        if let metadata = try? appState.cameraSessionMetadata(
+        if let metadata = ScopedSessionMetadataUseCase(reader: appState).load(
             propertyID: captureTarget.propertyID,
             sessionID: captureTarget.sessionID
         ),
@@ -8275,7 +8277,9 @@ extension ContentView {
 
         let existingFilename = URL(fileURLWithPath: existingPath).lastPathComponent
         let angleIndex: Int = {
-            guard let metadata = try? appState.cameraSessionMetadata(propertyID: propertyID, sessionID: sessionID),
+            guard let metadata = ScopedSessionMetadataUseCase(reader: appState).load(
+                propertyID: propertyID, sessionID: sessionID
+            ),
                   let shotMetadata = metadata.shots.first(where: { $0.shotID == linkedShotID }) else {
                 return 1
             }
