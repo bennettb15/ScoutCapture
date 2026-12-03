@@ -10342,93 +10342,21 @@ extension ContentView {
                 try? appState.cameraSaveGuidedShots(updatedGuided, propertyID: propertyID)
             }
 
-            if var observations = try? appState.cameraObservations(propertyID: propertyID) {
-                var didChangeObservations = false
-                var deletedObservationIDs = Set<UUID>()
-                if isBaselineSession {
-                    observations.removeAll { observation in
-                        guard observation.sessionID == currentSessionID else { return false }
-                        let shouldDelete = observation.shots.contains(where: { shot in
-                            let id = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                            if normalized.contains(id) { return true }
-                            return deletedShotIDs.contains(shot.id)
-                        })
-                        if shouldDelete {
-                            deletedObservationIDs.insert(observation.id)
-                        }
-                        return shouldDelete
-                    }
-                    didChangeObservations = !deletedObservationIDs.isEmpty
-                } else {
-                    var toRemoveObservationIDs = Set<UUID>()
-                    for idx in observations.indices {
-                        let removedShotIDsForObservation = Set(observations[idx].shots.compactMap { shot -> UUID? in
-                            let id = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                            let matchedDeleted = normalized.contains(id) || deletedShotIDs.contains(shot.id)
-                            return matchedDeleted ? shot.id : nil
-                        })
-                        let removedAnyForObservation = observations[idx].shots.contains(where: { shot in
-                            let id = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                            return normalized.contains(id) || deletedShotIDs.contains(shot.id)
-                        })
-                        guard removedAnyForObservation else { continue }
-                        let removedLinked = observations[idx].shots.contains(where: { shot in
-                            let id = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                            let matchedDeleted = normalized.contains(id) || deletedShotIDs.contains(shot.id)
-                            return matchedDeleted && observations[idx].linkedShotID == shot.id
-                        })
-                        let beforeCount = observations[idx].shots.count
-                        observations[idx].shots.removeAll { shot in
-                            let id = shot.imageLocalIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                            return normalized.contains(id) || deletedShotIDs.contains(shot.id)
-                        }
-                        if observations[idx].shots.count != beforeCount {
-                            if !removedShotIDsForObservation.isEmpty {
-                                observations[idx].updateHistory.removeAll { entry in
-                                    guard let shotID = entry.shotID else { return false }
-                                    return removedShotIDsForObservation.contains(shotID)
-                                }
-                            }
-                            didChangeObservations = true
-                            if let linked = observations[idx].linkedShotID,
-                               !observations[idx].shots.contains(where: { $0.id == linked }) {
-                                observations[idx].linkedShotID = observations[idx].shots.last?.id
-                            }
-                            let wasCurrentSessionFlagUpdate = observations[idx].updatedInSessionID == currentSessionID || observations[idx].resolvedInSessionID == currentSessionID
-                            let key = GalleryChecklistKey.make(
-                                building: observations[idx].building,
-                                elevation: observations[idx].targetElevation,
-                                detailType: observations[idx].detailType,
-                                angleIndex: 1
-                            )
-                            let isExistingTemplateItem = key.map { baselineFlaggedKeys.contains($0) || baselineGuidedKeys.contains($0) } ?? false
-                            let isNewThisSessionItem = observations[idx].sessionID == currentSessionID && !isExistingTemplateItem
-                            if isNewThisSessionItem {
-                                toRemoveObservationIDs.insert(observations[idx].id)
-                                continue
-                            }
-                            if observations[idx].status != .resolutionRequired &&
-                                (removedLinked || wasCurrentSessionFlagUpdate) {
-                                observations[idx].status = .active
-                                observations[idx].resolvedInSessionID = nil
-                                observations[idx].updatedInSessionID = nil
-                                observations[idx].resolutionPhotoRef = nil
-                                observations[idx].resolutionStatement = nil
-                            }
-                        }
-                    }
-                    if !toRemoveObservationIDs.isEmpty {
-                        deletedObservationIDs.formUnion(toRemoveObservationIDs)
-                        observations.removeAll { toRemoveObservationIDs.contains($0.id) }
-                    }
+            if let observations = try? appState.cameraObservations(propertyID: propertyID),
+               let result = GalleryIssueDeletionPolicy.updatedObservations(
+                   observations,
+                   deletedImageIDs: normalized,
+                   deletedShotIDs: deletedShotIDs,
+                   isBaselineSession: isBaselineSession,
+                   currentSessionID: currentSessionID,
+                   baselineGuidedKeys: baselineGuidedKeys,
+                   baselineFlaggedKeys: baselineFlaggedKeys
+               ) {
+                for id in result.deletedObservationIDs {
+                    try? appState.galleryDeleteObservation(id: id, propertyID: propertyID)
                 }
-                if didChangeObservations {
-                    for id in deletedObservationIDs {
-                        try? appState.galleryDeleteObservation(id: id, propertyID: propertyID)
-                    }
-                    for obs in observations {
-                        _ = try? appState.galleryUpdateObservation(obs)
-                    }
+                for obs in result.observations {
+                    _ = try? appState.galleryUpdateObservation(obs)
                 }
             }
         }
