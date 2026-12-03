@@ -15579,13 +15579,10 @@ extension ContentView {
             
             let zipEntries = try StorageRoot.zipEntriesForExportRoot(exportRoot)
             let zipData = appState.makeSessionExportZipEncoder().encode(entries: zipEntries, timestampMode: .omit)
-            let zipURL = fileManager.temporaryDirectory.appendingPathComponent(exportZipFilename())
-            if fileManager.fileExists(atPath: zipURL.path) {
-                try fileManager.removeItem(at: zipURL)
-            }
-            try zipData.write(to: zipURL, options: .atomic)
-            
-            if !fileManager.fileExists(atPath: zipURL.path) {
+            let zipURL: URL
+            do {
+                zipURL = try appState.makeSessionExportZipFileWriter().writeAtomically(zipData, filename: exportZipFilename())
+            } catch SessionExportZipFileWriteError.finalWriteFailed {
                 throw ExportError.zipCreationFailed
             }
 #if DEBUG

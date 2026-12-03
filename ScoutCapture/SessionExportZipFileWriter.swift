@@ -15,6 +15,7 @@ struct SessionExportZipFileWriteReceipt {
 /// Writes a completed session ZIP through a checked temporary file before exposing it to sharing.
 protocol SessionExportZipFileWriting {
     func write(_ data: Data, filename: String) throws -> SessionExportZipFileWriteReceipt
+    func writeAtomically(_ data: Data, filename: String) throws -> URL
 }
 
 struct StagedSessionExportZipFileWriter: SessionExportZipFileWriting {
@@ -50,5 +51,18 @@ struct StagedSessionExportZipFileWriter: SessionExportZipFileWriting {
             temporarySize: temporarySize,
             finalSize: finalSize
         )
+    }
+
+    func writeAtomically(_ data: Data, filename: String) throws -> URL {
+        let fileManager = FileManager.default
+        let url = directory.appendingPathComponent(filename)
+        if fileManager.fileExists(atPath: url.path) {
+            try fileManager.removeItem(at: url)
+        }
+        try data.write(to: url, options: .atomic)
+        guard fileManager.fileExists(atPath: url.path) else {
+            throw SessionExportZipFileWriteError.finalWriteFailed
+        }
+        return url
     }
 }

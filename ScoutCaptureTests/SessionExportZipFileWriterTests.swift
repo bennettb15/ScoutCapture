@@ -6,6 +6,10 @@ private struct FixedSessionExportZipFileWriter: SessionExportZipFileWriting {
         let url = URL(fileURLWithPath: "/injected/\(filename)")
         return SessionExportZipFileWriteReceipt(temporaryURL: url, finalURL: url, temporarySize: data.count, finalSize: data.count)
     }
+
+    func writeAtomically(_ data: Data, filename: String) throws -> URL {
+        URL(fileURLWithPath: "/injected/\(filename)")
+    }
 }
 
 @MainActor
@@ -43,6 +47,21 @@ final class SessionExportZipFileWriterTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("empty.zip").path))
     }
 
+    func testAtomicWriterReplacesGalleryArchive() throws {
+        let root = URL(fileURLWithPath: "/Volumes/Samsung 4TB/Codex/tmp/ScoutCapture", isDirectory: true)
+            .appendingPathComponent("SessionExportZipWriter-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let writer = StagedSessionExportZipFileWriter(directory: root)
+        let oldURL = try writer.writeAtomically(Data("old".utf8), filename: "gallery.zip")
+        let newData = Data("replacement".utf8)
+
+        let newURL = try writer.writeAtomically(newData, filename: "gallery.zip")
+
+        XCTAssertEqual(oldURL, newURL)
+        XCTAssertEqual(try Data(contentsOf: newURL), newData)
+    }
+
     func testAppStateSuppliesInjectedWriter() throws {
         let suite = "SessionExportZipWriter-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -63,5 +82,7 @@ final class SessionExportZipFileWriterTests: XCTestCase {
         let receipt = try app.makeSessionExportZipFileWriter().write(Data("abc".utf8), filename: "test.zip")
         XCTAssertEqual(receipt.finalURL.path, "/injected/test.zip")
         XCTAssertEqual(receipt.finalSize, 3)
+        XCTAssertEqual(try app.makeSessionExportZipFileWriter().writeAtomically(Data(), filename: "gallery.zip").path,
+                       "/injected/gallery.zip")
     }
 }
