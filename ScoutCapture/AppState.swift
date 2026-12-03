@@ -53655,19 +53655,12 @@ final class AppState: ObservableObject {
             propertyID: propertyID,
             observations: observations
         )
-        let sortedObservations = observations
-            .map { fastRuntimeObservationWithResolvedReferenceIfAvailable($0, resolvedReferences: resolvedReferences) }
-            .sorted { lhs, rhs in
-            if lhs.updatedAt != rhs.updatedAt {
-                return lhs.updatedAt > rhs.updatedAt
-            }
-            return lhs.id.uuidString < rhs.id.uuidString
-        }
-        return FastRuntimePreviewSideControlPayload(
-            resolutionRequiredObservations: [],
-            activeObservations: sortedObservations.filter { $0.appearsInFieldIssueList(currentSessionID: currentSessionID) },
-            guidedShots: [],
-            retiredGuidedShots: []
+        return FastRuntimeSideControlProjector.projectCurrentRows(
+            observations: observations.map {
+                fastRuntimeObservationWithResolvedReferenceIfAvailable($0, resolvedReferences: resolvedReferences)
+            },
+            guidedRows: [], otherDraftShotIDs: [], priorPayload: .empty,
+            currentSessionID: currentSessionID, includeGuided: false
         )
     }
 

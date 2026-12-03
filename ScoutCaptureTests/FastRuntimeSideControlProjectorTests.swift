@@ -27,6 +27,19 @@ final class FastRuntimeSideControlProjectorTests: XCTestCase {
         XCTAssertEqual(result.retiredGuidedShots.first?.referenceImageLocalIdentifier, "photo-id")
     }
 
+    func testIssueOnlyProjectionOrdersCurrentActiveIssues() {
+        let propertyID = UUID()
+        let old = Observation(propertyID: propertyID, updatedAt: Date(timeIntervalSince1970: 1))
+        let recent = Observation(propertyID: propertyID, updatedAt: Date(timeIntervalSince1970: 2))
+        let result = FastRuntimeSideControlProjector.projectCurrentRows(
+            observations: [old, recent], guidedRows: [GuidedShot(title: "Ignored")],
+            otherDraftShotIDs: [], priorPayload: .empty,
+            currentSessionID: UUID(), includeGuided: false
+        )
+        XCTAssertEqual(result.activeObservations.map(\.id), [recent.id, old.id])
+        XCTAssertTrue(result.guidedShots.isEmpty)
+    }
+
     func testPunchlistExcludesGuidedRows() {
         let result = FastRuntimeSideControlProjector.projectCurrentRows(
             observations: [], guidedRows: [GuidedShot(title: "Overview")],
