@@ -1711,18 +1711,6 @@ final class AppState: ObservableObject {
         case manualReview = "manual_review"
     }
 
-    struct QueueDebtPayloadSummary: Equatable {
-        let payloadKind: String
-        let payloadOrgID: UUID?
-        let payloadPropertyID: UUID?
-        let payloadSessionID: UUID?
-        let propertyName: String?
-        let sessionStatus: String?
-        let sessionStartedAt: String?
-        let updatedBy: UUID?
-        let decodeError: String?
-    }
-
     struct QueueDebtInspectionItem: Equatable, Identifiable {
         let id: UUID
         let entityType: String
@@ -13043,7 +13031,9 @@ final class AppState: ObservableObject {
     }
 
     private func makeQueueDebtInspectionItem(_ item: OfflineQueuedMutation) -> QueueDebtInspectionItem {
-        let payloadSummary = queueDebtPayloadSummary(for: item)
+        let payloadSummary = OfflineMutationPayloadInspector.summary(
+            for: item, sanitizeError: Self.sanitizedDiagnosticsErrorMessage
+        )
         let lastErrorMessage = item.lastError.map(Self.sanitizedDiagnosticsErrorMessage)
         let category = item.lastError
             .map { Self.diagnosticErrorCategory(for: NSError(domain: "ScoutCapture.QueueDebt", code: 0, userInfo: [NSLocalizedDescriptionKey: $0])) }
@@ -13076,71 +13066,6 @@ final class AppState: ObservableObject {
             acknowledgedReason: item.acknowledgedReason.map(Self.sanitizedDiagnosticsErrorMessage),
             acknowledgedClassification: item.acknowledgedClassification,
             acknowledgementSource: item.acknowledgementSource
-        )
-    }
-
-    private func queueDebtPayloadSummary(for item: OfflineQueuedMutation) -> QueueDebtPayloadSummary {
-        switch item.operation {
-        case "upsert_property":
-            do {
-                let payload = try JSONDecoder().decode(QueuedPropertyMutationPayload.self, from: item.payloadData)
-                return QueueDebtPayloadSummary(
-                    payloadKind: "property",
-                    payloadOrgID: payload.property.orgID,
-                    payloadPropertyID: payload.property.id,
-                    payloadSessionID: nil,
-                    propertyName: normalizedSupabaseText(payload.property.name),
-                    sessionStatus: nil,
-                    sessionStartedAt: nil,
-                    updatedBy: payload.property.updatedBy,
-                    decodeError: nil
-                )
-            } catch {
-                return failedQueueDebtPayloadSummary(kind: "property", error: error)
-            }
-        case "upsert_session":
-            do {
-                let payload = try JSONDecoder().decode(QueuedSessionMutationPayload.self, from: item.payloadData)
-                return QueueDebtPayloadSummary(
-                    payloadKind: "session",
-                    payloadOrgID: payload.session.orgID,
-                    payloadPropertyID: payload.session.propertyID,
-                    payloadSessionID: payload.session.id,
-                    propertyName: normalizedSupabaseText(payload.property.name),
-                    sessionStatus: normalizedSupabaseText(payload.session.status),
-                    sessionStartedAt: normalizedSupabaseText(payload.session.startedAt),
-                    updatedBy: payload.session.updatedBy ?? payload.property.updatedBy,
-                    decodeError: nil
-                )
-            } catch {
-                return failedQueueDebtPayloadSummary(kind: "session", error: error)
-            }
-        default:
-            return QueueDebtPayloadSummary(
-                payloadKind: "unsupported",
-                payloadOrgID: nil,
-                payloadPropertyID: nil,
-                payloadSessionID: nil,
-                propertyName: nil,
-                sessionStatus: nil,
-                sessionStartedAt: nil,
-                updatedBy: nil,
-                decodeError: "Unsupported queued operation: \(item.operation)"
-            )
-        }
-    }
-
-    private func failedQueueDebtPayloadSummary(kind: String, error: Error) -> QueueDebtPayloadSummary {
-        QueueDebtPayloadSummary(
-            payloadKind: kind,
-            payloadOrgID: nil,
-            payloadPropertyID: nil,
-            payloadSessionID: nil,
-            propertyName: nil,
-            sessionStatus: nil,
-            sessionStartedAt: nil,
-            updatedBy: nil,
-            decodeError: Self.sanitizedDiagnosticsErrorMessage(error.localizedDescription)
         )
     }
 
