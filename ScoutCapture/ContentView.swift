@@ -9289,18 +9289,8 @@ extension ContentView {
                 replaceGuidedKey: isGuidedRetakeCapture && isGuided
             )
             sessionCaptureProfileLocked = true
-            let originalsURL = appState.cameraOriginalsFolderURL(propertyID: propertyID, sessionID: sessionID)
-            let originalsItems = (try? FileManager.default.contentsOfDirectory(
-                at: originalsURL,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            )) ?? []
-            let originalsCount = originalsItems.filter {
-                let lower = $0.lastPathComponent.lowercased()
-                return lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") || lower.hasSuffix(".heic") || lower.hasSuffix(".heif")
-            }.count
 #if DEBUG
-            print("[Session] shotsCount=\(shotsCount) originalsCount=\(originalsCount)")
+            print("[Session] shotsCount=\(shotsCount)")
 #endif
             appState.scheduleShotMetadataSupabaseWriteIfNeeded(
                 propertyID: propertyID,
