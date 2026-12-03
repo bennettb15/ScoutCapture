@@ -13809,6 +13809,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @Environment(\.fastLanePreviousGalleryMerger) private var previousGalleryMerger
     @Environment(\.fastLaneHistoricalReferenceResolver) private var historicalReferenceResolver
     @Environment(\.fastLaneCameraHardwareController) private var cameraHardwareController
+    @Environment(\.fastLaneBuildingOptionStore) private var buildingOptionStore
     @ObservedObject private var camera = CameraManager.shared
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
     private let confirmationHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -18807,7 +18808,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private func loadFastLaneMetadataOptionsIfNeeded() {
         guard !didLoadFastMetadataOptions else { return }
         didLoadFastMetadataOptions = true
-        fastBuildingOptions = FastLaneMetadataOptions.loadBuildingOptions()
+        fastBuildingOptions = FastLaneMetadataOptions.loadBuildingOptions(store: buildingOptionStore)
         fastTradeOptions = FastLaneMetadataOptions.loadTradeOptions(selectedTrade: fastMetadataContext.trade)
     }
 
@@ -18908,7 +18909,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 }
 
 private enum FastLaneMetadataOptions {
-    nonisolated static let buildingOptionsDefaultsKey = "scout.capture.building.options.v1"
     nonisolated static let tradeOptionsDefaultsKey = "scout.capture.trade.options.v1"
     nonisolated static let defaultBuildingOptions = ["B1", "B2", "B3", "B4", "B5", "Add"]
     nonisolated static let defaultTradeOptions = [
@@ -18945,25 +18945,26 @@ private enum FastLaneMetadataOptions {
         return code
     }
 
-    static func loadBuildingOptions() -> [String] {
-        guard let data = UserDefaults.standard.data(forKey: buildingOptionsDefaultsKey),
-              let decoded = try? JSONDecoder().decode([String].self, from: data) else {
+    static func loadBuildingOptions(store: any FastLaneBuildingOptionStoring) -> [String] {
+        guard let decoded = store.load() else {
             return defaultBuildingOptions
         }
         let cleaned = decoded.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         return cleaned.isEmpty ? defaultBuildingOptions : cleaned
     }
 
-    static func persistBuildingOptions(_ options: [String], selectedBuilding: inout String) {
+    static func persistBuildingOptions(
+        _ options: [String],
+        selectedBuilding: inout String,
+        store: any FastLaneBuildingOptionStoring
+    ) {
         let cleaned = options.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let final = cleaned.isEmpty ? defaultBuildingOptions : cleaned
         let selectedCode = buildingCode(from: selectedBuilding)
         selectedBuilding = final.contains(where: { buildingCode(from: $0) == selectedCode })
             ? selectedCode
             : buildingCode(from: final[0])
-        if let data = try? JSONEncoder().encode(final) {
-            UserDefaults.standard.set(data, forKey: buildingOptionsDefaultsKey)
-        }
+        store.save(final)
     }
 
     nonisolated static func tradeKey(_ value: String?) -> String {
@@ -21389,6 +21390,7 @@ private struct FastLaneMetadataSelectionContext: Identifiable, Hashable {
 }
 
 private struct FastLaneMetadataFilterSheet: View {
+    @Environment(\.fastLaneBuildingOptionStore) private var buildingOptionStore
     let profile: CaptureProfile
     let context: AppState.FastRuntimeCaptureMetadataContext
     @Binding var buildingOptions: [String]
@@ -21641,7 +21643,9 @@ private struct FastLaneMetadataFilterSheet: View {
     }
 
     private func normalizeBuildingSelection() {
-        FastLaneMetadataOptions.persistBuildingOptions(buildingOptions, selectedBuilding: &selectedBuilding)
+        FastLaneMetadataOptions.persistBuildingOptions(
+            buildingOptions, selectedBuilding: &selectedBuilding, store: buildingOptionStore
+        )
         let code = FastLaneMetadataOptions.buildingCode(from: selectedBuilding)
         selectedBuilding = buildingOptions.contains(where: { FastLaneMetadataOptions.buildingCode(from: $0) == code })
             ? code
@@ -21984,6 +21988,7 @@ private struct FastLaneManageTradesSheet: View {
 
 private struct FastLaneManageBuildingsSheet: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.fastLaneBuildingOptionStore) private var buildingOptionStore
     private var theme: FastLaneSheetControlTheme { .forScheme(colorScheme) }
     @State private var editModeState: EditMode = .inactive
     @FocusState private var focusedIndex: Int?
@@ -22093,7 +22098,9 @@ private struct FastLaneManageBuildingsSheet: View {
                 .padding(.bottom, 4)
             }
             .onDisappear {
-                FastLaneMetadataOptions.persistBuildingOptions(options, selectedBuilding: &selectedBuilding)
+                FastLaneMetadataOptions.persistBuildingOptions(
+                    options, selectedBuilding: &selectedBuilding, store: buildingOptionStore
+                )
             }
         }
     }
