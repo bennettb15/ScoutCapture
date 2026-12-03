@@ -8287,8 +8287,10 @@ extension ContentView {
         }
 
         let currentTarget = flaggedActionTargetObservation.flatMap { $0.id == armedID ? $0 : nil }
-        let existing = currentTarget ?? (try? appState.cameraObservations(propertyID: propertyID))
-            .flatMap { observations in observations.first(where: { $0.id == armedID }) }
+        let existing = currentTarget ?? (try? CameraIssueLookupUseCase(reader: appState).find(
+            propertyID: propertyID,
+            issueID: armedID
+        ))
 
         guard let existing else {
             cancelArmedIssueCapture()
@@ -8312,8 +8314,10 @@ extension ContentView {
         guard !showDetailOverlay,
               let armedID = armedUpdateObservationID,
               let propertyID = appState.selectedPropertyID,
-              let updated = (try? appState.cameraObservations(propertyID: propertyID))?
-                .first(where: { $0.id == armedID }) else {
+              let updated = try? CameraIssueLookupUseCase(reader: appState).find(
+                propertyID: propertyID,
+                issueID: armedID
+              ) else {
             return
         }
         flaggedActionTargetObservation = updated
