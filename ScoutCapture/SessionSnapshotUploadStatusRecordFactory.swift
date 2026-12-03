@@ -25,6 +25,27 @@ struct SessionSnapshotUploadStatusRecordFactory {
         )
     }
 
+    static func forFastRuntimeCompletion(
+        _ cloudStatus: SnapshotCloudStatus,
+        storagePath: String
+    ) -> SnapshotUploadStatusRecord {
+        SnapshotUploadStatusRecord(
+            snapshotID: cloudStatus.snapshotID,
+            organizationID: cloudStatus.organizationID,
+            propertyID: cloudStatus.propertyID,
+            sessionID: cloudStatus.sessionID,
+            snapshotKind: "completed",
+            trigger: "fast_lane_report_handoff",
+            triggerSource: cloudStatus.triggerSource,
+            idempotencyKey: "fast_lane_report_handoff:\(cloudStatus.organizationID.uuidString.lowercased()):\(cloudStatus.propertyID.uuidString.lowercased()):\(cloudStatus.sessionID.uuidString.lowercased())",
+            storagePath: storagePath,
+            generatedAt: cloudStatus.generatedAt,
+            status: SnapshotCloudStatusProjector.statusRecordStatus(for: cloudStatus.state),
+            reason: cloudStatus.reason,
+            updatedAt: cloudStatus.updatedAt
+        )
+    }
+
     static func forCompletedSession(
         _ session: Session,
         orgID: UUID,

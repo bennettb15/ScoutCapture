@@ -29,6 +29,31 @@ final class SessionSnapshotUploadStatusRecordFactoryTests: XCTestCase {
         XCTAssertEqual(record.updatedAt, updatedAt)
     }
 
+    func testFastRuntimeStatusKeepsStableSessionIdentityAndVisibleState() {
+        let orgID = UUID(), propertyID = UUID(), sessionID = UUID()
+        let generatedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let status = SnapshotCloudStatus(
+            state: .retryScheduled, snapshotID: UUID(), organizationID: orgID,
+            propertyID: propertyID, sessionID: sessionID,
+            triggerSource: "fast_lane_complete", reason: "network_unavailable",
+            generatedAt: generatedAt, updatedAt: generatedAt.addingTimeInterval(20)
+        )
+
+        let record = SessionSnapshotUploadStatusRecordFactory.forFastRuntimeCompletion(
+            status, storagePath: "orgs/test/snapshot.json"
+        )
+
+        XCTAssertEqual(record.idempotencyKey,
+            "fast_lane_report_handoff:\(orgID.uuidString.lowercased()):\(propertyID.uuidString.lowercased()):\(sessionID.uuidString.lowercased())")
+        XCTAssertEqual(record.snapshotID, status.snapshotID)
+        XCTAssertEqual(record.trigger, "fast_lane_report_handoff")
+        XCTAssertEqual(record.triggerSource, "fast_lane_complete")
+        XCTAssertEqual(record.storagePath, "orgs/test/snapshot.json")
+        XCTAssertEqual(record.status, .retryScheduled)
+        XCTAssertEqual(record.reason, "network_unavailable")
+        XCTAssertEqual(record.updatedAt, status.updatedAt)
+    }
+
     func testCompletedSessionFailureUsesSameCheckpointIdentityAsQueuedUpload() {
         let generatedAt = Date(timeIntervalSince1970: 1_700_000_000)
         let session = Session(propertyID: UUID(), status: .completed, endedAt: generatedAt, isSealed: true)

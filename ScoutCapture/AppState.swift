@@ -43409,20 +43409,8 @@ final class AppState: ObservableObject {
                 snapshotKind: .completed,
                 snapshotID: status.snapshotID
             )
-        let record = SnapshotUploadStatusRecord(
-            snapshotID: status.snapshotID,
-            organizationID: status.organizationID,
-            propertyID: status.propertyID,
-            sessionID: status.sessionID,
-            snapshotKind: SessionSnapshotKind.completed.rawValue,
-            trigger: "fast_lane_report_handoff",
-            triggerSource: status.triggerSource,
-            idempotencyKey: "fast_lane_report_handoff:\(status.organizationID.uuidString.lowercased()):\(status.propertyID.uuidString.lowercased()):\(status.sessionID.uuidString.lowercased())",
-            storagePath: resolvedStoragePath,
-            generatedAt: status.generatedAt,
-            status: SnapshotCloudStatusProjector.statusRecordStatus(for: status.state),
-            reason: status.reason,
-            updatedAt: status.updatedAt
+        let record = SessionSnapshotUploadStatusRecordFactory.forFastRuntimeCompletion(
+            status, storagePath: resolvedStoragePath
         )
         suppressedPersistentDataChangeNotificationCount += 1
         do {
