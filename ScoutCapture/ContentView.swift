@@ -446,11 +446,7 @@ final class ReportLibraryModel: ObservableObject {
 
     @Published private(set) var assets: [ReportAsset] = []
     @Published private(set) var albumTitle: String = ""
-    @Published private(set) var albumLocalId: String = ""
-    @Published private(set) var activeIssueCount: Int = 0
-
     private let activeAlbumTitleKey = "scout.activeReport.albumTitle.v1"
-    private let activeIssueCountsKey = "scout.activeReport.activeIssueCountsByTitle.v1"
     private let fileManager = FileManager.default
     private var propertyID: UUID?
     private var sessionID: UUID?
@@ -474,7 +470,6 @@ final class ReportLibraryModel: ObservableObject {
 
     init() {
         albumTitle = UserDefaults.standard.string(forKey: activeAlbumTitleKey) ?? ""
-        activeIssueCount = loadActiveIssueCount(for: albumTitle)
     }
 
     func setActiveReportTitle(_ title: String) {
@@ -482,32 +477,11 @@ final class ReportLibraryModel: ObservableObject {
 
         if t != albumTitle {
             albumTitle = t
-            activeIssueCount = loadActiveIssueCount(for: t)
             UserDefaults.standard.set(t, forKey: activeAlbumTitleKey)
         } else {
             albumTitle = t
-            activeIssueCount = loadActiveIssueCount(for: t)
             UserDefaults.standard.set(t, forKey: activeAlbumTitleKey)
         }
-    }
-
-    func incrementActiveIssueCount() {
-        let title = albumTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        let updated = max(0, activeIssueCount + 1)
-        activeIssueCount = updated
-        storeActiveIssueCount(updated, for: title)
-    }
-
-    func setActiveIssueCount(_ count: Int) {
-        let title = albumTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else {
-            activeIssueCount = max(0, count)
-            return
-        }
-        let normalized = max(0, count)
-        activeIssueCount = normalized
-        storeActiveIssueCount(normalized, for: title)
     }
 
     func fetchMatchingReportAlbums(completion: @escaping ([String]) -> Void) {
@@ -1308,29 +1282,6 @@ final class ReportLibraryModel: ObservableObject {
         }
     }
 
-    private func loadActiveIssueCount(for reportTitle: String) -> Int {
-        let key = reportTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return 0 }
-        let all = readIssueCountsByTitle()
-        return max(0, all[key] ?? 0)
-    }
-
-    private func storeActiveIssueCount(_ count: Int, for reportTitle: String) {
-        let key = reportTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return }
-        var all = readIssueCountsByTitle()
-        all[key] = max(0, count)
-        guard let data = try? JSONEncoder().encode(all) else { return }
-        UserDefaults.standard.set(data, forKey: activeIssueCountsKey)
-    }
-
-    private func readIssueCountsByTitle() -> [String: Int] {
-        guard let data = UserDefaults.standard.data(forKey: activeIssueCountsKey),
-              let decoded = try? JSONDecoder().decode([String: Int].self, from: data) else {
-            return [:]
-        }
-        return decoded
-    }
 }
 
 
@@ -10427,8 +10378,7 @@ extension ContentView {
                         if metadataPersisted {
                             updateImmediatePostCaptureBadges(
                                 shot: shot,
-                                guidedIDAtCapture: armedGuidedIDAtCapture,
-                                captureIsFlagged: captureIsFlagged
+                                guidedIDAtCapture: armedGuidedIDAtCapture
                             )
                         } else {
                             showFlaggedActionToastNow("Photo saved locally; session metadata needs recovery.")
@@ -10530,7 +10480,6 @@ extension ContentView {
                 }
                 return lhs.id.uuidString < rhs.id.uuidString
             }
-            reportLibrary.setActiveIssueCount(activeObservations.filter { $0.status == .active }.count)
             detailNote = ""
             selectedPriority = ""
             setCaptureIntent(.free)
@@ -10566,16 +10515,12 @@ extension ContentView {
 
     private func updateImmediatePostCaptureBadges(
         shot: Shot,
-        guidedIDAtCapture: UUID?,
-        captureIsFlagged: Bool
+        guidedIDAtCapture: UUID?
     ) {
         activeSessionShotIDs.insert(shot.id)
         if let guidedID = guidedIDAtCapture,
            let guidedShot = guidedShots.first(where: { $0.id == guidedID }) {
             guidedUpdatedKeysThisSession.insert(guidedKey(for: guidedShot))
-        }
-        if captureIsFlagged {
-            reportLibrary.setActiveIssueCount(activeObservations.filter { $0.status == .active }.count)
         }
     }
 
@@ -11043,7 +10988,6 @@ extension ContentView {
         flaggedReferenceIDs = []
         guidedUpdatedKeysThisSession = []
         flaggedUpdatedIDsThisSession = []
-        reportLibrary.setActiveIssueCount(0)
     }
 
     private func refreshGuidedShots() {
@@ -14091,7 +14035,6 @@ extension ContentView {
             flaggedAngleIndexByID = [:]
             carryoverIssueBadgeCount = 0
             flaggedPendingCaptureCount = 0
-            reportLibrary.setActiveIssueCount(0)
             verboseLog("[FlaggedData] using sessionID=\(appState.currentSession?.id.uuidString ?? "NONE") flaggedCount=0 sessionShotsCount=0")
             refreshReferenceSetsAndPendingCounts()
             verboseLog("[BadgeCounts] sessionID=\(appState.currentSession?.id.uuidString ?? "NONE") guidedPending=\(guidedRemainingForCompass) flaggedPending=\(flaggedPendingCaptureCount) carryoverIssues=0")
@@ -14144,7 +14087,6 @@ extension ContentView {
                 propertyID: propertyID,
                 sessionID: activeSessionID
             )
-            reportLibrary.setActiveIssueCount(activeObservations.filter { $0.status == .active }.count)
             verboseLog(
                 "[FlaggedData] deferred sessionID=\(activeSessionID?.uuidString ?? "NONE") " +
                 "flaggedCount=\(activeObservations.count) sessionShotsCount=\(activeSessionShotIDs.count)"
@@ -14271,7 +14213,6 @@ extension ContentView {
                 propertyID: propertyID,
                 sessionID: activeSessionID
             )
-            reportLibrary.setActiveIssueCount(activeObservations.filter { $0.status == .active }.count)
             verboseLog(
                 "[FlaggedData] using sessionID=\(activeSessionID?.uuidString ?? "NONE") " +
                 "flaggedCount=\(activeObservations.count) " +
@@ -14290,7 +14231,6 @@ extension ContentView {
             flaggedAngleIndexByID = [:]
             carryoverIssueBadgeCount = 0
             flaggedPendingCaptureCount = 0
-            reportLibrary.setActiveIssueCount(0)
             verboseLog(
                 "[FlaggedData] using sessionID=\(activeSessionID?.uuidString ?? "NONE") " +
                 "flaggedCount=0 sessionShotsCount=0"
@@ -14565,12 +14505,10 @@ extension ContentView {
         flaggedReferenceIDs.insert(observation.id)
         flaggedUpdatedIDsThisSession.remove(observation.id)
         flaggedPendingCaptureCount = max(0, flaggedReferenceIDs.subtracting(flaggedUpdatedIDsThisSession).count)
-        reportLibrary.setActiveIssueCount(activeObservations.filter { $0.status == .active }.count)
         showFlaggedActionToastNow("Issue reopened")
 
         let reopenStore = appState.makeObservationReopenStore()
         let state = appState
-        let library = reportLibrary
         DispatchQueue.global(qos: .userInitiated).async {
             let persisted: Observation
             do {
@@ -14583,7 +14521,6 @@ extension ContentView {
                     activeObservations = previousActiveObservations
                     resolutionRequiredObservations = previousResolutionRequiredObservations
                     refreshReferenceSetsAndPendingCounts()
-                    library.setActiveIssueCount(activeObservations.filter { $0.status == .active }.count)
                     showFlaggedActionToastNow("Reopen failed. Try again.")
                 }
                 return
