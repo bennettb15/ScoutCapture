@@ -6035,6 +6035,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeDraftRootPreparer: any FastRuntimeDraftRootPreparing
     private let fastRuntimeCompletionFileInspector: any FastRuntimeCompletionFileInspecting
     private let fastRuntimeCompletionMarkerStore: any FastRuntimeCompletionMarkerStoring
+    private let fastRuntimeDraftCandidateReader: any FastRuntimeDraftCandidateReading
     private let fastLanePropertyImageIndexer: any FastLanePropertyImageIndexing
     private let fastLaneSavedShotPathResolver: any FastLaneSavedShotPathResolving
     private let diagnosticFileInspector: any DiagnosticFileInspecting
@@ -6372,6 +6373,10 @@ final class AppState: ObservableObject {
 
     func makeFastRuntimeCompletionMarkerStore() -> any FastRuntimeCompletionMarkerStoring {
         fastRuntimeCompletionMarkerStore
+    }
+
+    func makeFastRuntimeDraftCandidateReader() -> any FastRuntimeDraftCandidateReading {
+        fastRuntimeDraftCandidateReader
     }
 
     func makeFastLanePropertyImageIndexer() -> any FastLanePropertyImageIndexing {
@@ -6773,6 +6778,7 @@ final class AppState: ObservableObject {
         fastRuntimeDraftRootPreparer: (any FastRuntimeDraftRootPreparing)? = nil,
         fastRuntimeCompletionFileInspector: (any FastRuntimeCompletionFileInspecting)? = nil,
         fastRuntimeCompletionMarkerStore: (any FastRuntimeCompletionMarkerStoring)? = nil,
+        fastRuntimeDraftCandidateReader: (any FastRuntimeDraftCandidateReading)? = nil,
         fastLanePropertyImageIndexer: (any FastLanePropertyImageIndexing)? = nil,
         fastLaneSavedShotPathResolver: (any FastLaneSavedShotPathResolving)? = nil,
         diagnosticFileInspector: (any DiagnosticFileInspecting)? = nil,
@@ -6933,6 +6939,8 @@ final class AppState: ObservableObject {
             ?? LocalFastRuntimeCompletionFileInspector()
         self.fastRuntimeCompletionMarkerStore = fastRuntimeCompletionMarkerStore
             ?? FileFastRuntimeCompletionMarkerStore()
+        self.fastRuntimeDraftCandidateReader = fastRuntimeDraftCandidateReader
+            ?? FileFastRuntimeDraftCandidateReader()
         self.fastLanePropertyImageIndexer = fastLanePropertyImageIndexer
             ?? LocalFastLanePropertyImageIndexer()
         self.fastLaneSavedShotPathResolver = fastLaneSavedShotPathResolver
@@ -47102,21 +47110,12 @@ final class AppState: ObservableObject {
             let propertyRoot = try Self.fastRuntimeDraftsRootURL()
                 .appendingPathComponent("Drafts", isDirectory: true)
                 .appendingPathComponent(propertyID.uuidString, isDirectory: true)
-            let roots = (try? FileManager.default.contentsOfDirectory(
-                at: propertyRoot, includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            )) ?? []
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let candidates: [(FastRuntimeDraftSummary, Date)] = roots.compactMap { root in
-                let contextURL = root.appendingPathComponent("Metadata/active-capture-context.json")
-                let shotsURL = Self.fastRuntimeDraftMetadataURL(root: root)
-                guard let contextData = try? Data(contentsOf: contextURL),
-                      let context = try? decoder.decode(ActiveCaptureContext.self, from: contextData),
-                      let shotData = try? Data(contentsOf: shotsURL),
-                      let shots = try? decoder.decode([FastRuntimePrototypeShotRecord].self, from: shotData),
-                      !shots.isEmpty,
-                      context.propertyID == propertyID,
+            let candidates: [(FastRuntimeDraftSummary, Date)] = fastRuntimeDraftCandidateReader
+                .readCandidates(at: propertyRoot).compactMap { candidate in
+                let root = candidate.root
+                let context = candidate.context
+                let shots = candidate.shots
+                guard context.propertyID == propertyID,
                       context.orgID == orgID,
                       context.status == .draft,
                       !Self.fastRuntimeClaimWasTransferred(root.path),
@@ -47127,10 +47126,7 @@ final class AppState: ObservableObject {
                         currentUserID: authenticatedSupabaseUser?.id,
                         currentDeviceID: currentDeviceIdentifier()
                       ),
-                      shots.allSatisfy({ shot in
-                        shot.propertyID == propertyID && shot.sessionID == context.sessionID &&
-                        FileManager.default.fileExists(atPath: root.appendingPathComponent(shot.originalRelativePath).path)
-                      }) else { return nil }
+                      shots.allSatisfy({ $0.propertyID == propertyID && $0.sessionID == context.sessionID }) else { return nil }
                 let newest = shots.map(\.capturedAt).max() ?? context.createdAt
                 let lastMetadata = shots.max(by: { $0.capturedAt < $1.capturedAt })?.metadataContext
                 let summary = FastRuntimeDraftSummary(
@@ -47148,7 +47144,7 @@ final class AppState: ObservableObject {
                     lastLocationMode: lastMetadata?.locationMode,
                     lastMetadataContext: lastMetadata,
                     draftRootPath: root.path,
-                    metadataPath: shotsURL.path
+                    metadataPath: candidate.metadataURL.path
                 )
                 return (summary, newest)
             }
