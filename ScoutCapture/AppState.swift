@@ -13455,31 +13455,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// The cloud checkpoint describes the draft that another installation can
-    /// safely resume. A photo still on this phone remains in local metadata,
-    /// while its Guided task returns to pending in the cloud copy.
-    static func cloudRecoverableDraftMetadata(
-        _ metadata: SessionMetadata, expectedBucket: String
-    ) -> SessionMetadata {
-        var recoverable = metadata
-        recoverable.shots = metadata.shots.filter { shot in
-            shot.uploadState == "uploaded" &&
-                shot.storageBucket == expectedBucket &&
-                trimmedNonEmpty(shot.storagePath) != nil &&
-                trimmedNonEmpty(shot.checksumSHA256)?.count == 64
-        }
-        let recoverableIDs = Set(recoverable.shots.map(\.shotID))
-        recoverable.guidedShots = metadata.guidedShots.map { guided in
-            var task = guided
-            if let capturedID = task.shot?.id, !recoverableIDs.contains(capturedID) {
-                task.shot = nil
-                task.isCompleted = false
-            }
-            return task
-        }
-        return recoverable
-    }
-
     private func makeSessionSnapshotBuildResult(
         propertyID: UUID,
         session: Session,
@@ -13509,7 +13484,7 @@ final class AppState: ObservableObject {
         var enrichedMetadata = SessionSnapshotActorPolicy.stamp(metadata, with: actor)
         let isAutomaticDraftCheckpoint = session.status == .draft && trigger == "auto_draft_checkpoint"
         if isAutomaticDraftCheckpoint {
-            enrichedMetadata = Self.cloudRecoverableDraftMetadata(
+            enrichedMetadata = DraftCheckpointPolicy.cloudRecoverableMetadata(
                 enrichedMetadata, expectedBucket: supabaseOperationalMediaBucket
             )
         }

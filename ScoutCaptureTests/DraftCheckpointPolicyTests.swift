@@ -3,6 +3,70 @@ import XCTest
 @testable import ScoutCapture
 
 final class DraftCheckpointPolicyTests: XCTestCase {
+    private let propertyID = UUID()
+    private let sessionID = UUID()
+
+    private func shot(id: UUID, bucket: String?, path: String?, checksum: String?, state: String) -> ShotMetadata {
+        ShotMetadata(
+            shotID: id, propertyID: propertyID, sessionID: sessionID,
+            createdAt: Date(timeIntervalSinceReferenceDate: 100),
+            updatedAt: Date(timeIntervalSinceReferenceDate: 100),
+            building: "B1", elevation: "N", detailType: "Overview", angleIndex: 1,
+            shotKey: "B1|N|Overview|1", isGuided: true, isFlagged: false,
+            issueID: nil, issueStatus: nil, noteText: nil, noteCategory: nil,
+            originalFilename: "photo.jpg", originalRelativePath: "Originals/photo.jpg",
+            originalByteSize: nil, storageBucket: bucket, storagePath: path,
+            checksumSHA256: checksum, uploadState: state,
+            stampedFilename: nil, stampedRelativePath: nil,
+            captureMode: nil, lens: nil, exifOrientation: nil,
+            latitude: nil, longitude: nil, accuracyMeters: nil,
+            imageWidth: nil, imageHeight: nil
+        )
+    }
+
+    private func metadata(shots: [ShotMetadata], guidedShots: [GuidedShot]) -> SessionMetadata {
+        SessionMetadata(
+            schemaVersion: 12, propertyID: propertyID, sessionID: sessionID,
+            propertyNameAtCapture: "Test property", propertyNameAtExport: nil,
+            startedAt: Date(timeIntervalSinceReferenceDate: 100), endedAt: nil,
+            status: .draft, isBaselineSession: false, exportedAt: nil,
+            appVersion: "test", deviceModel: "test", osVersion: "test",
+            shots: shots, issues: [], guidedShots: guidedShots
+        )
+    }
+
+    func testVerifiedCloudPhotoAndItsGuidedCaptureRemainInCheckpoint() {
+        let shotID = UUID()
+        let uploaded = shot(
+            id: shotID, bucket: "test-media", path: "org/session/photo.jpg",
+            checksum: String(repeating: "a", count: 64), state: "uploaded"
+        )
+        let guided = GuidedShot(title: "Angle 1", shot: Shot(id: shotID), isCompleted: true)
+        let result = DraftCheckpointPolicy.cloudRecoverableMetadata(
+            metadata(shots: [uploaded], guidedShots: [guided]), expectedBucket: "test-media"
+        )
+        XCTAssertEqual(result.shots.map(\.shotID), [shotID])
+        XCTAssertEqual(result.guidedShots.first?.shot?.id, shotID)
+        XCTAssertEqual(result.guidedShots.first?.isCompleted, true)
+    }
+
+    func testLocalOrUnverifiedPhotosReturnGuidedTasksToPending() {
+        let localID = UUID()
+        let wrongBucketID = UUID()
+        let incompleteID = UUID()
+        let shots = [
+            shot(id: localID, bucket: nil, path: nil, checksum: nil, state: "pending"),
+            shot(id: wrongBucketID, bucket: "other", path: "photo.jpg", checksum: String(repeating: "b", count: 64), state: "uploaded"),
+            shot(id: incompleteID, bucket: "test-media", path: " ", checksum: "short", state: "uploaded")
+        ]
+        let guided = shots.map { GuidedShot(title: "Angle", shot: Shot(id: $0.shotID), isCompleted: true) }
+        let result = DraftCheckpointPolicy.cloudRecoverableMetadata(
+            metadata(shots: shots, guidedShots: guided), expectedBucket: "test-media"
+        )
+        XCTAssertTrue(result.shots.isEmpty)
+        XCTAssertTrue(result.guidedShots.allSatisfy { $0.shot == nil && !$0.isCompleted })
+    }
+
     func testFingerprintIncludesRawSessionChecksumAndNotesExactly() {
         let identityHash: (Data) -> String = { String(decoding: $0, as: UTF8.self) }
         XCTAssertEqual(DraftCheckpointPolicy.fingerprint(
