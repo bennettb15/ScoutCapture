@@ -366,13 +366,7 @@ final class AppState: ObservableObject {
         let message: String
     }
 
-    struct SessionSnapshotStorageObject: Equatable {
-        let bucket: String
-        let path: String
-        let payloadData: Data
-        let contentType: String
-        let payloadSHA256: String
-    }
+    typealias SessionSnapshotStorageObject = SnapshotStorageObject
 
     typealias SessionSnapshotActorIdentity = DraftCheckpointActorIdentity
 
@@ -14304,26 +14298,31 @@ final class AppState: ObservableObject {
                 kind: kind,
                 trigger: trigger
             )
-            try await uploadSessionSnapshotStorageObject(storageObject)
-            recordSessionSnapshotStorageUploadCompleted(
-                snapshotID: snapshotID,
-                propertyID: propertyID,
-                sessionID: sessionID,
-                path: storageObject.path,
-                kind: kind,
-                trigger: trigger
+            let transaction = SessionSnapshotUploadTransaction(
+                uploadStorage: { object in try await self.uploadSessionSnapshotStorageObject(object) },
+                insertRow: { row in try await self.insertSessionSnapshotRow(row) }
             )
-            do {
-                try await insertSessionSnapshotRow(uploadRow)
-                recordSessionSnapshotRowInsertCompleted(
-                    snapshotID: snapshotID,
-                    propertyID: propertyID,
-                    sessionID: sessionID,
-                    path: storageObject.path,
-                    kind: kind,
-                    trigger: trigger
-                )
-            } catch {
+            switch await transaction.run(
+                object: storageObject,
+                row: uploadRow,
+                didUploadStorage: {
+                    self.recordSessionSnapshotStorageUploadCompleted(
+                        snapshotID: snapshotID, propertyID: propertyID, sessionID: sessionID,
+                        path: storageObject.path, kind: kind, trigger: trigger
+                    )
+                },
+                didInsertRow: {
+                    self.recordSessionSnapshotRowInsertCompleted(
+                        snapshotID: snapshotID, propertyID: propertyID, sessionID: sessionID,
+                        path: storageObject.path, kind: kind, trigger: trigger
+                    )
+                }
+            ) {
+            case .succeeded:
+                break
+            case .storageFailed(let error):
+                throw error
+            case .rowFailed(let error):
                 let outcome: SessionSnapshotUploadOutcome = isSessionSnapshotRemoteUnavailable(error) ? .unavailable : .orphanRisk
                 recordSessionSnapshotUploadFailure(
                     outcome: outcome,
