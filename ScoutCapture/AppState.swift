@@ -3708,46 +3708,9 @@ final class AppState: ObservableObject {
 
 
 
-    struct FastRuntimePrototypeTimings: Equatable {
-        let targetSessionID: UUID
-        let rpcMilliseconds: Double
-        let contextMilliseconds: Double
-        let tempStorageMilliseconds: Double?
-        let releaseMilliseconds: Double?
-        let totalMilliseconds: Double
-    }
-
-    struct FastRuntimePrototypeResult: Equatable {
-        let propertyID: UUID
-        let propertyName: String
-        let sessionType: SessionType
-        let entryState: LightweightPropertyEntryState?
-        let lockSessionID: UUID?
-        let entryBlock: SessionEntryCoordinationBlock?
-        let isCurrentDeviceOccupiedClaim: Bool
-        let requiresFallback: Bool
-        let reason: String?
-        let contextSource: String
-        let context: ActiveCaptureContext?
-        let tempStorageRoot: URL?
-        let didReleasePrototypeClaim: Bool
-        let releaseErrorMessage: String?
-        let timings: FastRuntimePrototypeTimings
-    }
-
-    struct FastRuntimePrototypeReleaseResult: Equatable {
-        let propertyID: UUID
-        let propertyName: String
-        let probeSessionID: UUID
-        let lockSessionID: UUID?
-        let entryState: LightweightPropertyEntryState?
-        let reason: String?
-        let didRelease: Bool
-        let message: String
-        let rpcMilliseconds: Double
-        let releaseMilliseconds: Double?
-        let totalMilliseconds: Double
-    }
+    typealias FastRuntimePrototypeTimings = FastRuntimeEntryTimings
+    typealias FastRuntimePrototypeResult = FastRuntimeEntryResult
+    typealias FastRuntimePrototypeReleaseResult = FastRuntimeEntryReleaseResult
 
     typealias FastRuntimePreviewSideControlCounts = FastRuntimeSideControlCounts
     typealias FastRuntimePreviewSideControlPayload = FastRuntimeSideControlPayload

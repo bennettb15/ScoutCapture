@@ -4468,7 +4468,7 @@ struct SessionHubView: View {
         fastLanePreviewRequest = FastRuntimeCameraPreviewRequest(
             context: context,
             propertyName: property.name,
-            result: AppState.FastRuntimePrototypeResult(
+            result: FastRuntimeEntryResult(
                 propertyID: property.id,
                 propertyName: property.name,
                 sessionType: summary.sessionType,
@@ -4483,7 +4483,7 @@ struct SessionHubView: View {
                 tempStorageRoot: storageRoot,
                 didReleasePrototypeClaim: false,
                 releaseErrorMessage: nil,
-                timings: AppState.FastRuntimePrototypeTimings(
+                timings: FastRuntimeEntryTimings(
                     targetSessionID: summary.sessionID,
                     rpcMilliseconds: 0,
                     contextMilliseconds: 0,
@@ -4875,7 +4875,7 @@ struct SessionHubView: View {
     }
 
     private func fastLaneInitialEntryIsOpenable(
-        _ result: AppState.FastRuntimePrototypeResult,
+        _ result: FastRuntimeEntryResult,
         property: Property,
         sessionType: SessionType
     ) -> Bool {
@@ -4892,7 +4892,7 @@ struct SessionHubView: View {
         return true
     }
 
-    private func fastLaneInitialEntryBlockedMessage(for result: AppState.FastRuntimePrototypeResult) -> String {
+    private func fastLaneInitialEntryBlockedMessage(for result: FastRuntimeEntryResult) -> String {
         let reason = result.reason?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedReason = reason?.lowercased()
 
@@ -4922,7 +4922,7 @@ struct SessionHubView: View {
     }
 
     private func fastLaneInitialEntryLockBlock(
-        for result: AppState.FastRuntimePrototypeResult
+        for result: FastRuntimeEntryResult
     ) -> CaptureSessionEntryBlock? {
         if let entryBlock = result.entryBlock {
             return entryBlock
@@ -13131,7 +13131,7 @@ private struct FastRuntimeCameraPreviewRequest: Identifiable {
     let id = UUID()
     let context: ActiveCaptureContext
     let propertyName: String
-    let result: AppState.FastRuntimePrototypeResult
+    let result: FastRuntimeEntryResult
     let buttonTappedAt: Date
     let contextReadyAt: Date
     let previewRequestedAt: Date
@@ -13191,8 +13191,8 @@ private struct DebugFastRuntimePrototypeView: View {
     @State private var isRunning: Bool = false
     @State private var isOpeningPrototypePreview: Bool = false
     @State private var isReleasingCurrentUserClaim: Bool = false
-    @State private var result: AppState.FastRuntimePrototypeResult?
-    @State private var releaseResult: AppState.FastRuntimePrototypeReleaseResult?
+    @State private var result: FastRuntimeEntryResult?
+    @State private var releaseResult: FastRuntimeEntryReleaseResult?
     @State private var previewCloseResult: FastRuntimeDraftCloseResult?
     @State private var prototypeCameraRequest: FastRuntimeCameraPreviewRequest?
 
@@ -13935,7 +13935,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     let context: ActiveCaptureContext
     let propertyName: String
-    let prototypeResult: AppState.FastRuntimePrototypeResult
+    let prototypeResult: FastRuntimeEntryResult
     let buttonTappedAt: Date
     let contextReadyAt: Date
     let previewRequestedAt: Date
@@ -22172,7 +22172,7 @@ private struct DebugToolsView: View {
     @State private var showFastRuntimePrototypeSheet: Bool = false
     @State private var selectedFastLaneLauncherPropertyID: UUID? = nil
     @State private var isStartingFastLaneSession: Bool = false
-    @State private var fastLaneLauncherResult: AppState.FastRuntimePrototypeResult? = nil
+    @State private var fastLaneLauncherResult: FastRuntimeEntryResult? = nil
     @State private var fastLaneLauncherPreviewRequest: FastRuntimeCameraPreviewRequest? = nil
     @State private var fastLaneLauncherCloseResult: FastRuntimeDraftCloseResult? = nil
     @State private var isRunningFastLaneReportDryRun: Bool = false
@@ -23179,7 +23179,7 @@ private struct DebugToolsView: View {
     }
 
     private func fastLaneLauncherResultBlock(
-        _ result: AppState.FastRuntimePrototypeResult
+        _ result: FastRuntimeEntryResult
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Fast-Lane Launcher Result")
