@@ -15006,20 +15006,8 @@ final class AppState: ObservableObject {
         reason: String? = nil,
         updatedAt: Date = Date()
     ) {
-        let record = SnapshotUploadStatusRecord(
-            snapshotID: item.snapshotID,
-            organizationID: item.organizationID,
-            propertyID: item.propertyID,
-            sessionID: item.sessionID,
-            snapshotKind: item.snapshotKind,
-            trigger: item.trigger,
-            triggerSource: item.triggerSource,
-            idempotencyKey: item.idempotencyKey,
-            storagePath: item.storagePath,
-            generatedAt: item.generatedAt,
-            status: status,
-            reason: reason,
-            updatedAt: updatedAt
+        let record = SessionSnapshotUploadStatusRecordFactory.fromRetryItem(
+            item, status: status, reason: reason, updatedAt: updatedAt
         )
         do {
             _ = try snapshotUploadWorkStore.upsertSessionSnapshotUploadStatusRecord(record)
@@ -15046,20 +15034,10 @@ final class AppState: ObservableObject {
             snapshotKind: .completed,
             snapshotID: snapshotID
         )
-        let record = SnapshotUploadStatusRecord(
-            snapshotID: snapshotID,
-            organizationID: orgID,
-            propertyID: session.propertyID,
-            sessionID: session.id,
-            snapshotKind: SessionSnapshotKind.completed.rawValue,
-            trigger: "auto_completed_sealed_archive:\(triggerSource)",
-            triggerSource: triggerSource,
-            idempotencyKey: SessionSnapshotCheckpointIdentity.key(session: session, triggerSource: triggerSource),
-            storagePath: storagePath,
-            generatedAt: generatedAt,
-            status: status,
-            reason: reason,
-            updatedAt: generatedAt
+        let record = SessionSnapshotUploadStatusRecordFactory.forCompletedSession(
+            session, orgID: orgID, triggerSource: triggerSource,
+            snapshotID: snapshotID, storagePath: storagePath,
+            generatedAt: generatedAt, status: status, reason: reason
         )
         do {
             _ = try snapshotUploadWorkStore.upsertSessionSnapshotUploadStatusRecord(record)
