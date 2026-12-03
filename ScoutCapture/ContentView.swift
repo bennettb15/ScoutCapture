@@ -4,13 +4,8 @@
 //
 
 import SwiftUI
-import CoreLocation
 import Combine
 import UIKit
-import AVKit
-import AVFoundation
-import ImageIO
-import UniformTypeIdentifiers
 
 private let isVerboseConsoleLoggingEnabled = false
 
@@ -379,8 +374,7 @@ struct ContentView: View {
 
     private var shouldShowStartingCameraOverlay: Bool {
         guard hasValidCurrentSession else { return false }
-        let auth = AVCaptureDevice.authorizationStatus(for: .video)
-        guard auth == .authorized else { return false }
+        guard camera.isVideoCaptureAuthorized else { return false }
         return camera.isStartingPreview
     }
 

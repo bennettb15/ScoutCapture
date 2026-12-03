@@ -238,6 +238,10 @@ final class CameraManager: NSObject, ObservableObject {
     @Published private(set) var isPreviewRunning: Bool = false
     @Published private(set) var isStartingPreview: Bool = false
 
+    var isVideoCaptureAuthorized: Bool {
+        AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+    }
+
     @Published var isCapturing: Bool = false
     @Published private(set) var zoomSteps: [ZoomStep] = []
     @Published private(set) var selectedZoomId: String = "1"
