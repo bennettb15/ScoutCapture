@@ -6006,6 +6006,7 @@ final class AppState: ObservableObject {
     }
     private let userDefaults: UserDefaults
     private let selectionPreferenceStore: any SelectionPreferenceStoring
+    private let propertyCaptureProfilePreferenceStore: any PropertyCaptureProfilePreferenceStoring
     private let localActivityFeedStore: any LocalActivityFeedStoring
     private let syncCursorStore: any SyncCursorStoring
     private let verifiedSnapshotShotSetStore: any VerifiedSnapshotShotSetStoring
@@ -6623,6 +6624,7 @@ final class AppState: ObservableObject {
         legacyMigrationLedgerStore: (any LegacyMigrationLedgerStoring)? = nil,
         sessionFileLocator: (any SessionFileLocating)? = nil,
         selectionPreferenceStore: (any SelectionPreferenceStoring)? = nil,
+        propertyCaptureProfilePreferenceStore: (any PropertyCaptureProfilePreferenceStoring)? = nil,
         localActivityFeedStore: (any LocalActivityFeedStoring)? = nil,
         syncCursorStore: (any SyncCursorStoring)? = nil,
         verifiedSnapshotShotSetStore: (any VerifiedSnapshotShotSetStoring)? = nil,
@@ -6744,6 +6746,8 @@ final class AppState: ObservableObject {
         self.userDefaults = userDefaults
         self.selectionPreferenceStore = selectionPreferenceStore
             ?? UserDefaultsSelectionPreferenceStore(userDefaults: userDefaults)
+        self.propertyCaptureProfilePreferenceStore = propertyCaptureProfilePreferenceStore
+            ?? UserDefaultsPropertyCaptureProfilePreferenceStore(userDefaults: userDefaults)
         self.localActivityFeedStore = localActivityFeedStore
             ?? UserDefaultsLocalActivityFeedStore(userDefaults: userDefaults)
         self.syncCursorStore = syncCursorStore ?? UserDefaultsSyncCursorStore(userDefaults: userDefaults)
@@ -54511,11 +54515,15 @@ final class AppState: ObservableObject {
         if let captureProfile = property.captureProfile {
             return captureProfile
         }
-        return CaptureProfile(
-            storedValue: userDefaults.string(
-                forKey: "scout.captureProfile.property.\(property.id.uuidString)"
-            )
-        )
+        return propertyCaptureProfilePreferenceStore.profile(for: property.id)
+    }
+
+    func cameraPropertyCaptureProfilePreference(for propertyID: UUID) -> CaptureProfile? {
+        propertyCaptureProfilePreferenceStore.profile(for: propertyID)
+    }
+
+    func cameraSavePropertyCaptureProfilePreference(_ profile: CaptureProfile, for propertyID: UUID) {
+        propertyCaptureProfilePreferenceStore.saveProfile(profile, for: propertyID)
     }
 
     private func knownLocalSessionCaptureProfile(propertyID: UUID, session: Session) -> CaptureProfile? {

@@ -3477,7 +3477,6 @@ final class DetailTypesModel: ObservableObject {
 struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
-    private let propertyCaptureProfileDefaultsPrefix = "scout.captureProfile.property"
     let onExitToHub: (() -> Void)?
     
     private let shutterHaptic = UIImpactFeedbackGenerator(style: .medium)
@@ -7466,24 +7465,16 @@ struct ContentView: View {
         captureProfile == .residential ? residentialAccentColor : commercialAccentColor
     }
 
-    private func propertyCaptureProfileDefaultsKey(for propertyID: UUID) -> String {
-        "\(propertyCaptureProfileDefaultsPrefix).\(propertyID.uuidString)"
-    }
-
     private func storedPropertyCaptureProfile(for propertyID: UUID) -> CaptureProfile? {
         if let profile = appState.properties.first(where: { $0.id == propertyID })?.captureProfile ??
             (appState.selectedProperty?.id == propertyID ? appState.selectedProperty?.captureProfile : nil) {
             return profile
         }
-        return CaptureProfile(
-            storedValue: UserDefaults.standard.string(
-                forKey: propertyCaptureProfileDefaultsKey(for: propertyID)
-            )
-        )
+        return appState.cameraPropertyCaptureProfilePreference(for: propertyID)
     }
 
     private func persistPropertyCaptureProfile(_ profile: CaptureProfile, for propertyID: UUID) {
-        UserDefaults.standard.set(profile.rawValue, forKey: propertyCaptureProfileDefaultsKey(for: propertyID))
+        appState.cameraSavePropertyCaptureProfilePreference(profile, for: propertyID)
         _ = appState.setPropertyCaptureProfileDefault(propertyID: propertyID, profile: profile)
     }
 
