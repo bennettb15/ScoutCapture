@@ -1264,8 +1264,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             metadata: metadata
         )
 
-        let recovered = ContentView.guidedShotsRecoveredFromCurrentSessionMetadata(
-            metadata,
+        let recovered = GuidedCurrentSessionRecoveryUseCase().recover(
+            from: metadata,
             session: fixture.session,
             sessionFolderURL: fixture.deviceBStore.sessionFolderURL(
                 propertyID: fixture.property.id,
@@ -1356,8 +1356,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             sessionID: fixture.session.id
         )
 
-        let firstRefresh = ContentView.guidedShotsRecoveredFromCurrentSessionMetadata(
-            metadata,
+        let firstRefresh = GuidedCurrentSessionRecoveryUseCase().recover(
+            from: metadata,
             session: fixture.session,
             sessionFolderURL: sessionFolder
         )
@@ -1365,8 +1365,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             propertyID: fixture.property.id,
             sessionID: fixture.session.id
         )
-        let relaunchRefresh = ContentView.guidedShotsRecoveredFromCurrentSessionMetadata(
-            relaunchMetadata,
+        let relaunchRefresh = GuidedCurrentSessionRecoveryUseCase().recover(
+            from: relaunchMetadata,
             session: fixture.session,
             sessionFolderURL: sessionFolder
         )
