@@ -9606,7 +9606,7 @@ final class AppState: ObservableObject {
             // loadSessionMetadata normalizes the org ID in memory from the
             // current property. Check the saved JSON as well so an old ID does
             // not remain on disk after the checkpoint succeeds.
-            let savedSessionData = try Data(contentsOf: sessionFileLocator.sessionJSONURL(
+            let savedSessionData = try snapshotSessionFileReader.load(at: sessionFileLocator.sessionJSONURL(
                 propertyID: propertyID, sessionID: sessionID
             ))
             let decoder = JSONDecoder()
