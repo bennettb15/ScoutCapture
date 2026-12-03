@@ -6,6 +6,7 @@ protocol FastRuntimeCaptureRecordStoring: Sendable {
     func loadShotsForAppend(at url: URL) throws -> [FastRuntimeShotRecord]
     func saveShots(_ shots: [FastRuntimeShotRecord], at url: URL) throws
     func loadShotsForCheckpoint(at url: URL) throws -> [FastRuntimeShotRecord]
+    func copyOriginalIfAbsent(from source: URL, to destination: URL) throws
 }
 
 struct FileFastRuntimeCaptureRecordStore: FastRuntimeCaptureRecordStoring {
@@ -28,6 +29,11 @@ struct FileFastRuntimeCaptureRecordStore: FastRuntimeCaptureRecordStoring {
 
     func loadShotsForCheckpoint(at url: URL) throws -> [FastRuntimeShotRecord] {
         try decoder.decode([FastRuntimeShotRecord].self, from: Data(contentsOf: url))
+    }
+
+    func copyOriginalIfAbsent(from source: URL, to destination: URL) throws {
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return }
+        try FileManager.default.copyItem(at: source, to: destination)
     }
 
     private var decoder: JSONDecoder {

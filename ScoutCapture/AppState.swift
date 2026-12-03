@@ -47186,11 +47186,7 @@ final class AppState: ObservableObject {
                 .sorted { $0.startedAt > $1.startedAt }
             let indexedNewestCapture = indexedDraft.map { summary -> Date in
                 let url = URL(fileURLWithPath: summary.metadataPath, isDirectory: false)
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                let records = (try? Data(contentsOf: url)).flatMap {
-                    try? decoder.decode([FastRuntimePrototypeShotRecord].self, from: $0)
-                } ?? []
+                let records = (try? fastRuntimeCaptureRecordStore.loadShotsForCheckpoint(at: url)) ?? []
                 return records.map(\.capturedAt).max() ?? summary.createdAt
             } ?? .distantPast
             for draft in drafts {
@@ -47221,9 +47217,9 @@ final class AppState: ObservableObject {
                     sessionFileLocator.originalsFolderURL(propertyID: propertyID, sessionID: draft.id)
                         .appendingPathComponent(shot.originalFilename, isDirectory: false)
                 }
-                guard sourceURLs.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
+                guard sourceURLs.allSatisfy({ fastRuntimeCompletionFileInspector.pathExists($0) }) else {
 #if DEBUG
-                    print("[FastLaneRecovery] missing_original session=\(draft.id.uuidString.prefix(8)) missing=\(sourceURLs.filter { !FileManager.default.fileExists(atPath: $0.path) }.count)")
+                    print("[FastLaneRecovery] missing_original session=\(draft.id.uuidString.prefix(8)) missing=\(sourceURLs.filter { !fastRuntimeCompletionFileInspector.pathExists($0) }.count)")
 #endif
                     continue
                 }
@@ -47246,9 +47242,7 @@ final class AppState: ObservableObject {
                 let originals = root.appendingPathComponent("Originals", isDirectory: true)
                 let records = try zip(captured, sourceURLs).map { shot, source -> FastRuntimePrototypeShotRecord in
                     let destination = originals.appendingPathComponent(shot.originalFilename, isDirectory: false)
-                    if !FileManager.default.fileExists(atPath: destination.path) {
-                        try FileManager.default.copyItem(at: source, to: destination)
-                    }
+                    try fastRuntimeCaptureRecordStore.copyOriginalIfAbsent(from: source, to: destination)
                     let mode = shot.elevation.caseInsensitiveCompare("Interior") == .orderedSame
                         ? "Interior" : "Exterior"
                     let captureMetadata = FastRuntimeCaptureMetadataContext(
@@ -47293,11 +47287,8 @@ final class AppState: ObservableObject {
                         metadataContext: captureMetadata
                     )
                 }
-                let encoder = JSONEncoder()
-                encoder.dateEncodingStrategy = .iso8601
-                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                try encoder.encode(records).write(
-                    to: Self.fastRuntimeDraftMetadataURL(root: root), options: .atomic
+                try fastRuntimeCaptureRecordStore.saveShots(
+                    records, at: Self.fastRuntimeDraftMetadataURL(root: root)
                 )
                 let lastMetadata = records.last?.metadataContext
                 let summary = FastRuntimeDraftSummary(

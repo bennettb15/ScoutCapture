@@ -45,6 +45,23 @@ final class FastRuntimeCaptureRecordStoreTests: XCTestCase {
         XCTAssertThrowsError(try store.loadShotsForCheckpoint(at: metadataURL))
     }
 
+    func testRecoveryCopyPreservesExistingOriginal() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FastCaptureRecoveryCopy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.jpg")
+        let destination = root.appendingPathComponent("destination.jpg")
+        let store = FileFastRuntimeCaptureRecordStore()
+        try Data("original".utf8).write(to: source)
+
+        try store.copyOriginalIfAbsent(from: source, to: destination)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("original".utf8))
+        try Data("updated".utf8).write(to: source)
+        try store.copyOriginalIfAbsent(from: source, to: destination)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("original".utf8))
+    }
+
     func testAppStateSuppliesInjectedStore() {
         let store = FileFastRuntimeCaptureRecordStore()
         let root = FileManager.default.temporaryDirectory
