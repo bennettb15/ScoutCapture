@@ -5149,59 +5149,13 @@ struct SessionHubView: View {
     }
 
     private func listPendingExportZipEntryPaths(at url: URL) throws -> [String] {
-        let data = try Data(contentsOf: url)
-        let bytes = [UInt8](data)
-        let eocdSignature: [UInt8] = [0x50, 0x4B, 0x05, 0x06]
-        guard let eocdIndex = bytes.lastIndex(of: eocdSignature[0]).flatMap({ idx -> Int? in
-            var i = idx
-            while i >= 0 {
-                if i + 3 < bytes.count && bytes[i...i+3].elementsEqual(eocdSignature) { return i }
-                if i == 0 { break }
-                i -= 1
-            }
-            return nil
-        }) else {
+        do {
+            return try appState.makeSessionExportZipInspector().entryPaths(at: url)
+        } catch SessionExportZipInspectionError.endRecordMissing {
             throw NSError(domain: "ScoutCapture.PendingExport", code: 8, userInfo: [NSLocalizedDescriptionKey: "EOCD not found."])
-        }
-
-        func u16(_ offset: Int) -> Int {
-            Int(bytes[offset]) | (Int(bytes[offset + 1]) << 8)
-        }
-        func u32(_ offset: Int) -> Int {
-            Int(bytes[offset]) |
-            (Int(bytes[offset + 1]) << 8) |
-            (Int(bytes[offset + 2]) << 16) |
-            (Int(bytes[offset + 3]) << 24)
-        }
-
-        guard eocdIndex + 22 <= bytes.count else {
+        } catch SessionExportZipInspectionError.endRecordTruncated {
             throw NSError(domain: "ScoutCapture.PendingExport", code: 9, userInfo: [NSLocalizedDescriptionKey: "EOCD truncated."])
         }
-
-        let totalEntries = u16(eocdIndex + 10)
-        let centralOffset = u32(eocdIndex + 16)
-        var cursor = centralOffset
-        var paths: [String] = []
-        paths.reserveCapacity(totalEntries)
-
-        while paths.count < totalEntries, cursor + 46 <= bytes.count {
-            guard cursor + 3 < bytes.count,
-                  bytes[cursor] == 0x50, bytes[cursor + 1] == 0x4B, bytes[cursor + 2] == 0x01, bytes[cursor + 3] == 0x02 else {
-                break
-            }
-            let nameLength = u16(cursor + 28)
-            let extraLength = u16(cursor + 30)
-            let commentLength = u16(cursor + 32)
-            let nameStart = cursor + 46
-            let nameEnd = nameStart + nameLength
-            guard nameEnd <= bytes.count else { break }
-            let nameBytes = Array(bytes[nameStart..<nameEnd])
-            let name = String(bytes: nameBytes, encoding: .utf8) ?? ""
-            paths.append(name)
-            cursor = nameEnd + extraLength + commentLength
-        }
-
-        return paths
     }
 
     private func requestDeleteProperty(_ property: Property) {

@@ -5868,6 +5868,7 @@ final class AppState: ObservableObject {
         pendingExportDataPreparerOverride ?? localRepositoryComposition.pendingExportDataPreparer
     }
     private let sessionExportZipEncoder: any SessionExportZipEncoding
+    private let sessionExportZipInspector: any SessionExportZipInspecting
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6268,6 +6269,10 @@ final class AppState: ObservableObject {
         sessionExportZipEncoder
     }
 
+    func makeSessionExportZipInspector() -> any SessionExportZipInspecting {
+        sessionExportZipInspector
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6624,6 +6629,7 @@ final class AppState: ObservableObject {
         shotStorageMetadataWriter: (any ShotStorageMetadataWriting)? = nil,
         pendingExportDataPreparer: (any PendingExportDataPreparing)? = nil,
         sessionExportZipEncoder: any SessionExportZipEncoding = StoredSessionExportZipEncoder(),
+        sessionExportZipInspector: any SessionExportZipInspecting = StoredSessionExportZipInspector(),
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
@@ -6746,6 +6752,7 @@ final class AppState: ObservableObject {
         self.shotStorageMetadataWriterOverride = shotStorageMetadataWriter
         self.pendingExportDataPreparerOverride = pendingExportDataPreparer
         self.sessionExportZipEncoder = sessionExportZipEncoder
+        self.sessionExportZipInspector = sessionExportZipInspector
         self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter
