@@ -9401,9 +9401,11 @@ final class AppState: ObservableObject {
                 propertyID: propertyID, session: session,
                 generatedAt: Date(), trigger: "auto_draft_checkpoint"
             )
-            let fingerprint = Self.sessionSnapshotSHA256Hex(for: Data(
-                "\(build.envelope.rawSessionJSONSHA256)|\(session.notes ?? "")".utf8
-            ))
+            let fingerprint = DraftCheckpointPolicy.fingerprint(
+                rawSessionJSONSHA256: build.envelope.rawSessionJSONSHA256,
+                notes: session.notes,
+                sha256Hex: Self.sessionSnapshotSHA256Hex(for:)
+            )
             guard draftCheckpointFingerprintStore.load(sessionID: sessionID) != fingerprint else { return }
             try await ensureSupabaseSessionPrerequisites(
                 propertyID: propertyID, sessionID: sessionID,
@@ -9424,11 +9426,11 @@ final class AppState: ObservableObject {
             let attempts = (draftCheckpointRetryCountBySessionID[sessionID] ?? 0) + 1
             draftCheckpointRetryCountBySessionID[sessionID] = attempts
             print("[DraftCheckpoint] result=retry sessionID=\(sessionID.uuidString) attempt=\(attempts) error=\(error.localizedDescription)")
-            if attempts < 5, isNetworkAvailable {
-                scheduleDraftCheckpoint(
-                    propertyID: propertyID, sessionID: sessionID,
-                    delay: min(120, Double(15 * attempts))
-                )
+            if let delay = DraftCheckpointPolicy.retryDelay(
+                afterFailureCount: attempts,
+                isNetworkAvailable: isNetworkAvailable
+            ) {
+                scheduleDraftCheckpoint(propertyID: propertyID, sessionID: sessionID, delay: delay)
             }
         }
     }
