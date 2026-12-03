@@ -901,6 +901,7 @@ private extension EnvironmentValues {
 
 struct SessionHubView: View {
     @Environment(\.propertyTapRoutePlanner) private var propertyTapRoutePlanner
+    @Environment(\.hubExternalActionService) private var externalActionService
     @EnvironmentObject private var appState: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -2113,64 +2114,22 @@ struct SessionHubView: View {
     }
 
     private func mapsAddressQuery(for property: Property) -> String? {
-        let rawAddress = property.address?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let cleaned = rawAddress
-            .replacingOccurrences(of: ", United States", with: "", options: [.caseInsensitive, .anchored, .backwards], range: nil)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? nil : cleaned
+        LiveHubExternalActionService.addressQuery(property.address)
     }
 
     private func hasValidPhoneNumber(_ property: Property) -> Bool {
-        let digits = (property.clientPhone ?? "").filter(\.isNumber)
-        return digits.count >= 7
+        LiveHubExternalActionService.phoneDigits(property.clientPhone) != nil
     }
 
     private func openMaps(for property: Property) {
-        guard mapLookupPropertyID == nil else { return }
-        guard let address = mapsAddressQuery(for: property) else { return }
+        guard mapLookupPropertyID == nil,
+              let address = mapsAddressQuery(for: property) else { return }
         mapLookupPropertyID = property.id
-
         Task {
-            do {
-                if #available(iOS 26.0, *) {
-                    guard let request = MKGeocodingRequest(addressString: address) else {
-                        throw NSError(domain: "SessionHubView.Geocoding", code: 1)
-                    }
-                    let items = try await request.mapItems
-                    guard let first = items.first else {
-                        throw NSError(domain: "SessionHubView.Geocoding", code: 2)
-                    }
-                    _ = first
-                } else {
-                    let request = MKLocalSearch.Request()
-                    request.naturalLanguageQuery = address
-                    let response = try await MKLocalSearch(request: request).start()
-                    guard let first = response.mapItems.first else {
-                        throw NSError(domain: "SessionHubView.Geocoding", code: 3)
-                    }
-                    _ = first
-                }
-                await MainActor.run {
-                    mapLookupPropertyID = nil
-                    openAppleMapsSearch(address: address)
-                }
-            } catch {
-                await MainActor.run {
-                    mapLookupPropertyID = nil
-                    showMapsErrorToastNow()
-                }
-            }
+            let opened = await externalActionService.openMaps(address: address)
+            mapLookupPropertyID = nil
+            if !opened { showMapsErrorToastNow() }
         }
-    }
-
-    private func openAppleMapsSearch(address: String) {
-        let query = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard !encoded.isEmpty, let url = URL(string: "http://maps.apple.com/?q=\(encoded)") else {
-            showMapsErrorToastNow()
-            return
-        }
-        UIApplication.shared.open(url)
     }
 
     private func showMapsErrorToastNow() {
@@ -2183,30 +2142,10 @@ struct SessionHubView: View {
         }
     }
 
-    private enum PhoneQuickAction {
-        case call
-        case message
-    }
-
-    private func triggerPhoneAction(_ action: PhoneQuickAction, for property: Property) {
-        let digits = (property.clientPhone ?? "").filter(\.isNumber)
-        guard digits.count >= 7 else {
+    private func triggerPhoneAction(_ action: HubPhoneAction, for property: Property) {
+        if !externalActionService.openPhone(action, number: property.clientPhone ?? "") {
             showPhoneNumberErrorToastNow()
-            return
         }
-
-        let scheme: String
-        switch action {
-        case .call:
-            scheme = "tel://\(digits)"
-        case .message:
-            scheme = "sms://\(digits)"
-        }
-        guard let url = URL(string: scheme), UIApplication.shared.canOpenURL(url) else {
-            showPhoneNumberErrorToastNow()
-            return
-        }
-        UIApplication.shared.open(url)
     }
 
     private func showPhoneNumberErrorToastNow() {
