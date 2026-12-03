@@ -892,9 +892,7 @@ struct ContentView: View {
             return
         }
 
-        let signature = requests
-            .map { "\($0.sessionID.uuidString.lowercased())|\($0.shotID.uuidString.lowercased())" }
-            .joined(separator: ",")
+        let signature = MediaHydrationRequestIdentity().signature(for: requests)
         guard signature != guidedCurrentHydrationSignature else { return }
         guidedCurrentHydrationSignature = signature
         let requestKeys = requests.map {
@@ -947,15 +945,7 @@ struct ContentView: View {
             return
         }
 
-        let signature = requests
-            .sorted {
-                if $0.sessionID != $1.sessionID {
-                    return $0.sessionID.uuidString < $1.sessionID.uuidString
-                }
-                return $0.shotID.uuidString < $1.shotID.uuidString
-            }
-            .map { "\($0.sessionID.uuidString.lowercased())|\($0.shotID.uuidString.lowercased())" }
-            .joined(separator: ",")
+        let signature = MediaHydrationRequestIdentity().signature(for: requests)
 
         guard signature != guidedHistoricalHydrationSignature else { return }
         guidedHistoricalHydrationSignature = signature
@@ -978,7 +968,7 @@ struct ContentView: View {
     }
 
     private func guidedHistoricalHydrationRequestKey(sessionID: UUID, shotID: UUID) -> String {
-        "\(sessionID.uuidString.lowercased())|\(shotID.uuidString.lowercased())"
+        MediaHydrationRequestIdentity().key(sessionID: sessionID, shotID: shotID)
     }
 
     private struct FlaggedShotResolutionCandidate {
@@ -1218,15 +1208,7 @@ struct ContentView: View {
             return
         }
 
-        let signature = requests
-            .sorted {
-                if $0.sessionID != $1.sessionID {
-                    return $0.sessionID.uuidString < $1.sessionID.uuidString
-                }
-                return $0.shotID.uuidString < $1.shotID.uuidString
-            }
-            .map { "\($0.sessionID.uuidString.lowercased())|\($0.shotID.uuidString.lowercased())" }
-            .joined(separator: ",")
+        let signature = MediaHydrationRequestIdentity().signature(for: requests)
 
         guard signature != flaggedHistoricalHydrationSignature else { return }
 

@@ -19,7 +19,9 @@ struct FlaggedHistoricalMediaHydrationPlan {
                   !path.isEmpty, !candidate.exists else {
                 continue
             }
-            let key = "\(candidate.sessionID.uuidString.lowercased())|\(candidate.shotID.uuidString.lowercased())"
+            let key = MediaHydrationRequestIdentity().key(
+                sessionID: candidate.sessionID, shotID: candidate.shotID
+            )
             guard !attemptedRequestKeys.contains(key) else { continue }
             return FastLaneMediaRestoreRequest(
                 propertyID: propertyID,
