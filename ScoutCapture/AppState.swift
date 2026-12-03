@@ -6683,14 +6683,11 @@ final class AppState: ObservableObject {
         self.fastRuntimeDraftsByPropertyID = self.fastRuntimeDraftIndexStore.load()
 
         self.currentSession = nil
-        let initialSessionSnapshotCloudStatusBySessionID = SnapshotCloudStatusProjector.makeSessionSnapshotCloudStatusBySessionID(
-            records: (try? self.snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? [],
-            retryItems: (try? self.snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0.2)) ?? []
-        )
-        self.sessionSnapshotCloudStatusBySessionID = initialSessionSnapshotCloudStatusBySessionID
-        self.propertyRowSnapshotCloudStatusByPropertyID = SnapshotCloudStatusProjector.makePropertyRowSnapshotCloudStatusByPropertyID(
-            statuses: Array(initialSessionSnapshotCloudStatusBySessionID.values)
-        )
+        let initialCloudStatuses = SnapshotCloudStatusReadUseCase(
+            workStore: self.snapshotUploadWorkStore
+        ).load(downloadTimeout: 0.2)
+        self.sessionSnapshotCloudStatusBySessionID = initialCloudStatuses.bySessionID
+        self.propertyRowSnapshotCloudStatusByPropertyID = initialCloudStatuses.byPropertyID
         refreshPropertyRowDraftBadgeCache()
         refreshPropertyRowCloudGlyphCache()
         refreshPropertyRowStatusChipCache()
@@ -14492,34 +14489,17 @@ final class AppState: ObservableObject {
     }
 
     private func refreshSessionSnapshotCloudStatusCache() {
-        let records = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: 0.2)) ?? []
-        let retryItems = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: 0.2)) ?? []
-        let next = SnapshotCloudStatusProjector.makeSessionSnapshotCloudStatusBySessionID(
-            records: records,
-            retryItems: retryItems
-        )
-        if sessionSnapshotCloudStatusBySessionID != next {
-            sessionSnapshotCloudStatusBySessionID = next
-        }
-        let nextRow = SnapshotCloudStatusProjector.makePropertyRowSnapshotCloudStatusByPropertyID(statuses: Array(next.values))
-        if propertyRowSnapshotCloudStatusByPropertyID != nextRow {
-            propertyRowSnapshotCloudStatusByPropertyID = nextRow
-        }
+        refreshLightweightPropertyRowCloudStatusCache(downloadTimeout: 0.2)
     }
 
     private func refreshLightweightPropertyRowCloudStatusCache(downloadTimeout: TimeInterval = 0.2) {
-        let records = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadStatusRecords(downloadTimeout: downloadTimeout)) ?? []
-        let retryItems = (try? snapshotUploadWorkStore.fetchSessionSnapshotUploadRetryWorkItems(downloadTimeout: downloadTimeout)) ?? []
-        let nextSession = SnapshotCloudStatusProjector.makeSessionSnapshotCloudStatusBySessionID(
-            records: records,
-            retryItems: retryItems
-        )
-        if sessionSnapshotCloudStatusBySessionID != nextSession {
-            sessionSnapshotCloudStatusBySessionID = nextSession
+        let next = SnapshotCloudStatusReadUseCase(workStore: snapshotUploadWorkStore)
+            .load(downloadTimeout: downloadTimeout)
+        if sessionSnapshotCloudStatusBySessionID != next.bySessionID {
+            sessionSnapshotCloudStatusBySessionID = next.bySessionID
         }
-        let nextRow = SnapshotCloudStatusProjector.makePropertyRowSnapshotCloudStatusByPropertyID(statuses: Array(nextSession.values))
-        if propertyRowSnapshotCloudStatusByPropertyID != nextRow {
-            propertyRowSnapshotCloudStatusByPropertyID = nextRow
+        if propertyRowSnapshotCloudStatusByPropertyID != next.byPropertyID {
+            propertyRowSnapshotCloudStatusByPropertyID = next.byPropertyID
         }
     }
 
