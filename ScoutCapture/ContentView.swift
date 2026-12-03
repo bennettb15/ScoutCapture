@@ -8807,34 +8807,14 @@ extension ContentView {
             activeSessionShotIDs = sessionShotIDsForActiveSession(propertyID: propertyID, sessionID: activeSessionID)
             do {
                 let observations = try appState.cameraObservations(propertyID: propertyID)
-                activeObservations = observations
-                    .filter { observation in
-                        shouldShowObservationInActiveIssues(
-                            observation,
-                            currentSessionID: activeSessionID,
-                            currentSessionStart: activeSessionStart
-                        )
-                    }
-                    .sorted { lhs, rhs in
-                        if lhs.createdAt != rhs.createdAt {
-                            return lhs.createdAt < rhs.createdAt
-                        }
-                        if lhs.updatedAt != rhs.updatedAt {
-                            return lhs.updatedAt < rhs.updatedAt
-                        }
-                        return lhs.id.uuidString < rhs.id.uuidString
-                    }
-                resolutionRequiredObservations = observations
-                    .filter { $0.status == .resolutionRequired }
-                    .sorted { lhs, rhs in
-                        if lhs.createdAt != rhs.createdAt {
-                            return lhs.createdAt < rhs.createdAt
-                        }
-                        if lhs.updatedAt != rhs.updatedAt {
-                            return lhs.updatedAt < rhs.updatedAt
-                        }
-                        return lhs.id.uuidString < rhs.id.uuidString
-                    }
+                let snapshot = ActiveIssueListPolicy().snapshot(
+                    from: observations,
+                    currentSessionID: activeSessionID,
+                    currentSessionStart: activeSessionStart,
+                    portalReconciliationInProgress: isPortalPunchlistOperationalReconciliationInProgress
+                )
+                activeObservations = snapshot.active
+                resolutionRequiredObservations = snapshot.resolutionRequired
             } catch {
                 activeObservations = []
                 resolutionRequiredObservations = []
@@ -8865,36 +8845,14 @@ extension ContentView {
             let observations = try appState.cameraObservations(propertyID: propertyID)
             let currentSessionID = activeSessionID
             let currentSessionStart = activeSessionStart
-
-            activeObservations = observations
-                .filter { observation in
-                    shouldShowObservationInActiveIssues(
-                        observation,
-                        currentSessionID: currentSessionID,
-                        currentSessionStart: currentSessionStart
-                    )
-                }
-                .sorted { lhs, rhs in
-                    if lhs.createdAt != rhs.createdAt {
-                        return lhs.createdAt < rhs.createdAt
-                    }
-                    if lhs.updatedAt != rhs.updatedAt {
-                        return lhs.updatedAt < rhs.updatedAt
-                    }
-                    return lhs.id.uuidString < rhs.id.uuidString
-                }
-
-            resolutionRequiredObservations = observations
-                .filter { $0.status == .resolutionRequired }
-                .sorted { lhs, rhs in
-                    if lhs.createdAt != rhs.createdAt {
-                        return lhs.createdAt < rhs.createdAt
-                    }
-                    if lhs.updatedAt != rhs.updatedAt {
-                        return lhs.updatedAt < rhs.updatedAt
-                    }
-                    return lhs.id.uuidString < rhs.id.uuidString
-                }
+            let snapshot = ActiveIssueListPolicy().snapshot(
+                from: observations,
+                currentSessionID: currentSessionID,
+                currentSessionStart: currentSessionStart,
+                portalReconciliationInProgress: isPortalPunchlistOperationalReconciliationInProgress
+            )
+            activeObservations = snapshot.active
+            resolutionRequiredObservations = snapshot.resolutionRequired
 
             var resolvedMap: [UUID: String] = [:]
             var referenceMap: [UUID: String] = [:]
@@ -8959,15 +8917,7 @@ extension ContentView {
             flaggedReferencePathByID = referenceMap
             flaggedAngleIndexByID = angleMap
 
-            if let currentSessionID, let currentSessionStart {
-                carryoverIssueBadgeCount = observations.filter { observation in
-                    observation.status == .active &&
-                    observation.createdAt < currentSessionStart &&
-                    observation.updatedInSessionID != currentSessionID
-                }.count
-            } else {
-                carryoverIssueBadgeCount = 0
-            }
+            carryoverIssueBadgeCount = snapshot.carryoverCount
 
             suppressVisibleGuidedShotsForLoadedActiveObservations(
                 propertyID: propertyID,
@@ -9001,51 +8951,6 @@ extension ContentView {
                 "guidedPending=\(guidedRemainingForCompass) flaggedPending=\(flaggedPendingCaptureCount) carryoverIssues=0"
             )
         }
-    }
-
-    private func shouldShowObservationInActiveIssues(
-        _ observation: Observation,
-        currentSessionID: UUID?,
-        currentSessionStart: Date?
-    ) -> Bool {
-        if observation.status == .active {
-            guard !shouldTemporarilyHideCarryoverActiveIssueDuringPortalReconciliation(
-                observation,
-                currentSessionID: currentSessionID,
-                currentSessionStart: currentSessionStart
-            ) else {
-                return false
-            }
-            return true
-        }
-        if observation.status == .resolved,
-           let currentSessionID,
-           observation.resolvedInSessionID == currentSessionID {
-            if observation.historyEvents.contains(where: { event in
-                event.sessionID == currentSessionID &&
-                event.kind == .resolved &&
-                event.beforeValue == Observation.Status.resolutionRequired.issueStatusValue
-            }) {
-                return false
-            }
-            return true
-        }
-        return false
-    }
-
-    private func shouldTemporarilyHideCarryoverActiveIssueDuringPortalReconciliation(
-        _ observation: Observation,
-        currentSessionID: UUID?,
-        currentSessionStart: Date?
-    ) -> Bool {
-        guard isPortalPunchlistOperationalReconciliationInProgress else { return false }
-        guard let currentSessionStart else { return false }
-        if observation.createdAt >= currentSessionStart { return false }
-        if let currentSessionID,
-           observation.updatedInSessionID == currentSessionID {
-            return false
-        }
-        return true
     }
 
     private func suppressVisibleGuidedShotsForLoadedActiveObservations(
