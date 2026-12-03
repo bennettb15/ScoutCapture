@@ -14037,7 +14037,8 @@ final class AppState: ObservableObject {
                 for: shot,
                 propertyID: propertyID,
                 sessionID: session.id,
-                sessionFileLocator: sessionFileLocator
+                sessionFileLocator: sessionFileLocator,
+                mediaFileStore: downloadedMediaFileStore
             )
         }
         let missingOriginals = manifest.filter { !$0.localOriginalExists }.count
@@ -14153,7 +14154,8 @@ final class AppState: ObservableObject {
         let manifest = enrichedMetadata.shots.map { shot in
             Self.makeSessionSnapshotMediaManifestItem(
                 forArchivedShot: shot,
-                payloadRoot: payloadRoot
+                payloadRoot: payloadRoot,
+                mediaFileStore: downloadedMediaFileStore
             )
         }
         let missingOriginals = manifest.filter { !$0.localOriginalExists }.count
@@ -19610,7 +19612,8 @@ final class AppState: ObservableObject {
         for shot: ShotMetadata,
         propertyID: UUID,
         sessionID: UUID,
-        sessionFileLocator: any SessionFileLocating
+        sessionFileLocator: any SessionFileLocating,
+        mediaFileStore: any DownloadedMediaFileStoring
     ) -> SessionSnapshotMediaManifestItem {
         let relativePath = trimmedNonEmpty(shot.originalRelativePath)
         let localOriginalExists: Bool
@@ -19620,7 +19623,7 @@ final class AppState: ObservableObject {
             sessionID: sessionID,
             relativePath: relativePath
            ) {
-            localOriginalExists = FileManager.default.fileExists(atPath: fileURL.path)
+            localOriginalExists = mediaFileStore.exists(at: fileURL)
         } else {
             localOriginalExists = false
         }
@@ -19643,13 +19646,14 @@ final class AppState: ObservableObject {
 
     private static func makeSessionSnapshotMediaManifestItem(
         forArchivedShot shot: ShotMetadata,
-        payloadRoot: URL
+        payloadRoot: URL,
+        mediaFileStore: any DownloadedMediaFileStoring
     ) -> SessionSnapshotMediaManifestItem {
         let relativePath = trimmedNonEmpty(shot.originalRelativePath)
         let localOriginalExists: Bool
         if let relativePath {
             let fileURL = payloadRoot.appendingPathComponent(relativePath, isDirectory: false)
-            localOriginalExists = FileManager.default.fileExists(atPath: fileURL.path)
+            localOriginalExists = mediaFileStore.exists(at: fileURL)
         } else {
             localOriginalExists = false
         }

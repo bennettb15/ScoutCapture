@@ -153,7 +153,7 @@ final class Phase2C23BSessionSnapshotPreviewTests: XCTestCase {
         XCTAssertEqual(report.previewableSessions, 1)
         let envelope = try XCTUnwrap(report.rows.first?.envelope)
         XCTAssertEqual(envelope.snapshotSchemaVersion, 1)
-        XCTAssertEqual(envelope.sessionMetadataSchemaVersion, 12)
+        XCTAssertEqual(envelope.sessionMetadataSchemaVersion, 13)
         XCTAssertEqual(envelope.trigger, "preview")
         XCTAssertEqual(envelope.orgID, fixture.property.orgId)
         XCTAssertEqual(envelope.propertyID, fixture.property.id)
