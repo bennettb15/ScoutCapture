@@ -5869,6 +5869,7 @@ final class AppState: ObservableObject {
     }
     private let sessionExportZipEncoder: any SessionExportZipEncoding
     private let sessionExportZipInspector: any SessionExportZipInspecting
+    private let sessionExportZipIntegrityChecker: any SessionExportZipIntegrityChecking
     private let propertyCacheStoreOverride: (any PropertyCacheStoring)?
     private var propertyCacheStore: any PropertyCacheStoring {
         propertyCacheStoreOverride ?? localRepositoryComposition.propertyCacheStore
@@ -6273,6 +6274,10 @@ final class AppState: ObservableObject {
         sessionExportZipInspector
     }
 
+    func makeSessionExportZipIntegrityChecker() -> any SessionExportZipIntegrityChecking {
+        sessionExportZipIntegrityChecker
+    }
+
     func makeFastLaneCurrentGalleryReader() -> any FastLaneCurrentGalleryReading {
         localRepositoryComposition.fastLaneCurrentGalleryReader
     }
@@ -6630,6 +6635,7 @@ final class AppState: ObservableObject {
         pendingExportDataPreparer: (any PendingExportDataPreparing)? = nil,
         sessionExportZipEncoder: any SessionExportZipEncoding = StoredSessionExportZipEncoder(),
         sessionExportZipInspector: any SessionExportZipInspecting = StoredSessionExportZipInspector(),
+        sessionExportZipIntegrityChecker: any SessionExportZipIntegrityChecking = DefaultSessionExportZipIntegrityChecker(),
         shotLifecycleStore: (any ShotLifecycleStoring)? = nil,
         propertyCacheStore: (any PropertyCacheStoring)? = nil,
         propertyCatalogWriter: (any PropertyCatalogWriting)? = nil,
@@ -6753,6 +6759,7 @@ final class AppState: ObservableObject {
         self.pendingExportDataPreparerOverride = pendingExportDataPreparer
         self.sessionExportZipEncoder = sessionExportZipEncoder
         self.sessionExportZipInspector = sessionExportZipInspector
+        self.sessionExportZipIntegrityChecker = sessionExportZipIntegrityChecker
         self.shotLifecycleStoreOverride = shotLifecycleStore
         self.propertyCacheStoreOverride = propertyCacheStore
         self.propertyCatalogWriterOverride = propertyCatalogWriter

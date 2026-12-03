@@ -12851,22 +12851,16 @@ extension ContentView {
         print("Export ZIP entries preview: \(preview)")
 #endif
         let zipRootFolderName = exportRoot.deletingLastPathComponent().lastPathComponent
-        let normalizedExpectedPaths = Set(expectedPaths.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")) })
-        let actualPaths = Set(listedEntries.compactMap { path -> String? in
-            let normalized = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard !normalized.isEmpty else { return nil }
-            if normalized == zipRootFolderName { return nil }
-            let prefix = "\(zipRootFolderName)/"
-            if normalized.hasPrefix(prefix) {
-                return String(normalized.dropFirst(prefix.count))
-            }
-            return normalized
-        })
-        guard normalizedExpectedPaths.isSubset(of: actualPaths) else {
+        let integrity = appState.makeSessionExportZipIntegrityChecker().check(
+            entryPaths: listedEntries,
+            expectedPaths: expectedPaths,
+            rootFolderName: zipRootFolderName
+        )
+        guard integrity.missingPaths.isEmpty else {
             throw NSError(domain: "ScoutCapture.Export", code: 7, userInfo: [NSLocalizedDescriptionKey: "ZIP integrity check failed."])
         }
 #if DEBUG
-        guard actualPaths.contains("session.json"), actualPaths.contains("validation.txt") else {
+        guard integrity.actualPaths.contains("session.json"), integrity.actualPaths.contains("validation.txt") else {
             assertionFailure("Export ZIP root missing session.json or validation.txt")
             throw NSError(domain: "ScoutCapture.Export", code: 10, userInfo: [NSLocalizedDescriptionKey: "ZIP root missing validation artifacts."])
         }
