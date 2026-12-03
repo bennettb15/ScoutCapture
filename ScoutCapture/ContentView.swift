@@ -7925,50 +7925,19 @@ extension ContentView {
         detailType: String
     ) {
         guard let captureTarget = appState.activeCaptureTarget() else { return }
-        let propertyID = captureTarget.propertyID
-        let sessionID = captureTarget.sessionID
-
-        guard let location = FlaggedIssueReclassificationPolicy.normalizedLocation(
-            building: building, elevation: elevation, detailType: detailType
-        ) else { return }
-
         do {
-            let observations = try appState.cameraObservations(propertyID: propertyID)
-            guard let current = observations.first(where: { $0.id == observation.id }) else { return }
-
-            let shotID = current.linkedShotID ?? current.shots.last?.id
-            let assignedAngle = FlaggedAngleSelectionUseCase(reader: appState).nextAvailableAngle(
-                propertyID: propertyID,
-                currentSessionID: sessionID,
-                building: location.building,
-                elevation: location.elevation,
-                detailType: location.detailType,
-                excludingShotID: shotID
-            )
-            guard let result = FlaggedIssueReclassificationPolicy.reclassify(
-                current,
-                building: location.building,
-                elevation: location.elevation,
-                detailType: location.detailType,
-                angleIndex: assignedAngle,
-                sessionID: sessionID
+            guard try FlaggedIssueReclassificationUseCase(
+                issueStore: appState,
+                angleReader: appState,
+                shotStore: appState
+            ).reclassify(
+                propertyID: captureTarget.propertyID,
+                sessionID: captureTarget.sessionID,
+                issueID: observation.id,
+                building: building,
+                elevation: elevation,
+                detailType: detailType
             ) else { return }
-
-            _ = try appState.cameraUpdateObservation(result.observation)
-            if let shotID = result.shotID {
-                updateShotMetadataLocation(
-                    propertyID: propertyID,
-                    shotID: shotID,
-                    building: result.building,
-                    elevation: result.elevation,
-                    detailType: result.detailType,
-                    angleIndex: result.angleIndex,
-                    isGuided: false,
-                    issueID: result.observation.id,
-                    issueStatus: result.observation.status.issueStatusValue,
-                    captureKind: "reclassified"
-                )
-            }
             showFlaggedActionToastNow("Issue reclassified")
             refreshActiveIssues()
         } catch {
