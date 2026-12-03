@@ -7894,20 +7894,11 @@ extension ContentView {
         sessionID: UUID?,
         metadata: SessionMetadata?
     ) -> Set<UUID> {
-        guard let sessionID, let metadata else { return [] }
-        return Set(metadata.shots.compactMap { shot -> UUID? in
-            guard shot.sessionID == sessionID else { return nil }
-            let relative = shot.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !relative.isEmpty else { return nil }
-            guard appState.cameraSessionRelativeFileURL(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                relativePath: relative
-            ) != nil else {
-                return nil
-            }
-            return shot.shotID
-        })
+        CurrentSessionMaterialShotUseCase(files: appState).shotIDs(
+            propertyID: propertyID,
+            sessionID: sessionID,
+            shots: metadata?.shots
+        )
     }
 
     private func resolvedSessionImagePath(
