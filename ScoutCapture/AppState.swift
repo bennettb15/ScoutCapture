@@ -13349,11 +13349,7 @@ final class AppState: ObservableObject {
         )
     }
 
-    private enum SessionSnapshotPreviewError: Error {
-        case sessionJSONMissingOrUnreadable
-        case sessionJSONIDMismatch
-        case checksumGenerationFailed
-    }
+    private typealias SessionSnapshotPreviewError = SessionSnapshotPreviewFailure
 
     private struct SessionSnapshotBuildResult {
         let envelope: SessionSnapshotEnvelope
@@ -15668,13 +15664,7 @@ final class AppState: ObservableObject {
         item: SnapshotUploadRetryWorkItem,
         now: Date
     ) async -> SessionSnapshotUploadResult {
-        var inFlight = item
-        inFlight.status = .inFlight
-        inFlight.attemptCount += 1
-        inFlight.lastAttemptAt = now
-        inFlight.nextAttemptAt = nil
-        inFlight.lastError = nil
-        inFlight.updatedAt = now
+        var inFlight = SessionSnapshotUploadRetryPolicy.beginAttempt(item, at: now)
         do {
             inFlight = try snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(inFlight)
             persistSessionSnapshotCloudStatus(for: inFlight, status: .uploading, updatedAt: now)
@@ -15767,13 +15757,11 @@ final class AppState: ObservableObject {
             return result
         } catch {
             let sanitized = Self.diagnosticsPreviewText(error.localizedDescription, maxLength: 160) ?? "snapshot_upload_retry_failed"
-            let terminal = isTerminalSessionSnapshotUploadRetryError(error)
-            var failed = inFlight
-            failed.status = terminal ? .terminalFailed : .failed
-            failed.lastError = terminal ? terminalSessionSnapshotUploadRetryReason(error) : sanitized
-            failed.lastAttemptAt = now
-            failed.nextAttemptAt = terminal ? nil : now.addingTimeInterval(OfflineReplaySelectionPolicy.backoffInterval(forAttemptCount: failed.attemptCount))
-            failed.updatedAt = Date()
+            let failed = SessionSnapshotUploadRetryPolicy.failedAttempt(
+                inFlight, error: error, sanitizedMessage: sanitized,
+                attemptedAt: now, updatedAt: Date()
+            )
+            let terminal = failed.status == .terminalFailed
             try? snapshotUploadWorkStore.updateSessionSnapshotUploadRetryWorkItem(failed)
             persistSessionSnapshotCloudStatus(
                 for: failed,
@@ -15803,28 +15791,6 @@ final class AppState: ObservableObject {
             recordSessionSnapshotAutoUploadResult(result, triggerSource: inFlight.triggerSource)
             return result
         }
-    }
-
-    private func isTerminalSessionSnapshotUploadRetryError(_ error: Error) -> Bool {
-        terminalSessionSnapshotUploadRetryReason(error) != nil
-    }
-
-    private func terminalSessionSnapshotUploadRetryReason(_ error: Error) -> String? {
-        if let preview = error as? SessionSnapshotPreviewError {
-            switch preview {
-            case .sessionJSONMissingOrUnreadable:
-                return "session_json_missing_or_unreadable"
-            case .sessionJSONIDMismatch:
-                return "session_json_id_mismatch"
-            case .checksumGenerationFailed:
-                return "checksum_generation_failed"
-            }
-        }
-        let message = error.localizedDescription
-        if message.contains("archive_snapshot_missing_or_invalid") {
-            return "archive_snapshot_missing_or_invalid"
-        }
-        return nil
     }
 
     private func localSessionForSnapshotUpload(propertyID: UUID, sessionID: UUID) throws -> Session {
@@ -18905,14 +18871,7 @@ final class AppState: ObservableObject {
         guard let error = error as? SessionSnapshotPreviewError else {
             return "session_snapshot_preview_failed"
         }
-        switch error {
-        case .sessionJSONMissingOrUnreadable:
-            return "session_json_missing_or_unreadable"
-        case .sessionJSONIDMismatch:
-            return "session_json_id_mismatch"
-        case .checksumGenerationFailed:
-            return "checksum_generation_failed"
-        }
+        return error.stableReason
     }
 
     private nonisolated static func sessionSnapshotSHA256Hex(for data: Data) -> String {
