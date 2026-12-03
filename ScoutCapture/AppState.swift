@@ -6045,6 +6045,7 @@ final class AppState: ObservableObject {
     private let fastRuntimeOriginalFileHandlerOverride: (any FastRuntimeOriginalFileHandling)?
     private let mediaRecoveryLocalFileResolverOverride: (any MediaRecoveryLocalFileResolving)?
     private let downloadedMediaFileStore: any DownloadedMediaFileStoring
+    private let operationalOriginalFileReader: any OperationalOriginalFileReading
     private var mediaRecoveryLocalFileResolver: any MediaRecoveryLocalFileResolving {
         mediaRecoveryLocalFileResolverOverride ?? localRepositoryComposition.mediaRecoveryLocalFileResolver
     }
@@ -6793,6 +6794,7 @@ final class AppState: ObservableObject {
         fastRuntimeOriginalFileHandler: (any FastRuntimeOriginalFileHandling)? = nil,
         mediaRecoveryLocalFileResolver: (any MediaRecoveryLocalFileResolving)? = nil,
         downloadedMediaFileStore: (any DownloadedMediaFileStoring)? = nil,
+        operationalOriginalFileReader: (any OperationalOriginalFileReading)? = nil,
         backupManager: (any BackupManaging)? = nil,
         connectivityMonitor: (any ConnectivityMonitoring)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -6961,6 +6963,7 @@ final class AppState: ObservableObject {
         self.fastRuntimeOriginalFileHandlerOverride = fastRuntimeOriginalFileHandler
         self.mediaRecoveryLocalFileResolverOverride = mediaRecoveryLocalFileResolver
         self.downloadedMediaFileStore = downloadedMediaFileStore ?? LocalDownloadedMediaFileStore()
+        self.operationalOriginalFileReader = operationalOriginalFileReader ?? LocalOperationalOriginalFileReader()
         self.originalUploadProgressStore = originalUploadProgressStore
             ?? UserDefaultsOriginalUploadProgressStore(userDefaults: userDefaults)
         self.cachedDeviceIdentifier = Self.resolvedDeviceIdentifier(
@@ -12118,7 +12121,7 @@ final class AppState: ObservableObject {
             ])
         }
 
-        let fileData = try Data(contentsOf: localFileURL, options: [.mappedIfSafe])
+        let fileData = try operationalOriginalFileReader.loadMapped(at: localFileURL)
         let checksum = sha256Hex(for: fileData)
         let byteSize = fileData.count
         let storagePath = operationalMediaStoragePath(
@@ -32709,7 +32712,7 @@ final class AppState: ObservableObject {
                 .appendingPathComponent(shot.originalRelativePath, isDirectory: false)
         }
 
-        guard FileManager.default.fileExists(atPath: localFileURL.path) else {
+        guard operationalOriginalFileReader.exists(at: localFileURL) else {
             print("[SupabaseMediaUpload] skipped missingLocalFile shotID=\(shotID.uuidString) path=\(localFileURL.path)")
             return
         }
@@ -32724,7 +32727,7 @@ final class AppState: ObservableObject {
         var failurePhase = "localRead"
 
         do {
-            let fileData = try Data(contentsOf: localFileURL, options: [.mappedIfSafe])
+            let fileData = try operationalOriginalFileReader.loadMapped(at: localFileURL)
             checksum = sha256Hex(for: fileData)
             byteSize = fileData.count
             try? shotStorageMetadataWriter.updateShotStorageMetadata(propertyID: propertyID, sessionID: sessionID, shotID: shotID) { shot in
