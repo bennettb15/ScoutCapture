@@ -125,7 +125,31 @@ struct SupabasePropertySupportReadRepository: PropertySupportReadRepository {
             .eq("org_id", value: value(organizationID))
             .is("deleted_at", value: nil)
             .limit(1).execute().value
-        return rows.first?.baselineSessionID
+        guard let property = rows.first else { return nil }
+        if let baselineSessionID = property.baselineSessionID {
+            return baselineSessionID
+        }
+
+        // Older completed Full Documentation sessions can have a verified
+        // snapshot even when the property never received a baseline pointer.
+        // Check both manifest key spellings used by existing snapshots.
+        for sessionTypeKey in ["sessionType", "session_type"] {
+            let snapshots: [PropertyBaselineSnapshotReadRow] = try await client.from("session_snapshots")
+                .select("session_id")
+                .eq("org_id", value: value(organizationID))
+                .eq("property_id", value: value(propertyID))
+                .eq("snapshot_kind", value: "completed")
+                .eq("session_status", value: "completed")
+                .eq("is_sealed", value: true)
+                .eq("manifest->>\(sessionTypeKey)", value: "full_documentation")
+                .is("deleted_at", value: nil)
+                .is("superseded_at", value: nil)
+                .limit(1).execute().value
+            if let sessionID = snapshots.first?.sessionID {
+                return sessionID
+            }
+        }
+        return nil
     }
 
     func recentlyDeleted(organizationID: UUID) async throws -> [RecentlyDeletedPropertyRecord] {
@@ -146,6 +170,11 @@ private struct PropertyReadIDRow: Decodable { let id: UUID }
 private struct PropertyBaselineReadRow: Decodable {
     let baselineSessionID: UUID?
     enum CodingKeys: String, CodingKey { case baselineSessionID = "baseline_session_id" }
+}
+
+private struct PropertyBaselineSnapshotReadRow: Decodable {
+    let sessionID: UUID
+    enum CodingKeys: String, CodingKey { case sessionID = "session_id" }
 }
 
 private struct PropertyRecentlyDeletedParams: Encodable {
