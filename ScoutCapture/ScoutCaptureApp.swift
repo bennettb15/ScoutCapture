@@ -1720,8 +1720,6 @@ struct SessionHubView: View {
             ?? (cloudGlyph == .uploadingElsewhere ? "Uploading elsewhere" : nil)
         let pendingUploadCount = uploadProgressLabel == nil
             ? appState.ownedFastRuntimeCaptureRetryCount(propertyID: property.id) : 1
-        let hasPendingExport = appState.propertyCardBadgeModel(for: property.id).showPendingExport &&
-            uploadProgressLabel == nil && pendingUploadCount == 0
 
         return Button {
             handlePropertyTap(property)
@@ -1758,9 +1756,6 @@ struct SessionHubView: View {
 
                 if hasDraft {
                     chipLabel("Draft", tint: .orange)
-                }
-                if hasPendingExport {
-                    chipLabel("Pending Export", tint: .blue)
                 }
                 if let uploadProgressLabel {
                     chipLabel(uploadProgressLabel, tint: uploadProgressLabel.hasPrefix("Uploading") ||
@@ -1855,6 +1850,7 @@ struct SessionHubView: View {
                 subtitle: rowSubtitles[property.id],
                 address: propertyAddressLine(property) ?? property.address,
                 hasDraft: rowDraftBadges[property.id] == true,
+                hasPendingExport: appState.propertyCardBadgeModel(for: property.id).showPendingExport,
                 isLocked: rowLockBadges[property.id] == true && recoveryLabel == nil &&
                     uploadProgressLabel == nil && !uploadingElsewhere,
                 isDraftLocked: rowLockBadges[property.id] == true && recoveryLabel == nil &&
@@ -5147,6 +5143,7 @@ private struct PropertyListTableRowModel: Identifiable {
     let subtitle: String?
     let address: String?
     let hasDraft: Bool
+    let hasPendingExport: Bool
     let isLocked: Bool
     let isDraftLocked: Bool
     let draftRecoveryLabel: String?
@@ -5171,6 +5168,7 @@ extension PropertyListTableRowModel: Equatable {
             lhs.subtitle == rhs.subtitle &&
             lhs.address == rhs.address &&
             lhs.hasDraft == rhs.hasDraft &&
+            lhs.hasPendingExport == rhs.hasPendingExport &&
             lhs.isLocked == rhs.isLocked &&
             lhs.isDraftLocked == rhs.isDraftLocked &&
             lhs.draftRecoveryLabel == rhs.draftRecoveryLabel &&
@@ -5509,12 +5507,15 @@ private final class PropertyListTableCell: UITableViewCell {
         archivedLabel.isHidden = !row.isArchived
         draftLabel.isHidden = row.isLocked || row.draftRecoveryLabel != nil ||
             row.isArchived || !row.hasDraft || row.uploadProgressLabel != nil
-        uploadRetryLabel.text = row.uploadProgressLabel ?? "\(row.pendingUploadCount) to upload"
+        uploadRetryLabel.text = row.uploadProgressLabel ??
+            (row.pendingUploadCount > 0 ? "\(row.pendingUploadCount) to upload" : "Pending Export")
         uploadRetryLabel.accessibilityLabel = row.uploadProgressLabel == "Report processing"
             ? "Photos uploaded. Report processing." : uploadRetryLabel.text
-        uploadRetryLabel.isHidden = row.uploadProgressLabel == nil && row.pendingUploadCount == 0
+        uploadRetryLabel.isHidden = row.uploadProgressLabel == nil &&
+            row.pendingUploadCount == 0 && !row.hasPendingExport
         let isUploading = row.uploadProgressLabel?.hasPrefix("Uploading") == true ||
-            row.uploadProgressLabel == "Report processing"
+            row.uploadProgressLabel == "Report processing" ||
+            (row.hasPendingExport && row.uploadProgressLabel == nil && row.pendingUploadCount == 0)
         uploadRetryLabel.textColor = isUploading ? .systemBlue : .systemOrange
         uploadRetryLabel.backgroundColor = (isUploading ? UIColor.systemBlue : UIColor.systemOrange).withAlphaComponent(0.15)
         uploadRetryLabel.layer.borderColor = (isUploading ? UIColor.systemBlue : UIColor.systemOrange).withAlphaComponent(0.35).cgColor
