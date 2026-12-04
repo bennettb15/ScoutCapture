@@ -611,6 +611,85 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertEqual(fixture.appState.latestPendingExportSession(for: fixture.property.id)?.id, session.id)
     }
 
+    func testFreshOwnedPendingExportOpensRecovery() async throws {
+        let fixture = try makeCutoverFixture()
+        let sessionID = UUID()
+        let deviceID = fixture.appState._debugCurrentDeviceIdentifierForTests()
+        let owned = makeStatusRecord(
+            propertyID: fixture.property.id,
+            orgID: fixture.orgID,
+            status: .pendingExport,
+            pendingExportSessionID: sessionID,
+            ownerUserID: nil,
+            ownerDeviceID: deviceID,
+            updatedBy: fixture.userID
+        )
+        fixture.appState._debugSetPropertyStatusFetchOverrideForTests { _, _ in [owned] }
+        fixture.appState._debugSetLightweightPropertyEntryStatusOverrideForTests { propertyID, _, _ in
+            AppState.LightweightPropertyEntryStatus(
+                entryState: .pendingExport,
+                propertyID: propertyID,
+                lockSessionID: sessionID,
+                lockedByUserID: nil,
+                lockedByEmail: nil,
+                lockedByDeviceID: deviceID,
+                lockedAt: Date(),
+                updatedAt: Date(),
+                serverTimestamp: Date(),
+                lockAgeSeconds: 0,
+                requiresFallback: false,
+                reason: "pending_export_blocks_entry"
+            )
+        }
+
+        let allowed = await fixture.appState.evaluateFreshPropertyTapEntryPreflight(
+            propertyID: fixture.property.id,
+            context: "test_owned_pending_export"
+        )
+        XCTAssertEqual(allowed?.reason, "pending_export_owned_by_current_actor")
+        XCTAssertNil(allowed?.block)
+
+    }
+
+    func testFreshPendingExportForOtherUserOnSameDeviceStaysLocked() async throws {
+        let fixture = try makeCutoverFixture()
+        let sessionID = UUID()
+        let deviceID = fixture.appState._debugCurrentDeviceIdentifierForTests()
+        let otherUser = makeStatusRecord(
+            propertyID: fixture.property.id,
+            orgID: fixture.orgID,
+            status: .pendingExport,
+            pendingExportSessionID: sessionID,
+            ownerUserID: UUID(),
+            ownerDeviceID: deviceID,
+            updatedBy: UUID()
+        )
+        fixture.appState._debugSetPropertyStatusFetchOverrideForTests { _, _ in [otherUser] }
+        fixture.appState._debugSetLightweightPropertyEntryStatusOverrideForTests { propertyID, _, _ in
+            AppState.LightweightPropertyEntryStatus(
+                entryState: .pendingExport,
+                propertyID: propertyID,
+                lockSessionID: sessionID,
+                lockedByUserID: otherUser.ownerUserID,
+                lockedByEmail: nil,
+                lockedByDeviceID: deviceID,
+                lockedAt: Date(),
+                updatedAt: Date(),
+                serverTimestamp: Date(),
+                lockAgeSeconds: 0,
+                requiresFallback: false,
+                reason: "pending_export_blocks_entry"
+            )
+        }
+        let blocked = await fixture.appState.evaluateFreshPropertyTapEntryPreflight(
+            propertyID: fixture.property.id,
+            context: "test_other_user_pending_export"
+        )
+        XCTAssertEqual(blocked?.source, "lightweight_property_entry_status")
+        XCTAssertEqual(blocked?.decision, "block")
+        XCTAssertEqual(blocked?.block?.blockContext, "pending_export")
+    }
+
     func testSamePendingExportLocksAnotherDeviceEvenForSameUser() throws {
         let fixture = try makeCutoverFixture()
         let session = try seedCapturedPendingExportSession(

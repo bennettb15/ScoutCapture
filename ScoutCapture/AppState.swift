@@ -39367,6 +39367,16 @@ final class AppState: ObservableObject {
             if resolvedDecision.isBlocked {
                 return resolvedDecision
             }
+            // The lightweight probe blocks delivery for all pending exports.
+            // A fresh status row can still route this exact signed-in owner on
+            // this exact device to its recovery action, without starting capture.
+            if freshRecord.status == .pendingExport,
+               let currentUserID = authenticatedSupabaseUser?.id,
+               freshRecord.ownerDeviceID?.caseInsensitiveCompare(currentDeviceIdentifier()) == .orderedSame,
+               (freshRecord.ownerUserID == currentUserID ||
+                (freshRecord.ownerUserID == nil && freshRecord.updatedBy == currentUserID)) {
+                return resolvedDecision
+            }
             if let lightweightDecision = evaluateLightweightPropertyEntryBlockProbe(
                 status: await lightweightStatus,
                 propertyID: propertyID,
