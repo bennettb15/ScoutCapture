@@ -1875,9 +1875,9 @@ struct SessionHubView: View {
 
     @ViewBuilder
     private func propertyRowStatusChip(_ state: PropertyStatusChipState) -> some View {
-        Text(state == .uploading ? "Uploading" : "Pending Export")
+        Text(state == .uploading ? "Uploading" : "Retry Export")
             .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(.blue)
+            .foregroundColor(state == .uploading ? .blue : .orange)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
     }
@@ -2017,7 +2017,7 @@ struct SessionHubView: View {
                                 }
 
                                 if hasPendingExport {
-                                    chipLabel("Pending Export", tint: .blue)
+                                    chipLabel("Retry Export", tint: .orange)
                                 }
 
                                 if let uploadProgressLabel {
@@ -5508,14 +5508,13 @@ private final class PropertyListTableCell: UITableViewCell {
         draftLabel.isHidden = row.isLocked || row.draftRecoveryLabel != nil ||
             row.isArchived || !row.hasDraft || row.uploadProgressLabel != nil
         uploadRetryLabel.text = row.uploadProgressLabel ??
-            (row.pendingUploadCount > 0 ? "\(row.pendingUploadCount) to upload" : "Pending Export")
+            (row.pendingUploadCount > 0 ? "\(row.pendingUploadCount) to upload" : "Retry Export")
         uploadRetryLabel.accessibilityLabel = row.uploadProgressLabel == "Report processing"
             ? "Photos uploaded. Report processing." : uploadRetryLabel.text
         uploadRetryLabel.isHidden = row.uploadProgressLabel == nil &&
             row.pendingUploadCount == 0 && !row.hasPendingExport
         let isUploading = row.uploadProgressLabel?.hasPrefix("Uploading") == true ||
-            row.uploadProgressLabel == "Report processing" ||
-            (row.hasPendingExport && row.uploadProgressLabel == nil && row.pendingUploadCount == 0)
+            row.uploadProgressLabel == "Report processing"
         uploadRetryLabel.textColor = isUploading ? .systemBlue : .systemOrange
         uploadRetryLabel.backgroundColor = (isUploading ? UIColor.systemBlue : UIColor.systemOrange).withAlphaComponent(0.15)
         uploadRetryLabel.layer.borderColor = (isUploading ? UIColor.systemBlue : UIColor.systemOrange).withAlphaComponent(0.35).cgColor
