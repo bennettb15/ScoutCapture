@@ -15,6 +15,9 @@ struct SupabaseConfigurationLoader: SupabaseConfigurationLoading {
         environment: [String: String],
         debugOverrideAllowed: Bool
     ) -> SupabaseRuntimeConfiguration {
+        let profileValue = (bundle.object(forInfoDictionaryKey: "SCOUTCAPTURE_BACKEND_PROFILE") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "dev2"
+        let backendProfile = SupabaseRuntimeConfiguration.BackendProfile(rawValue: profileValue) ?? .invalid
         let productionSnapshotValidationAllowed = Self.boolEnvironmentValue(
             for: SupabaseRuntimeConfiguration.productionSnapshotValidationEnvKey,
             environment: environment
@@ -41,6 +44,7 @@ struct SupabaseConfigurationLoader: SupabaseConfigurationLoading {
                     url: isValid ? overrideURL : nil,
                     anonKey: isValid ? overrideAnonKey : nil,
                     source: isValid ? .environmentOverride : .invalidEnvironmentOverride,
+                    backendProfile: backendProfile,
                     overrideURLRawValue: rawOverrideURL,
                     overrideAnonKeyPresent: rawOverrideAnonKey?.isEmpty == false,
                     productionSnapshotValidationAllowed: productionSnapshotValidationAllowed,
@@ -58,6 +62,7 @@ struct SupabaseConfigurationLoader: SupabaseConfigurationLoading {
             url: rawURL.flatMap(Self.validSupabaseURL(from:)),
             anonKey: rawAnonKey,
             source: .infoPlist,
+            backendProfile: backendProfile,
             productionSnapshotValidationAllowed: productionSnapshotValidationAllowed,
             productionSnapshotHydrationAllowed: productionSnapshotHydrationAllowed
         )

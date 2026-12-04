@@ -16417,7 +16417,7 @@ final class AppState: ObservableObject {
                 hydrationScope: "local_or_staging_manual",
                 productionHydrationBlockedReason: nil
             )
-        case .approvedProductionValidation:
+        case .approvedProduction, .approvedProductionValidation:
             return SessionSnapshotHydrationPolicyDiagnostics(
                 hydrationAvailable: false,
                 productionHydrationAllowed: false,
@@ -16529,7 +16529,7 @@ final class AppState: ObservableObject {
             switch targetClassification {
             case .localDev, .approvedStaging:
                 break
-            case .approvedProductionValidation:
+            case .approvedProduction, .approvedProductionValidation:
                 return "production_media_retrieval_blocked"
             case .remote:
                 return "unapproved_remote_media_retrieval_blocked"
@@ -25354,7 +25354,7 @@ final class AppState: ObservableObject {
         switch targetClassification {
         case .localDev, .approvedStaging:
             break
-        case .approvedProductionValidation:
+        case .approvedProduction, .approvedProductionValidation:
             if productionActivationGate?.gateAllowed != true && !productionValidationEvidenceReady {
                 blockers.append("production_canonical_read_candidate_requires_separate_explicit_approval")
             }
@@ -25469,7 +25469,7 @@ final class AppState: ObservableObject {
         switch targetClassification {
         case .localDev, .approvedStaging:
             break
-        case .approvedProductionValidation:
+        case .approvedProduction, .approvedProductionValidation:
             if productionActivationGate?.gateAllowed != true && !productionValidationEvidenceReady {
                 blockers.append("production_canonical_candidate_overlay_blocked")
             }
@@ -25689,7 +25689,7 @@ final class AppState: ObservableObject {
         switch targetClassification {
         case .localDev, .approvedStaging:
             break
-        case .approvedProductionValidation:
+        case .approvedProduction, .approvedProductionValidation:
             if productionActivationGate?.gateAllowed != true {
                 blockers.append("production_canonical_candidate_activation_blocked")
                 if let gateBlockedReason = productionActivationGate?.gateBlockedReason {

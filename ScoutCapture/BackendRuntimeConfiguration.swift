@@ -7,11 +7,26 @@ struct SupabaseRuntimeConfiguration {
         case invalidEnvironmentOverride = "invalid_environment_override"
     }
 
+    enum BackendProfile: String, Equatable {
+        case dev2
+        case live
+        case invalid
+
+        var projectRef: String? {
+            switch self {
+            case .dev2: return SupabaseRuntimeConfiguration.v2BackendProjectRef
+            case .live: return SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef
+            case .invalid: return nil
+            }
+        }
+    }
+
     enum TargetClassification: String, Equatable {
         case missing
         case invalid
         case localDev = "local_dev"
         case approvedStaging = "approved_staging"
+        case approvedProduction = "approved_production"
         case approvedProductionValidation = "approved_production_validation"
         case remote
     }
@@ -33,6 +48,7 @@ struct SupabaseRuntimeConfiguration {
     let url: URL?
     let anonKey: String?
     let source: Source
+    let backendProfile: BackendProfile
     let overrideURLRawValue: String?
     let overrideAnonKeyPresent: Bool
     let productionSnapshotValidationAllowed: Bool
@@ -42,12 +58,13 @@ struct SupabaseRuntimeConfiguration {
         url != nil && !(anonKey?.isEmpty ?? true)
     }
 
-    // The 2.0 build can contact only its dedicated Supabase project or a local test server.
+    // The signed build selects one exact backend project; local development remains test-only.
     var isApprovedV2BackendTarget: Bool {
         guard isConfigured, let url else { return false }
         if targetClassification == .localDev { return true }
+        guard let projectRef = backendProfile.projectRef else { return false }
         return url.scheme?.lowercased() == "https"
-            && url.host?.lowercased() == "\(Self.v2BackendProjectRef).supabase.co"
+            && url.host?.lowercased() == "\(projectRef).supabase.co"
             && url.port == nil
             && url.user == nil
             && url.password == nil
@@ -61,7 +78,7 @@ struct SupabaseRuntimeConfiguration {
     }
 
     var targetClassification: TargetClassification {
-        guard source != .invalidEnvironmentOverride else { return .invalid }
+        guard source != .invalidEnvironmentOverride, backendProfile != .invalid else { return .invalid }
         guard let url else { return .missing }
         guard isConfigured else { return .invalid }
         let host = (url.host ?? "").lowercased()
@@ -71,6 +88,10 @@ struct SupabaseRuntimeConfiguration {
         if host == "\(Self.approvedSessionSnapshotStagingProjectRef).supabase.co"
             || host == "\(Self.v2BackendProjectRef).supabase.co" {
             return .approvedStaging
+        }
+        if host == "\(Self.productionSnapshotValidationProjectRef).supabase.co",
+           backendProfile == .live {
+            return .approvedProduction
         }
         if host == "\(Self.productionSnapshotValidationProjectRef).supabase.co",
            productionSnapshotValidationAllowed {
@@ -90,7 +111,7 @@ struct SupabaseRuntimeConfiguration {
             return isOverrideActive
         case .approvedProductionValidation:
             return true
-        case .missing, .invalid, .remote:
+        case .approvedProduction, .missing, .invalid, .remote:
             return false
         }
     }
@@ -143,6 +164,7 @@ struct SupabaseRuntimeConfiguration {
         url: URL?,
         anonKey: String?,
         source: Source = .infoPlist,
+        backendProfile: BackendProfile = .dev2,
         overrideURLRawValue: String? = nil,
         overrideAnonKeyPresent: Bool = false,
         productionSnapshotValidationAllowed: Bool = false,
@@ -151,6 +173,7 @@ struct SupabaseRuntimeConfiguration {
         self.url = url
         self.anonKey = anonKey
         self.source = source
+        self.backendProfile = backendProfile
         self.overrideURLRawValue = overrideURLRawValue
         self.overrideAnonKeyPresent = overrideAnonKeyPresent
         self.productionSnapshotValidationAllowed = productionSnapshotValidationAllowed

@@ -226,6 +226,67 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
         XCTAssertTrue(productionWithGate.isProductionSnapshotValidationManualOnly)
     }
 
+    func testSignedBundleSelectsLiveProfileAndRejectsUnknownProfile() {
+        let liveURL = "https://\(SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef).supabase.co"
+        let loader = SupabaseConfigurationLoader()
+        let live = loader.load(
+            bundle: Phase2C23ITestBundle(values: [
+                "SCOUTCAPTURE_BACKEND_PROFILE": "live",
+                "SUPABASE_URL": liveURL,
+                "SUPABASE_ANON_KEY": "test-key"
+            ]),
+            environment: [:],
+            debugOverrideAllowed: false
+        )
+        let unknown = loader.load(
+            bundle: Phase2C23ITestBundle(values: [
+                "SCOUTCAPTURE_BACKEND_PROFILE": "unexpected",
+                "SUPABASE_URL": liveURL,
+                "SUPABASE_ANON_KEY": "test-key"
+            ]),
+            environment: [:],
+            debugOverrideAllowed: false
+        )
+
+        XCTAssertEqual(live.backendProfile, .live)
+        XCTAssertEqual(live.targetClassification, .approvedProduction)
+        XCTAssertTrue(live.isApprovedV2BackendTarget)
+        XCTAssertEqual(unknown.backendProfile, .invalid)
+        XCTAssertEqual(unknown.targetClassification, .invalid)
+        XCTAssertFalse(unknown.isApprovedV2BackendTarget)
+    }
+
+    func testBuildProfileAcceptsOnlyItsExactBackend() {
+        let devURL = URL(string: "https://\(SupabaseRuntimeConfiguration.v2BackendProjectRef).supabase.co")
+        let liveURL = URL(string: "https://\(SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef).supabase.co")
+        let devProfile = SupabaseRuntimeConfiguration(
+            url: devURL, anonKey: "test-key", backendProfile: .dev2
+        )
+        let devWithLiveURL = SupabaseRuntimeConfiguration(
+            url: liveURL, anonKey: "test-key", backendProfile: .dev2
+        )
+        let liveProfile = SupabaseRuntimeConfiguration(
+            url: liveURL, anonKey: "test-key", backendProfile: .live
+        )
+        let liveWithDevURL = SupabaseRuntimeConfiguration(
+            url: devURL, anonKey: "test-key", backendProfile: .live
+        )
+        let liveWithPath = SupabaseRuntimeConfiguration(
+            url: URL(string: "https://\(SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef).supabase.co/rest"),
+            anonKey: "test-key", backendProfile: .live
+        )
+
+        XCTAssertTrue(devProfile.isApprovedV2BackendTarget)
+        XCTAssertFalse(devWithLiveURL.isApprovedV2BackendTarget)
+        XCTAssertEqual(devWithLiveURL.targetClassification, .remote)
+        XCTAssertTrue(liveProfile.isApprovedV2BackendTarget)
+        XCTAssertEqual(liveProfile.targetClassification, .approvedProduction)
+        XCTAssertFalse(liveProfile.isProductionSnapshotValidationManualOnly)
+        XCTAssertFalse(liveProfile.isSessionSnapshotShadowWriteOverrideAllowed)
+        XCTAssertFalse(liveWithDevURL.isApprovedV2BackendTarget)
+        XCTAssertFalse(liveWithPath.isApprovedV2BackendTarget)
+    }
+
     func testManualUploadRemainsDisabledUnlessFlagAndValidSafeTarget() {
         let store = LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let disabled = AppState(localStore: store, userDefaults: makeDefaults(flagEnabled: false), disableCloudBackupForTests: true)
