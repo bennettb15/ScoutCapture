@@ -7658,10 +7658,10 @@ private struct DebugQueueDiagnosticSnapshotItem: Identifiable, Equatable {
         lastAttempt = formattedDate(item.lastAttemptAt)
         nextAttempt = formattedDate(item.nextAttemptAt)
         age = formattedAge(item.ageSeconds)
-        lastErrorPreview = AppState.diagnosticsPreviewText(item.lastError) ?? "none"
+        lastErrorPreview = DiagnosticsTextPreview.preview(item.lastError) ?? "none"
         lastErrorFull = item.lastError
         acknowledgedAt = formattedDate(item.acknowledgedAt)
-        acknowledgedReason = AppState.diagnosticsPreviewText(item.acknowledgedReason, maxLength: 160) ?? "none"
+        acknowledgedReason = DiagnosticsTextPreview.preview(item.acknowledgedReason, maxLength: 160) ?? "none"
         acknowledgedClassification = item.acknowledgedClassification ?? "none"
         acknowledgementSource = item.acknowledgementSource ?? "none"
         isAcknowledged = item.acknowledgedAt != nil
@@ -7689,7 +7689,7 @@ private struct DebugMediaDiagnosticSnapshotItem: Identifiable, Equatable {
         attemptCount = String(item.attemptCount)
         localFilename = item.localFilename ?? "unknown"
         hasStoragePath = item.hasStoragePath ? "yes" : "no"
-        lastUploadErrorPreview = AppState.diagnosticsPreviewText(item.lastUploadError) ?? "none"
+        lastUploadErrorPreview = DiagnosticsTextPreview.preview(item.lastUploadError) ?? "none"
         lastUploadErrorFull = item.lastUploadError
     }
 }
@@ -7770,7 +7770,7 @@ private struct DebugMediaRecoverySnapshotItem: Identifiable, Equatable {
         shotIsFlagged = candidate.shotIsFlagged ? "yes" : "no"
         uploadState = candidate.uploadState
         uploadAttempts = String(candidate.uploadAttempts)
-        lastUploadErrorPreview = AppState.diagnosticsPreviewText(candidate.lastUploadError) ?? "none"
+        lastUploadErrorPreview = DiagnosticsTextPreview.preview(candidate.lastUploadError) ?? "none"
         lastUploadErrorFull = candidate.lastUploadError
         fileExists = candidate.fileExists ? "yes" : "no"
         localFilename = candidate.localFilename ?? "unknown"
@@ -8228,7 +8228,7 @@ private struct DebugDivergenceAuditSnapshotItem: Identifiable, Equatable {
         sessionID = item.sessionID?.uuidString ?? "none"
         shotID = item.shotID?.uuidString ?? "none"
         orgID = item.orgID?.uuidString ?? "none"
-        reasonPreview = AppState.diagnosticsPreviewText(item.reason) ?? "none"
+        reasonPreview = DiagnosticsTextPreview.preview(item.reason) ?? "none"
         reasonFull = item.reason
         severity = item.severity.rawValue
     }
@@ -8603,7 +8603,7 @@ private struct DebugLocalDiagnosticsView: View {
             StageDiagnosticDisplayRow("Remote Org Match", optionalBoolText(snapshotDiagnostics.lastAuthPreflightRemoteOrgIDsMatch)),
             StageDiagnosticDisplayRow("Preflight Ready", optionalBoolText(snapshotDiagnostics.lastAuthPreflightReady))
         ]
-        let authPreflightFailure = AppState.diagnosticsPreviewText(snapshotDiagnostics.lastAuthPreflightFailureMessage, maxLength: 160)
+        let authPreflightFailure = DiagnosticsTextPreview.preview(snapshotDiagnostics.lastAuthPreflightFailureMessage, maxLength: 160)
         let hydrationPolicy = appState.sessionSnapshotHydrationPolicyDiagnostics
         let hydrationConfirmation = AppState.makeSessionSnapshotHydrationConfirmation(
             diagnostics: snapshotDiagnostics,
@@ -8625,14 +8625,14 @@ private struct DebugLocalDiagnosticsView: View {
             StageDiagnosticDisplayRow("Last Success", formattedRunDate(snapshotDiagnostics.lastSuccessAt)),
             StageDiagnosticDisplayRow("Last Failure", formattedRunDate(snapshotDiagnostics.lastFailureAt))
         ]
-        let sessionSnapshotUploadError = AppState.diagnosticsPreviewText(snapshotDiagnostics.lastUploadErrorMessage, maxLength: 160)
+        let sessionSnapshotUploadError = DiagnosticsTextPreview.preview(snapshotDiagnostics.lastUploadErrorMessage, maxLength: 160)
         let lastSanitizedAttemptRows = [
             StageDiagnosticDisplayRow("Snapshot ID", snapshotDiagnostics.lastSnapshotID?.uuidString ?? "none"),
             StageDiagnosticDisplayRow("Property ID", snapshotDiagnostics.lastPropertyID?.uuidString ?? "none"),
             StageDiagnosticDisplayRow("Session ID", snapshotDiagnostics.lastSessionID?.uuidString ?? "none"),
             StageDiagnosticDisplayRow("Snapshot Kind", snapshotDiagnostics.lastKind ?? "none"),
             StageDiagnosticDisplayRow("Trigger", snapshotDiagnostics.lastTrigger ?? "none"),
-            StageDiagnosticDisplayRow("Generated Payload Path", AppState.diagnosticsPreviewText(snapshotDiagnostics.lastUploadPath) == nil ? "false" : "true"),
+            StageDiagnosticDisplayRow("Generated Payload Path", DiagnosticsTextPreview.preview(snapshotDiagnostics.lastUploadPath) == nil ? "false" : "true"),
             StageDiagnosticDisplayRow("Storage Upload Completed", snapshotDiagnostics.lastStorageUploadCompleted ? "true" : "false"),
             StageDiagnosticDisplayRow("Row Insert Completed", snapshotDiagnostics.lastRowInsertCompleted ? "true" : "false")
         ]
@@ -8641,7 +8641,7 @@ private struct DebugLocalDiagnosticsView: View {
             StageDiagnosticDisplayRow("Repair Previous Org", snapshotDiagnostics.lastLocalOrgRepairPreviousOrgID?.uuidString ?? "none"),
             StageDiagnosticDisplayRow("Repair Canonical Org", snapshotDiagnostics.lastLocalOrgRepairCanonicalOrgID?.uuidString ?? "none")
         ]
-        let authRepairMessage = AppState.diagnosticsPreviewText(snapshotDiagnostics.lastLocalOrgRepairMessage, maxLength: 160)
+        let authRepairMessage = DiagnosticsTextPreview.preview(snapshotDiagnostics.lastLocalOrgRepairMessage, maxLength: 160)
         let localOrgDriftAuditRows = [
             StageDiagnosticDisplayRow("Checked", formattedRunDate(snapshotDiagnostics.lastLocalOrgDriftAuditAt)),
             StageDiagnosticDisplayRow("Properties Checked", String(snapshotDiagnostics.lastLocalOrgDriftAuditPropertiesChecked)),
@@ -8651,7 +8651,7 @@ private struct DebugLocalDiagnosticsView: View {
             StageDiagnosticDisplayRow("Unable To Confirm", String(snapshotDiagnostics.lastLocalOrgDriftAuditUnableToConfirmCount))
         ]
         let localOrgDriftAuditSamples = snapshotDiagnostics.lastLocalOrgDriftAuditSamples.map {
-            AppState.diagnosticsPreviewText($0, maxLength: 180) ?? "sample_unavailable"
+            DiagnosticsTextPreview.preview($0, maxLength: 180) ?? "sample_unavailable"
         }
         let localOrgDriftRepairRows = [
             StageDiagnosticDisplayRow("Repair Checked", formattedRunDate(snapshotDiagnostics.lastLocalOrgDriftRepairAt)),
@@ -8662,7 +8662,7 @@ private struct DebugLocalDiagnosticsView: View {
             StageDiagnosticDisplayRow("Repair Failures", String(snapshotDiagnostics.lastLocalOrgDriftRepairFailureCount))
         ]
         let localOrgDriftRepairSamples = snapshotDiagnostics.lastLocalOrgDriftRepairSamples.map {
-            AppState.diagnosticsPreviewText($0, maxLength: 180) ?? "sample_unavailable"
+            DiagnosticsTextPreview.preview($0, maxLength: 180) ?? "sample_unavailable"
         }
         let remoteReadbackRows = [
             StageDiagnosticDisplayRow("Status", snapshotDiagnostics.lastReadbackStatus),
@@ -8675,7 +8675,7 @@ private struct DebugLocalDiagnosticsView: View {
             StageDiagnosticDisplayRow("Payload Byte Size", snapshotDiagnostics.lastReadbackPayloadByteSize.map(String.init) ?? "none"),
             StageDiagnosticDisplayRow("Snapshot Created", formattedRunDate(snapshotDiagnostics.lastReadbackSnapshotCreatedAt))
         ]
-        let remoteReadbackFailure = AppState.diagnosticsPreviewText(snapshotDiagnostics.lastReadbackFailureMessage, maxLength: 160)
+        let remoteReadbackFailure = DiagnosticsTextPreview.preview(snapshotDiagnostics.lastReadbackFailureMessage, maxLength: 160)
         let restoreDiagnosticsRows = [
             StageDiagnosticDisplayRow("Result", snapshotDiagnostics.lastRestoreDiagnosticsResult),
             StageDiagnosticDisplayRow("Last Checked", formattedRunDate(snapshotDiagnostics.lastRestoreDiagnosticsAt)),
@@ -8704,7 +8704,7 @@ private struct DebugLocalDiagnosticsView: View {
             StageDiagnosticDisplayRow("Snapshot Guided", snapshotDiagnostics.lastRestoreDiagnosticsSnapshotGuidedCount.map(String.init) ?? "none"),
             StageDiagnosticDisplayRow("Media Manifest Count", snapshotDiagnostics.lastRestoreDiagnosticsSnapshotMediaManifestCount.map(String.init) ?? "none")
         ]
-        let restoreDiagnosticsFailure = AppState.diagnosticsPreviewText(snapshotDiagnostics.lastRestoreDiagnosticsFailureReason, maxLength: 160)
+        let restoreDiagnosticsFailure = DiagnosticsTextPreview.preview(snapshotDiagnostics.lastRestoreDiagnosticsFailureReason, maxLength: 160)
         let metadataHydrationRows = [
             StageDiagnosticDisplayRow("Hydration Allowed", snapshotDiagnostics.lastHydrationAllowed ? "true" : "false"),
             StageDiagnosticDisplayRow("Hydration Blocked", snapshotDiagnostics.lastHydrationBlockedReason ?? "none"),
@@ -8759,7 +8759,7 @@ private struct DebugLocalDiagnosticsView: View {
                 StageDiagnosticDisplayRow("Replay Skipped", replay.map { String($0.skippedCount) } ?? "not run"),
                 StageDiagnosticDisplayRow("Replay Remote Newer", replay.map { String($0.remoteNewerConflictCount) } ?? "not run"),
                 StageDiagnosticDisplayRow("Replay Failed", replay.map { String($0.failedCount) } ?? "not run"),
-                StageDiagnosticDisplayRow("Replay Result", AppState.diagnosticsPreviewText(replay?.message, maxLength: 160) ?? "not run"),
+                StageDiagnosticDisplayRow("Replay Result", DiagnosticsTextPreview.preview(replay?.message, maxLength: 160) ?? "not run"),
                 StageDiagnosticDisplayRow("Post-Replay Diagnostics", stageFlaggedObservationReplayActionResult.diagnosticsAfterReplay == nil ? "not run" : "refreshed"),
                 StageDiagnosticDisplayRow("Post-Replay Result", stageFlaggedObservationReplayActionResult.diagnosticsAfterReplay?.result.rawValue ?? "not run")
             ]
@@ -9695,7 +9695,7 @@ private struct DebugLocalDiagnosticsView: View {
                 Section("Sanitized Rows") {
                     ForEach(snapshot.rows) { row in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(AppState.diagnosticsPreviewText(row.localPropertyName, maxLength: 80) ?? "Unnamed Property")
+                            Text(DiagnosticsTextPreview.preview(row.localPropertyName, maxLength: 80) ?? "Unnamed Property")
                                 .font(.system(size: 13, weight: .semibold))
                                 .textSelection(.enabled)
                             Text(row.sessionID.uuidString)
@@ -9708,7 +9708,7 @@ private struct DebugLocalDiagnosticsView: View {
                                 Text("shots \(envelope.shotCount) | issues \(envelope.issueCount) | guided \(envelope.guidedCount) | missing originals \(envelope.missingLocalOriginalsCount)")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(.secondary)
-                            } else if let reason = AppState.diagnosticsPreviewText(row.failureReason, maxLength: 120) {
+                            } else if let reason = DiagnosticsTextPreview.preview(row.failureReason, maxLength: 120) {
                                 Text(reason)
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(.secondary)
@@ -11800,7 +11800,7 @@ private struct DebugSessionSnapshotUploadDiagnosticsView: View {
                 diagnosticRow("Last Attempt", formattedRunDate(diagnostics.lastAttemptAt))
                 diagnosticRow("Last Success", formattedRunDate(diagnostics.lastSuccessAt))
                 diagnosticRow("Last Failure", formattedRunDate(diagnostics.lastFailureAt))
-                if let uploadError = AppState.diagnosticsPreviewText(diagnostics.lastUploadErrorMessage, maxLength: 160) {
+                if let uploadError = DiagnosticsTextPreview.preview(diagnostics.lastUploadErrorMessage, maxLength: 160) {
                     diagnosticRow("Last Upload Error", uploadError)
                 }
                 NavigationLink {
@@ -11821,7 +11821,7 @@ private struct DebugSessionSnapshotUploadDiagnosticsView: View {
                 diagnosticRow("Last Auto Success", formattedRunDate(diagnostics.lastAutoSuccessAt))
                 diagnosticRow("Last Auto Failure", formattedRunDate(diagnostics.lastAutoFailureAt))
                 diagnosticRow("Last Auto Outcome", diagnostics.lastAutoUploadOutcome)
-                if let autoError = AppState.diagnosticsPreviewText(diagnostics.lastAutoFailureMessage, maxLength: 160) {
+                if let autoError = DiagnosticsTextPreview.preview(diagnostics.lastAutoFailureMessage, maxLength: 160) {
                     diagnosticRow("Last Auto Failure", autoError)
                 }
             }
@@ -11871,13 +11871,13 @@ private struct DebugSessionSnapshotUploadDiagnosticsView: View {
                 diagnosticRow("Remote Session Property", optionalBoolText(diagnostics.lastAuthPreflightRemoteSessionPropertyMatches))
                 diagnosticRow("Remote Org Match", optionalBoolText(diagnostics.lastAuthPreflightRemoteOrgIDsMatch))
                 diagnosticRow("Preflight Ready", optionalBoolText(diagnostics.lastAuthPreflightReady))
-                if let failure = AppState.diagnosticsPreviewText(diagnostics.lastAuthPreflightFailureMessage, maxLength: 160) {
+                if let failure = DiagnosticsTextPreview.preview(diagnostics.lastAuthPreflightFailureMessage, maxLength: 160) {
                     diagnosticRow("Preflight Failure", failure)
                 }
                 diagnosticRow("Repair Outcome", diagnostics.lastLocalOrgRepairOutcome)
                 diagnosticRow("Repair Previous Org", diagnostics.lastLocalOrgRepairPreviousOrgID?.uuidString ?? "none")
                 diagnosticRow("Repair Canonical Org", diagnostics.lastLocalOrgRepairCanonicalOrgID?.uuidString ?? "none")
-                if let repairMessage = AppState.diagnosticsPreviewText(diagnostics.lastLocalOrgRepairMessage, maxLength: 160) {
+                if let repairMessage = DiagnosticsTextPreview.preview(diagnostics.lastLocalOrgRepairMessage, maxLength: 160) {
                     diagnosticRow("Repair Message", repairMessage)
                 }
                 Button(isRefreshingAuthPreflight ? "Checking..." : "Refresh Auth Preflight") {
@@ -11928,7 +11928,7 @@ private struct DebugSessionSnapshotUploadDiagnosticsView: View {
                     ForEach(Array(diagnostics.lastLocalOrgDriftAuditSamples.enumerated()), id: \.offset) { index, sample in
                         diagnosticRow(
                             "Sample \(index + 1)",
-                            AppState.diagnosticsPreviewText(sample, maxLength: 180) ?? "sample_unavailable"
+                            DiagnosticsTextPreview.preview(sample, maxLength: 180) ?? "sample_unavailable"
                         )
                     }
                 }
@@ -11938,7 +11938,7 @@ private struct DebugSessionSnapshotUploadDiagnosticsView: View {
                     ForEach(Array(diagnostics.lastLocalOrgDriftRepairSamples.enumerated()), id: \.offset) { index, sample in
                         diagnosticRow(
                             "Repair \(index + 1)",
-                            AppState.diagnosticsPreviewText(sample, maxLength: 180) ?? "sample_unavailable"
+                            DiagnosticsTextPreview.preview(sample, maxLength: 180) ?? "sample_unavailable"
                         )
                     }
                 }
@@ -11995,7 +11995,7 @@ private struct DebugSessionSnapshotUploadDiagnosticsView: View {
                 diagnosticRow("Session ID", diagnostics.lastSessionID?.uuidString ?? "none")
                 diagnosticRow("Snapshot Kind", diagnostics.lastKind ?? "none")
                 diagnosticRow("Trigger", diagnostics.lastTrigger ?? "none")
-                diagnosticRow("Generated Payload Path", AppState.diagnosticsPreviewText(diagnostics.lastUploadPath) == nil ? "false" : "true")
+                diagnosticRow("Generated Payload Path", DiagnosticsTextPreview.preview(diagnostics.lastUploadPath) == nil ? "false" : "true")
                 diagnosticRow("Storage Upload Completed", diagnostics.lastStorageUploadCompleted ? "true" : "false")
                 diagnosticRow("Row Insert Completed", diagnostics.lastRowInsertCompleted ? "true" : "false")
             }
@@ -12013,7 +12013,7 @@ private struct DebugSessionSnapshotUploadDiagnosticsView: View {
                 diagnosticRow("Row/Object Consistent", diagnostics.lastReadbackRowObjectConsistent ? "true" : "false")
                 diagnosticRow("Payload Byte Size", diagnostics.lastReadbackPayloadByteSize.map(String.init) ?? "none")
                 diagnosticRow("Snapshot Created", formattedRunDate(diagnostics.lastReadbackSnapshotCreatedAt))
-                if let failure = AppState.diagnosticsPreviewText(diagnostics.lastReadbackFailureMessage, maxLength: 160) {
+                if let failure = DiagnosticsTextPreview.preview(diagnostics.lastReadbackFailureMessage, maxLength: 160) {
                     diagnosticRow("Readback Failure", failure)
                 }
                 Button(isCheckingSnapshotReadback ? "Checking..." : "Check Remote Readback") {
@@ -12059,7 +12059,7 @@ private struct DebugSessionSnapshotUploadDiagnosticsView: View {
                 diagnosticRow("Snapshot Issues", diagnostics.lastRestoreDiagnosticsSnapshotIssueCount.map(String.init) ?? "none")
                 diagnosticRow("Snapshot Guided", diagnostics.lastRestoreDiagnosticsSnapshotGuidedCount.map(String.init) ?? "none")
                 diagnosticRow("Media Manifest Count", diagnostics.lastRestoreDiagnosticsSnapshotMediaManifestCount.map(String.init) ?? "none")
-                if let failure = AppState.diagnosticsPreviewText(diagnostics.lastRestoreDiagnosticsFailureReason, maxLength: 160) {
+                if let failure = DiagnosticsTextPreview.preview(diagnostics.lastRestoreDiagnosticsFailureReason, maxLength: 160) {
                     diagnosticRow("Failure Reason", failure)
                 }
                 diagnosticRow("Media Retrieval Allowed", mediaRetrievalConfirmation.canRetrieve ? "true" : "false")
@@ -12380,7 +12380,7 @@ private struct DebugSessionSnapshotCanonicalReadDiagnosticsSection: View {
             diagnosticRow("Remote Freshness Seconds", diagnostics.lastCanonicalReadDiagnosticsRemoteFreshnessAgeSeconds.map { String(Int($0)) } ?? "unknown")
             diagnosticRow("Remote Revision", diagnostics.lastCanonicalReadDiagnosticsRemoteRevision.map(String.init) ?? "none")
             diagnosticRow("Recommendation", diagnostics.lastCanonicalReadDiagnosticsRecommendation)
-            if let blockedReason = AppState.diagnosticsPreviewText(diagnostics.lastCanonicalReadDiagnosticsBlockedReason, maxLength: 160) {
+            if let blockedReason = DiagnosticsTextPreview.preview(diagnostics.lastCanonicalReadDiagnosticsBlockedReason, maxLength: 160) {
                 diagnosticRow("Blocked Reason", blockedReason)
             }
         }
@@ -12684,7 +12684,7 @@ private struct DebugSessionSnapshotCanonicalReadDiagnosticsSection: View {
     }
 
     private func compactValue(_ value: String) -> String {
-        AppState.diagnosticsPreviewText(value, maxLength: 80) ?? "none"
+        DiagnosticsTextPreview.preview(value, maxLength: 80) ?? "none"
     }
 }
 
@@ -12904,7 +12904,7 @@ private struct DebugOfflineQueueItemDetailView: View {
             acknowledgementMessage = "Acknowledged. This queue item is preserved for audit and will be skipped by offline replay."
             onAcknowledged()
         } catch {
-            acknowledgementMessage = AppState.diagnosticsPreviewText(error.localizedDescription, maxLength: 240) ?? "Unable to acknowledge this queue item."
+            acknowledgementMessage = DiagnosticsTextPreview.preview(error.localizedDescription, maxLength: 240) ?? "Unable to acknowledge this queue item."
         }
     }
 }
