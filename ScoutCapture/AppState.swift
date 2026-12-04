@@ -6663,11 +6663,12 @@ final class AppState: ObservableObject {
     }
 
     private func prepareCollaborativeBackendBootstrap() {
-        let disposition = backendBootstrapPlanner.disposition(
-            flags: backendFeatureFlags,
-            configuration: supabaseConfiguration,
+        let disposition = backendBootstrapPlanner.disposition(for: BackendBootstrapInputs(
+            enabled: backendFeatureFlags.supabaseEnabled,
+            runtimeConfigured: supabaseConfiguration.isConfigured,
+            targetApproved: supabaseConfiguration.isApprovedV2BackendTarget,
             hasAuthenticationOverride: authenticationRepositoryOverride != nil
-        )
+        ))
         switch disposition {
         case .disabled:
             stopAllObservers()

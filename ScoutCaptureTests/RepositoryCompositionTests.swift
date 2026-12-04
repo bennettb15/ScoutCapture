@@ -48,11 +48,7 @@ private final class RecordingBackendRuntimeBuilder: SupabaseBackendRuntimeBuildi
 }
 
 private struct ForcedUnavailableBootstrapPlanner: BackendBootstrapPlanning {
-    func disposition(
-        flags: BackendFeatureFlags,
-        configuration: SupabaseRuntimeConfiguration,
-        hasAuthenticationOverride: Bool
-    ) -> BackendBootstrapDisposition { .unavailable }
+    func disposition(for inputs: BackendBootstrapInputs) -> BackendBootstrapDisposition { .unavailable }
 }
 
 @MainActor

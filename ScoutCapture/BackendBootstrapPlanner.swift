@@ -1,5 +1,12 @@
 import Foundation
 
+struct BackendBootstrapInputs: Equatable {
+    let enabled: Bool
+    let runtimeConfigured: Bool
+    let targetApproved: Bool
+    let hasAuthenticationOverride: Bool
+}
+
 enum BackendBootstrapDisposition: Equatable {
     case disabled
     case authenticationOnly
@@ -7,24 +14,16 @@ enum BackendBootstrapDisposition: Equatable {
     case configured
 }
 
-/// Chooses the startup path after configuration and feature flags are loaded.
+/// Chooses the startup path from backend-neutral readiness facts.
 protocol BackendBootstrapPlanning {
-    func disposition(
-        flags: BackendFeatureFlags,
-        configuration: SupabaseRuntimeConfiguration,
-        hasAuthenticationOverride: Bool
-    ) -> BackendBootstrapDisposition
+    func disposition(for inputs: BackendBootstrapInputs) -> BackendBootstrapDisposition
 }
 
 struct BackendBootstrapPlanner: BackendBootstrapPlanning {
-    func disposition(
-        flags: BackendFeatureFlags,
-        configuration: SupabaseRuntimeConfiguration,
-        hasAuthenticationOverride: Bool
-    ) -> BackendBootstrapDisposition {
-        guard flags.supabaseEnabled else { return .disabled }
-        guard configuration.isConfigured, configuration.isApprovedV2BackendTarget else {
-            return hasAuthenticationOverride ? .authenticationOnly : .unavailable
+    func disposition(for inputs: BackendBootstrapInputs) -> BackendBootstrapDisposition {
+        guard inputs.enabled else { return .disabled }
+        guard inputs.runtimeConfigured, inputs.targetApproved else {
+            return inputs.hasAuthenticationOverride ? .authenticationOnly : .unavailable
         }
         return .configured
     }
