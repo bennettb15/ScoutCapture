@@ -1720,6 +1720,8 @@ struct SessionHubView: View {
             ?? (cloudGlyph == .uploadingElsewhere ? "Uploading elsewhere" : nil)
         let pendingUploadCount = uploadProgressLabel == nil
             ? appState.ownedFastRuntimeCaptureRetryCount(propertyID: property.id) : 1
+        let hasPendingExport = appState.propertyCardBadgeModel(for: property.id).showPendingExport &&
+            uploadProgressLabel == nil && pendingUploadCount == 0
 
         return Button {
             handlePropertyTap(property)
@@ -1756,6 +1758,9 @@ struct SessionHubView: View {
 
                 if hasDraft {
                     chipLabel("Draft", tint: .orange)
+                }
+                if hasPendingExport {
+                    chipLabel("Pending Export", tint: .blue)
                 }
                 if let uploadProgressLabel {
                     chipLabel(uploadProgressLabel, tint: uploadProgressLabel.hasPrefix("Uploading") ||
