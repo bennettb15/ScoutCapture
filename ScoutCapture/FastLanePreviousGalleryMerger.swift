@@ -4,6 +4,19 @@ struct FastLanePreviousGalleryGroup {
     let assets: [ReportAsset]
     let metadata: [String: FastLaneGalleryMetadata]
     let requests: [FastLaneMediaRestoreRequest]
+    let shotIDByAssetID: [String: UUID]
+
+    init(
+        assets: [ReportAsset],
+        metadata: [String: FastLaneGalleryMetadata],
+        requests: [FastLaneMediaRestoreRequest],
+        shotIDByAssetID: [String: UUID] = [:]
+    ) {
+        self.assets = assets
+        self.metadata = metadata
+        self.requests = requests
+        self.shotIDByAssetID = shotIDByAssetID
+    }
 }
 
 /// Combines completed-session photos with carried-forward references without
@@ -20,14 +33,23 @@ struct FastLanePreviousGalleryMerger: FastLanePreviousGalleryMerging {
         primary: FastLanePreviousGalleryGroup,
         fallback: FastLanePreviousGalleryGroup
     ) -> FastLanePreviousGalleryGroup {
-        // Session metadata may contain repeated records for one local photo.
-        // Keep its last asset and metadata; a projected reference only fills a
-        // path the completed session did not already supply.
+        // A carried-forward reference can point to the same shot in a
+        // different session folder. Prefer the completed-session asset so
+        // Previous displays each photo once.
         var assetsByPath = ReportAsset.lastByLocalIdentifier(in: primary.assets)
         var metadata = primary.metadata
-        for asset in fallback.assets where assetsByPath[asset.localIdentifier] == nil {
+        var shotIDByAssetID = primary.shotIDByAssetID
+        var knownShotIDs = Set(primary.shotIDByAssetID.values)
+        for asset in fallback.assets {
+            guard assetsByPath[asset.localIdentifier] == nil else { continue }
+            let shotID = fallback.shotIDByAssetID[asset.localIdentifier]
+            guard shotID.map({ !knownShotIDs.contains($0) }) ?? true else { continue }
             assetsByPath[asset.localIdentifier] = asset
             metadata[asset.localIdentifier] = fallback.metadata[asset.localIdentifier]
+            if let shotID {
+                shotIDByAssetID[asset.localIdentifier] = shotID
+                knownShotIDs.insert(shotID)
+            }
         }
         let assets = assetsByPath.values.sorted { lhs, rhs in
             let lhsDate = lhs.creationDate ?? .distantPast
@@ -38,7 +60,8 @@ struct FastLanePreviousGalleryMerger: FastLanePreviousGalleryMerging {
         return FastLanePreviousGalleryGroup(
             assets: assets,
             metadata: metadata,
-            requests: primary.requests + fallback.requests
+            requests: primary.requests + fallback.requests,
+            shotIDByAssetID: shotIDByAssetID
         )
     }
 }

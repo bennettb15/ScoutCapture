@@ -18465,6 +18465,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             let previousGallery = (
                 assets: previousGalleryRead.items.map(\.asset),
                 metadata: previousMetadataByID,
+                shotIDByAssetID: Dictionary(
+                    previousGalleryRead.items.map { ($0.asset.localIdentifier, $0.shot.shotID) },
+                    uniquingKeysWith: { _, last in last }
+                ),
                 requests: previousGalleryRead.hydrationRequests.map { request in
                     FastLaneMediaRestoreRequest(
                         propertyID: request.propertyID,
@@ -18482,12 +18486,14 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 primary: FastLanePreviousGalleryGroup(
                     assets: previousGallery.assets,
                     metadata: previousGallery.metadata,
-                    requests: previousGallery.requests
+                    requests: previousGallery.requests,
+                    shotIDByAssetID: previousGallery.shotIDByAssetID
                 ),
                 fallback: FastLanePreviousGalleryGroup(
                     assets: projectedPreviousGallery.assets,
                     metadata: projectedPreviousGallery.metadata,
-                    requests: projectedPreviousGallery.requests
+                    requests: projectedPreviousGallery.requests,
+                    shotIDByAssetID: projectedPreviousGallery.shotIDByAssetID
                 )
             )
 
@@ -18517,7 +18523,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     ) -> (
         assets: [ReportAsset],
         metadata: [String: FastLaneGalleryMetadata],
-        requests: [FastLaneMediaRestoreRequest]
+        requests: [FastLaneMediaRestoreRequest],
+        shotIDByAssetID: [String: UUID]
     ) {
         let items = projectedReferenceGalleryProjector.project(
             sessionType: context.sessionType,
@@ -18534,9 +18541,11 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             belongsToCurrentSession: fastLanePathBelongsToCurrentSession(_:)
         )
         var metadataByPath: [String: FastLaneGalleryMetadata] = [:]
+        var shotIDByAssetID: [String: UUID] = [:]
         for item in items {
             switch item.source {
             case .guided(let shot):
+                shotIDByAssetID[item.asset.localIdentifier] = shot.shot?.id
                 metadataByPath[item.asset.localIdentifier] = FastLaneGalleryMetadata(
                     propertyName: propertyName,
                     building: shot.building,
@@ -18560,7 +18569,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 )
             }
         }
-        return (items.map(\.asset), metadataByPath, [])
+        return (items.map(\.asset), metadataByPath, [], shotIDByAssetID)
     }
 
     private func fastLanePathBelongsToCurrentSession(_ path: String) -> Bool {

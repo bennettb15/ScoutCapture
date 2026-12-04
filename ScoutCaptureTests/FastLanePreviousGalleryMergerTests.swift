@@ -53,6 +53,35 @@ final class FastLanePreviousGalleryMergerTests: XCTestCase {
         XCTAssertEqual(result.requests, [primaryRequest, fallbackRequest])
     }
 
+    func testCarriedForwardReferenceDoesNotDuplicateSameShotAtDifferentPath() {
+        let shotID = UUID()
+        let otherShotID = UUID()
+        let primaryPath = "/completed/Originals/one.jpg"
+        let copiedPath = "/baseline/Originals/one.jpg"
+        let distinctPath = "/baseline/Originals/two.jpg"
+        let date = Date(timeIntervalSinceReferenceDate: 10)
+        let primary = FastLanePreviousGalleryGroup(
+            assets: [asset(primaryPath, at: date)],
+            metadata: [primaryPath: metadata("completed")],
+            requests: [],
+            shotIDByAssetID: [primaryPath: shotID]
+        )
+        let fallback = FastLanePreviousGalleryGroup(
+            assets: [asset(copiedPath, at: date), asset(distinctPath, at: date)],
+            metadata: [copiedPath: metadata("duplicate"), distinctPath: metadata("distinct")],
+            requests: [],
+            shotIDByAssetID: [copiedPath: shotID, distinctPath: otherShotID]
+        )
+
+        let result = FastLanePreviousGalleryMerger().merge(primary: primary, fallback: fallback)
+
+        XCTAssertEqual(Set(result.assets.map(\.localIdentifier)), Set([primaryPath, distinctPath]))
+        XCTAssertEqual(result.assets.count, 2)
+        XCTAssertEqual(result.metadata[primaryPath]?.flaggedNote, "completed")
+        XCTAssertNil(result.metadata[copiedPath])
+        XCTAssertEqual(result.shotIDByAssetID[distinctPath], otherShotID)
+    }
+
     func testFallbackFillsEmptyCompletedSessionInStableOrder() {
         let date = Date(timeIntervalSinceReferenceDate: 10)
         let fallback = FastLanePreviousGalleryGroup(
