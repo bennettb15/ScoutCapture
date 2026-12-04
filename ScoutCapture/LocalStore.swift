@@ -3305,6 +3305,22 @@ final class LocalStore {
         }()
 
         var recovered = guidedRows
+        // A completed Follow-Up can have an uploaded Guided shot in its shot
+        // list even when an older snapshot omitted its checklist row. Keep a
+        // cloud-restored row for that active photo during local history cleanup.
+        let completedFollowUpShotIDs = Set(sessions.flatMap { session -> [UUID] in
+            guard session.sessionType == .fullDocumentation,
+                  session.fullDocumentationMode == .followUp,
+                  session.status == .completed,
+                  session.isSealed,
+                  let metadata = history.metadataBySessionID[session.id] else { return [] }
+            return metadata.shots.compactMap { shot -> UUID? in
+                guard shot.sessionID == session.id,
+                      shot.lifecycleState.isActiveForDefaultWorkflows,
+                      LocalConflictRules.shotMetadataIsOrdinaryGuidedWork(shot) else { return nil }
+                return shot.shotID
+            }
+        })
         let supersededShotIDs = Set(history.metadataBySessionID.values.flatMap { metadata in
             metadata.shots.compactMap(\.supersedesShotID)
         })
@@ -3467,6 +3483,7 @@ final class LocalStore {
                   guided.id == guided.shot?.id,
                   historicalShotIDs.contains(guided.id),
                   !explicitlyGuidedShotIDs.contains(guided.id),
+                  !completedFollowUpShotIDs.contains(guided.id),
                   !postPromotionShotIDs.contains(guided.id),
                   guided.labelEditedAt == nil,
                   guided.reassignedAt == nil,

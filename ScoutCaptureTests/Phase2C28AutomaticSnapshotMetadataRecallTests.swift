@@ -1958,6 +1958,103 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         XCTAssertFalse(selected.contains(unrelatedID))
     }
 
+    func testCompletedFollowUpRestoresUploadedAngleMissingFromSavedChecklist() async throws {
+        let fixture = try makeFixture()
+        let baseline = try fixture.deviceBStore.upsertSession(fixture.session)
+        var property = fixture.property
+        property.baselineSessionID = baseline.id
+        _ = try fixture.deviceBStore.updateProperty(property)
+        let followUp = try fixture.deviceBStore.upsertSession(Session(
+            propertyID: property.id, fullDocumentationMode: .followUp,
+            startedAt: Date(timeIntervalSinceReferenceDate: 300),
+            status: .completed, isSealed: true
+        ))
+        let firstID = UUID()
+        let missingID = UUID()
+        let thirdID = UUID()
+        let capturedAt = Date(timeIntervalSinceReferenceDate: 320)
+        let first = GuidedShot(
+            id: firstID, title: "B1 South Overview", building: "B1",
+            targetElevation: "South", detailType: "Overview", angleIndex: 1,
+            shot: Shot(id: firstID, capturedAt: capturedAt), isCompleted: true
+        )
+        let third = GuidedShot(
+            id: thirdID, title: "B1 North Overview", building: "B1",
+            targetElevation: "North", detailType: "Overview", angleIndex: 2,
+            shot: Shot(id: thirdID, capturedAt: capturedAt), isCompleted: true
+        )
+        try fixture.deviceBStore.saveGuidedShots([first, third], propertyID: property.id)
+        func shot(_ id: UUID, angle: Int) -> ShotMetadata {
+            ShotMetadata(
+                shotID: id, propertyID: property.id, sessionID: followUp.id,
+                createdAt: capturedAt, updatedAt: capturedAt,
+                building: "B1", elevation: "North", detailType: "Overview", angleIndex: angle,
+                shotKey: "b1|north|overview|\(angle)", isGuided: true, isFlagged: false,
+                issueID: nil, issueStatus: nil, noteText: nil, noteCategory: nil,
+                originalFilename: "\(id.uuidString).jpg",
+                originalRelativePath: "Originals/\(id.uuidString).jpg",
+                originalByteSize: 100, storageBucket: "media",
+                storagePath: "sessions/\(followUp.id)/shots/\(id)/\(id).jpg",
+                stampedFilename: nil, stampedRelativePath: nil, captureMode: nil,
+                lens: nil, exifOrientation: nil, latitude: nil, longitude: nil,
+                accuracyMeters: nil, imageWidth: nil, imageHeight: nil
+            )
+        }
+        var metadata = try fixture.deviceBStore.loadSessionMetadata(
+            propertyID: property.id, sessionID: followUp.id
+        )
+        metadata.shots = [shot(missingID, angle: 1), shot(thirdID, angle: 2)]
+        metadata.guidedShots = [third]
+        try fixture.deviceBStore.saveSessionMetadataAtomically(
+            propertyID: property.id, sessionID: followUp.id, metadata: metadata
+        )
+        fixture.appState._debugRefreshPropertiesLocallyForTests()
+        XCTAssertEqual(
+            fixture.appState.sessions(for: property.id).first(where: { $0.id == followUp.id })?.fullDocumentationMode,
+            .followUp,
+            "completed Follow-Up must be classified before cloud merge"
+        )
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let remote = try decoder.decode([RemoteShotMetadataRecord].self, from: Data("""
+        [
+          {"id":"\(firstID)","org_id":"\(fixture.orgID)","property_id":"\(property.id)",
+           "session_id":"\(baseline.id)","created_at":"2026-12-04T18:45:00Z",
+           "building":"B1","elevation":"South","detail_type":"Overview","angle_index":1,
+           "shot_key":"b1|south|overview|1","is_guided":true,"upload_state":"uploaded"},
+          {"id":"\(missingID)","org_id":"\(fixture.orgID)","property_id":"\(property.id)",
+           "session_id":"\(followUp.id)","created_at":"2026-12-04T18:56:00Z",
+           "building":"B1","elevation":"North","detail_type":"Overview","angle_index":1,
+           "shot_key":"b1|north|overview|1","is_guided":true,"upload_state":"uploaded"},
+          {"id":"\(thirdID)","org_id":"\(fixture.orgID)","property_id":"\(property.id)",
+           "session_id":"\(followUp.id)","created_at":"2026-12-04T19:40:00Z",
+           "building":"B1","elevation":"North","detail_type":"Overview","angle_index":2,
+           "shot_key":"b1|north|overview|2","is_guided":true,"upload_state":"uploaded"}
+        ]
+        """.utf8))
+        let completedIDs = Set(fixture.appState.sessions(for: property.id).compactMap { session -> UUID? in
+            guard session.status == .completed, session.isSealed,
+                  session.sessionType == .fullDocumentation,
+                  session.fullDocumentationMode == .followUp else { return nil }
+            return session.id
+        })
+        XCTAssertTrue(completedIDs.contains(followUp.id), "completed Follow-Up should be eligible")
+        let selected = try XCTUnwrap(AppState.canonicalGuidedRemoteShotIDs(
+            remote, preferredBaselineSessionID: baseline.id,
+            completedFollowUpSessionIDs: completedIDs
+        ))
+        XCTAssertTrue(selected.contains(missingID), "cloud selection should include omitted angle")
+        let mergedCount = await fixture.appState.mergeRemoteOrdinaryGuidedReferences(
+            remote, propertyID: property.id, activeOrganizationID: fixture.orgID
+        )
+        XCTAssertGreaterThan(mergedCount, 0)
+        let restored = try fixture.deviceBStore.fetchGuidedShots(propertyID: property.id)
+        let restoredIDs = Set(restored.compactMap { $0.shot?.id })
+        XCTAssertTrue(restoredIDs.contains(firstID), "baseline photo should remain")
+        XCTAssertTrue(restoredIDs.contains(missingID), "omitted Follow-Up angle should return")
+        XCTAssertTrue(restoredIDs.contains(thirdID), "existing Follow-Up angle should remain")
+    }
+
     func testCompletedFollowUpAddsNewGuidedSlotsWithoutIncludingOtherVisits() throws {
         let baselineID = UUID()
         let completedFollowUpID = UUID()

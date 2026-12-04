@@ -50620,15 +50620,17 @@ final class AppState: ObservableObject {
             if let identityKey, representedKeys.contains(identityKey) {
                 continue
             }
-            // A local completed snapshot with Guided rows is authoritative for
-            // its captured photos. Do not resurrect a shot omitted from that
-            // checklist when remote shot metadata is refreshed.
+            // Earlier Follow-Up snapshots can contain an uploaded Guided photo
+            // in `shots` while omitting its checklist row. The active cloud
+            // shot is still a valid new angle, so restore it to Guided. Keep
+            // the snapshot omission rule for other session modes.
             if checkedLocalSessionIDs.insert(sessionID).inserted {
                 localMetadataBySessionID[sessionID] = try? store.loadSessionMetadata(
                     propertyID: propertyID, sessionID: sessionID
                 )
             }
-            if let metadata = localMetadataBySessionID[sessionID],
+            if !completedFollowUpSessionIDs.contains(sessionID),
+               let metadata = localMetadataBySessionID[sessionID],
                !metadata.guidedShots.isEmpty,
                metadata.shots.contains(where: { $0.shotID == row.id }),
                !metadata.guidedShots.contains(where: {
