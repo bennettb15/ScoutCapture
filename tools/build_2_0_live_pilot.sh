@@ -28,6 +28,7 @@ source, target = map(Path, sys.argv[1:])
 with source.open("rb") as stream:
     values = plistlib.load(stream)
 values["SCOUTCAPTURE_BACKEND_PROFILE"] = "live"
+values["CFBundleDisplayName"] = "Scout 2 Live Pilot"
 values["SUPABASE_URL"] = "https://chlvazmtucoszicehtnm.supabase.co"
 values["SUPABASE_ANON_KEY"] = os.environ["SCOUTCAPTURE_LIVE_PUBLISHABLE_KEY"]
 with target.open("wb") as stream:
@@ -43,6 +44,7 @@ xcodebuild \
   -jobs 1 \
   CODE_SIGNING_ALLOWED=NO \
   INFOPLIST_FILE="${pilot_root}/Info-Live.plist" \
+  INFOPLIST_KEY_CFBundleDisplayName="Scout 2 Live Pilot" \
   PRODUCT_BUNDLE_IDENTIFIER=com.scoutsystems.scoutcapture.v2livepilot \
   build > "${pilot_root}/build.log" 2>&1
 
@@ -59,11 +61,12 @@ expected = {
     "CFBundleVersion": "1",
     "SUPABASE_URL": "https://chlvazmtucoszicehtnm.supabase.co",
     "SCOUTCAPTURE_BACKEND_PROFILE": "live",
+    "CFBundleDisplayName": "Scout 2 Live Pilot",
 }
 for key, value in expected.items():
     if str(values.get(key)) != value:
         raise SystemExit(f"Unexpected {key} in live pilot bundle")
-if not values.get("SUPABASE_ANON_KEY"):
-    raise SystemExit("Missing live publishable key in pilot bundle")
+if values.get("SUPABASE_ANON_KEY") != __import__("os").environ["SCOUTCAPTURE_LIVE_PUBLISHABLE_KEY"]:
+    raise SystemExit("Live publishable key mismatch in pilot bundle")
 print("Validated unsigned 2.0 live pilot bundle; no app was installed")
 PY

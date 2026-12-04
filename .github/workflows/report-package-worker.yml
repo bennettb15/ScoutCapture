@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       backend_target:
-        description: "Backend for an explicit manual dispatch. Scheduled runs remain on Dev 2."
+        description: "Backend for an explicit manual dispatch. Scheduled and existing runs remain on live."
         required: false
         type: choice
-        default: dev2
-        options: [dev2, live]
+        default: live
+        options: [live, dev2]
       tenant_comparison_request_id:
         description: "Optional authorized on-demand tenant comparison request UUID."
         required: false
@@ -54,7 +54,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: report-package-worker-${{ inputs.backend_target || 'dev2' }}-${{ inputs.reviewed_report_request_id || inputs.tenant_comparison_request_id || inputs.follow_up_property_request_id || inputs.session_id || 'poll' }}
+  group: report-package-worker-${{ inputs.backend_target || 'live' }}-${{ inputs.reviewed_report_request_id || inputs.tenant_comparison_request_id || inputs.follow_up_property_request_id || inputs.session_id || 'poll' }}
   cancel-in-progress: false
 
 jobs:
@@ -64,20 +64,14 @@ jobs:
     timeout-minutes: 20
     if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && vars.PDF_REPORT_PACKAGE_WORKER_ENABLED == 'true')
     env:
-      REPORT_WORKER_BACKEND_TARGET: ${{ inputs.backend_target || 'dev2' }}
-      LIVE_URL_CONFIGURED: ${{ secrets.SCOUT_LIVE_SUPABASE_URL != '' }}
-      LIVE_KEY_CONFIGURED: ${{ secrets.SCOUT_LIVE_SUPABASE_SERVICE_ROLE_KEY != '' }}
-      LIVE_RESEND_CONFIGURED: ${{ secrets.SCOUT_LIVE_RESEND_API_KEY != '' }}
-      LIVE_EMAIL_FROM_CONFIGURED: ${{ secrets.SCOUT_LIVE_REPORT_EMAIL_FROM != '' }}
-      LIVE_PORTAL_CONFIGURED: ${{ secrets.SCOUT_LIVE_REPORTS_PORTAL_BASE_URL != '' }}
-      LIVE_REPLY_TO_CONFIGURED: ${{ secrets.SCOUT_LIVE_REPORT_EMAIL_REPLY_TO != '' }}
-      SUPABASE_URL: ${{ inputs.backend_target == 'live' && secrets.SCOUT_LIVE_SUPABASE_URL || secrets.SCOUT_DEV2_SUPABASE_URL }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ inputs.backend_target == 'live' && secrets.SCOUT_LIVE_SUPABASE_SERVICE_ROLE_KEY || secrets.SCOUT_DEV2_SUPABASE_SERVICE_ROLE_KEY }}
-      RESEND_API_KEY: ${{ inputs.backend_target == 'live' && secrets.SCOUT_LIVE_RESEND_API_KEY || secrets.SCOUT_DEV2_RESEND_API_KEY }}
-      REPORT_EMAIL_FROM: ${{ inputs.backend_target == 'live' && secrets.SCOUT_LIVE_REPORT_EMAIL_FROM || secrets.SCOUT_DEV2_REPORT_EMAIL_FROM }}
-      REPORTS_PORTAL_BASE_URL: ${{ inputs.backend_target == 'live' && secrets.SCOUT_LIVE_REPORTS_PORTAL_BASE_URL || secrets.SCOUT_DEV2_REPORTS_PORTAL_BASE_URL }}
-      REPORT_EMAIL_REPLY_TO: ${{ inputs.backend_target == 'live' && secrets.SCOUT_LIVE_REPORT_EMAIL_REPLY_TO || secrets.SCOUT_DEV2_REPORT_EMAIL_REPLY_TO }}
-      REPORT_EMAIL_NOTIFICATIONS_ENABLED: 'false'
+      REPORT_WORKER_BACKEND_TARGET: ${{ inputs.backend_target || 'live' }}
+      SUPABASE_URL: ${{ inputs.backend_target == 'dev2' && secrets.SCOUT_DEV2_SUPABASE_URL || secrets.SCOUT_DEV_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ inputs.backend_target == 'dev2' && secrets.SCOUT_DEV2_SUPABASE_SERVICE_ROLE_KEY || secrets.SCOUT_DEV_SUPABASE_SERVICE_ROLE_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      REPORT_EMAIL_FROM: ${{ secrets.REPORT_EMAIL_FROM }}
+      REPORTS_PORTAL_BASE_URL: ${{ secrets.REPORTS_PORTAL_BASE_URL }}
+      REPORT_EMAIL_REPLY_TO: ${{ secrets.REPORT_EMAIL_REPLY_TO }}
+      REPORT_EMAIL_NOTIFICATIONS_ENABLED: ${{ inputs.backend_target == 'dev2' && 'false' || (inputs.suppress_report_email == true && 'false' || vars.REPORT_EMAIL_NOTIFICATIONS_ENABLED || 'true') }}
       REPORT_EMAIL_ALLOWLIST: ${{ vars.REPORT_EMAIL_ALLOWLIST || '' }}
       REPORT_WORKER_SESSION_ID: ${{ inputs.session_id || '' }}
       REVIEWED_REPORT_REQUEST_ID: ${{ inputs.reviewed_report_request_id || '' }}
@@ -96,23 +90,15 @@ jobs:
         run: |
           set -euo pipefail
           case "${REPORT_WORKER_BACKEND_TARGET}" in
-            dev2)
-              expected_ref=crcylkfymmbtlmnomjwd
-              ;;
             live)
-              if [[ "${GITHUB_EVENT_NAME}" != workflow_dispatch ]]; then
-                echo "::error::Live report runs require an explicit manual dispatch."
-                exit 1
-              fi
-              if [[ "${LIVE_URL_CONFIGURED}" != true || "${LIVE_KEY_CONFIGURED}" != true || "${LIVE_RESEND_CONFIGURED}" != true || "${LIVE_EMAIL_FROM_CONFIGURED}" != true || "${LIVE_PORTAL_CONFIGURED}" != true || "${LIVE_REPLY_TO_CONFIGURED}" != true ]]; then
-                echo "::error::All dedicated live report secrets are required."
-                exit 1
-              fi
-              if [[ -z "${REPORT_WORKER_SESSION_ID}" && -z "${REVIEWED_REPORT_REQUEST_ID}" && -z "${TENANT_COMPARISON_REQUEST_ID}" && -z "${FOLLOW_UP_PROPERTY_REQUEST_ID}" ]]; then
-                echo "::error::Live report runs require an explicit session or request ID; poll mode is disabled."
-                exit 1
-              fi
               expected_ref=chlvazmtucoszicehtnm
+              ;;
+            dev2)
+              if [[ "${GITHUB_EVENT_NAME}" != workflow_dispatch ]]; then
+                echo "::error::Dev 2 report runs require an explicit manual dispatch."
+                exit 1
+              fi
+              expected_ref=crcylkfymmbtlmnomjwd
               ;;
             *)
               echo "::error::Unknown report backend target."
@@ -130,7 +116,7 @@ jobs:
           echo "REPORT_WORKER_EXPECTED_PROJECT_REF=${expected_ref}" >> "${GITHUB_ENV}"
 
       - name: Finish background uploads in Test Org
-        if: (inputs.backend_target == 'dev2' || github.event_name == 'schedule') && inputs.reviewed_report_request_id == '' && inputs.tenant_comparison_request_id == '' && inputs.follow_up_property_request_id == '' && (github.event_name == 'schedule' || inputs.session_id == '')
+        if: inputs.reviewed_report_request_id == '' && inputs.tenant_comparison_request_id == '' && inputs.follow_up_property_request_id == '' && (github.event_name == 'schedule' || inputs.session_id == '')
         continue-on-error: true
         shell: bash
         run: |
