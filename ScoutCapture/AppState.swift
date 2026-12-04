@@ -39320,6 +39320,15 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         context: String
     ) async -> PropertyStatusEntryPreflightDecision? {
+        // An offline Save Draft can leave the cloud row occupied until the
+        // device reconnects. Repair this device's verified local draft before
+        // the entry probe reads that stale row or attempts the atomic claim.
+        if isNetworkAvailable,
+           let resume = fastRuntimeDraftResumeState(for: propertyID),
+           resume.canResume,
+           let summary = resume.summary {
+            await publishSavedFastRuntimeDraftStatus(summary)
+        }
         // The status row and read-only coordination probe are independent.
         // Start both together; the capture screen still makes the atomic claim
         // before it presents the camera.
@@ -50137,12 +50146,32 @@ final class AppState: ObservableObject {
     // session otherwise defaults to Complete Capture until a snapshot is read.
     static func canonicalGuidedRemoteShotIDs(
         _ remoteShots: [RemoteShotMetadataRecord],
-        preferredBaselineSessionID: UUID?
+        preferredBaselineSessionID: UUID?,
+        completedFollowUpSessionIDs: Set<UUID> = []
     ) -> Set<UUID>? {
-        canonicalGuidedRemoteSelection(
+        guard let selection = canonicalGuidedRemoteSelection(
             remoteShots,
             preferredBaselineSessionID: preferredBaselineSessionID
-        )?.ids
+        ) else { return nil }
+        return selection.ids.union(completedFollowUpGuidedShotIDs(
+            remoteShots,
+            sessionIDs: completedFollowUpSessionIDs
+        ))
+    }
+
+    private static func completedFollowUpGuidedShotIDs(
+        _ remoteShots: [RemoteShotMetadataRecord],
+        sessionIDs: Set<UUID>
+    ) -> Set<UUID> {
+        Set(remoteShots.compactMap { row -> UUID? in
+            guard row.deletedAt == nil,
+                  row.sessionID.map(sessionIDs.contains) == true,
+                  row.isGuided == true,
+                  row.isFlagged != true,
+                  row.issueID == nil,
+                  row.lifecycleState.isActiveForDefaultWorkflows else { return nil }
+            return row.id
+        })
     }
 
     private static func canonicalGuidedRemoteSelection(
@@ -50238,6 +50267,14 @@ final class AppState: ObservableObject {
             }
             .max { $0.startedAt < $1.startedAt }
         let preferredBaselineSessionID = properties.first(where: { $0.id == propertyID })?.baselineSessionID
+        let completedFollowUpSessionIDs = Set(sessions(for: propertyID).compactMap { session -> UUID? in
+            guard session.deletedAt == nil,
+                  session.status == .completed,
+                  session.isSealed,
+                  session.sessionType == .fullDocumentation,
+                  session.fullDocumentationMode == .followUp else { return nil }
+            return session.id
+        })
         let store = guidedReferenceMergeStore
         return await Task.detached(priority: .userInitiated) {
             (try? store.withSerializedAccess {
@@ -50247,7 +50284,8 @@ final class AppState: ObservableObject {
                     activeOrganizationID: activeOrganizationID,
                     store: store,
                     baselineSession: baselineSession,
-                    preferredBaselineSessionID: preferredBaselineSessionID
+                    preferredBaselineSessionID: preferredBaselineSessionID,
+                    completedFollowUpSessionIDs: completedFollowUpSessionIDs
                 )
             }) ?? 0
         }.value
@@ -50302,7 +50340,8 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID,
         store: any GuidedReferenceMergeStoring,
         baselineSession: Session?,
-        preferredBaselineSessionID: UUID?
+        preferredBaselineSessionID: UUID?,
+        completedFollowUpSessionIDs: Set<UUID>
     ) -> Int {
         // The opening snapshot already reconciled local history. Re-reading
         // all sessions here holds the store queue while Guided is visible.
@@ -50324,7 +50363,13 @@ final class AppState: ObservableObject {
         let canUseCanonical = !hadGuidedRows || preferredBaselineSessionID != nil ||
             (canonicalSelection?.baselineSlotCount ?? 0) >= localSlotCount ||
             capturedRowsCoveredByCloud
-        let canonicalIDs = canUseCanonical ? canonicalSelection?.ids : nil
+        let completedFollowUpShotIDs = Self.completedFollowUpGuidedShotIDs(
+            remoteShots,
+            sessionIDs: completedFollowUpSessionIDs
+        )
+        let canonicalIDs = canUseCanonical
+            ? canonicalSelection.map { $0.ids.union(completedFollowUpShotIDs) }
+            : nil
         let currentGuidedIDs: Set<UUID>? = canonicalIDs ?? baselineSession.flatMap { baseline in
             // A locally cached baseline may contain photos copied forward from
             // older sessions. Only exported shots owned by this baseline may

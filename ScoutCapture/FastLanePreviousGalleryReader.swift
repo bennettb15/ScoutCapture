@@ -92,6 +92,7 @@ struct LocalFastLanePreviousGalleryReader: FastLanePreviousGalleryReading {
             .filter {
                 isRelevant(
                     $0,
+                    fullDocumentationMode: context.fullDocumentationMode,
                     issueStatusByID: issueStatusByID,
                     observationByIssueID: observationByIssueID,
                     activeGuidedShotIDs: activeGuidedShotIDs
@@ -152,6 +153,7 @@ struct LocalFastLanePreviousGalleryReader: FastLanePreviousGalleryReading {
 
     private func isRelevant(
         _ shot: ShotMetadata,
+        fullDocumentationMode: FullDocumentationMode?,
         issueStatusByID: [UUID: Observation.Status],
         observationByIssueID: [UUID: Observation],
         activeGuidedShotIDs: Set<UUID>
@@ -167,7 +169,12 @@ struct LocalFastLanePreviousGalleryReader: FastLanePreviousGalleryReading {
                 .lowercased()
             return status == .active && captureKind != "resolved_capture"
         }
-        return shot.isGuided && activeGuidedShotIDs.contains(shot.shotID)
+        // A completed Follow-Up can add new Guided angles that the next
+        // session has not captured yet. Keep its photos in Previous even when
+        // the current checklist no longer carries their shot IDs.
+        return shot.isGuided && (
+            fullDocumentationMode == .followUp || activeGuidedShotIDs.contains(shot.shotID)
+        )
     }
 
     private func relativePathCandidates(for shot: ShotMetadata) -> [String] {

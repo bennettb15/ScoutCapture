@@ -1958,6 +1958,43 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         XCTAssertFalse(selected.contains(unrelatedID))
     }
 
+    func testCompletedFollowUpAddsNewGuidedSlotsWithoutIncludingOtherVisits() throws {
+        let baselineID = UUID()
+        let completedFollowUpID = UUID()
+        let otherSessionID = UUID()
+        let draftID = UUID()
+        let originalID = UUID()
+        let secondID = UUID()
+        let thirdID = UUID()
+        let unrelatedID = UUID()
+        let draftShotID = UUID()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let rows = try decoder.decode([RemoteShotMetadataRecord].self, from: Data("""
+        [
+          {"id":"\(originalID)","session_id":"\(baselineID)","created_at":"2026-12-04T18:45:00Z",
+           "shot_key":"b1|south|overview|1","is_guided":true},
+          {"id":"\(secondID)","session_id":"\(completedFollowUpID)","created_at":"2026-12-04T19:00:00Z",
+           "shot_key":"b1|north|overview|1","is_guided":true},
+          {"id":"\(thirdID)","session_id":"\(completedFollowUpID)","created_at":"2026-12-04T19:40:00Z",
+           "shot_key":"b1|north|overview|2","is_guided":true},
+          {"id":"\(unrelatedID)","session_id":"\(otherSessionID)","created_at":"2026-12-04T20:00:00Z",
+           "shot_key":"b1|east|roofline|1","is_guided":true},
+          {"id":"\(draftShotID)","session_id":"\(draftID)","created_at":"2026-12-04T21:00:00Z",
+           "shot_key":"b1|north|overview|3","is_guided":true}
+        ]
+        """.utf8))
+
+        let selected = try XCTUnwrap(AppState.canonicalGuidedRemoteShotIDs(
+            rows,
+            preferredBaselineSessionID: baselineID,
+            completedFollowUpSessionIDs: [completedFollowUpID]
+        ))
+        XCTAssertEqual(selected, [originalID, secondID, thirdID])
+        XCTAssertFalse(selected.contains(unrelatedID))
+        XCTAssertFalse(selected.contains(draftShotID))
+    }
+
     func testCanonicalRemoteGuidedSlotsPreserveOriginalAcrossReclassifications() throws {
         let baselineID = UUID()
         let followUpID = UUID()

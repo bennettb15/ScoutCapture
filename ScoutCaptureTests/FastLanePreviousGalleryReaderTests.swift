@@ -91,4 +91,44 @@ final class FastLanePreviousGalleryReaderTests: XCTestCase {
         XCTAssertEqual(result.hydrationRequests.first?.shotID, activeIssue.shotID)
         XCTAssertEqual(result.hydrationRequests.first?.relativePath, "Originals/\(missingID.uuidString).jpg")
     }
+
+    func testFollowUpPreviousGalleryKeepsNewGuidedAnglesWithoutCurrentCaptureIDs() throws {
+        let (root, store, base) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let context = ActiveCaptureContext(
+            sessionID: base.sessionID, propertyID: base.propertyID, orgID: base.orgID,
+            sessionType: .fullDocumentation, fullDocumentationMode: .followUp,
+            ownerUserID: base.ownerUserID, ownerEmail: nil,
+            ownerDeviceID: "test-device", createdAt: Date(), status: .draft, statusReason: nil
+        )
+        let session = try store.upsertSession(Session(
+            propertyID: context.propertyID,
+            sessionType: .fullDocumentation,
+            fullDocumentationMode: .followUp,
+            status: .completed,
+            isSealed: true
+        ))
+        try store.ensureSessionMetadata(for: session)
+        let firstID = UUID()
+        let secondID = UUID()
+        let first = shot(
+            id: firstID, context: context, session: session, date: Date(timeIntervalSinceReferenceDate: 10),
+            filename: "\(firstID.uuidString).jpg", guided: true
+        )
+        let second = shot(
+            id: secondID, context: context, session: session, date: Date(timeIntervalSinceReferenceDate: 20),
+            filename: "\(secondID.uuidString).jpg", angle: 2, guided: true
+        )
+        var metadata = try store.loadSessionMetadata(propertyID: context.propertyID, sessionID: session.id)
+        metadata.shots = [first, second]
+        try store.saveSessionMetadataAtomically(
+            propertyID: context.propertyID, sessionID: session.id, metadata: metadata
+        )
+
+        let result = LocalFastLanePreviousGalleryReader(localStore: store).load(
+            context: context, session: session, observations: [], activeGuidedShotIDs: []
+        )
+        XCTAssertEqual(result.items.map { $0.shot.shotID }, [firstID, secondID])
+        XCTAssertEqual(Set(result.hydrationRequests.map(\.shotID)), [firstID, secondID])
+    }
 }
