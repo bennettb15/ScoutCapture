@@ -96,6 +96,16 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return jsonResponse(405, { ok: false, error: "method_not_allowed" });
   }
 
+  const backendTarget = env("REPORT_WORKER_BACKEND_TARGET", "dev2").toLowerCase();
+  const expectedBackendURL = backendTarget === "dev2"
+    ? "https://crcylkfymmbtlmnomjwd.supabase.co"
+    : backendTarget === "live"
+      ? "https://chlvazmtucoszicehtnm.supabase.co"
+      : "";
+  if (!expectedBackendURL || env("SUPABASE_URL").replace(/\/$/, "") !== expectedBackendURL) {
+    return reject(500, "report_backend_target_mismatch");
+  }
+
   let payload: DatabaseWebhookPayload;
   try { payload = await request.json(); }
   catch { return jsonResponse(400, { ok: false, error: "invalid_json" }); }
@@ -124,11 +134,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!(await check.json()).length) return reject(404, "request_not_found");
     const token = env("GITHUB_REPORT_WORKER_TOKEN");
     if (!token) return reject(500, "missing_github_token");
-    const inputs = reviewed
+    const inputs: Record<string, string> = reviewed
       ? { reviewed_report_request_id: id, trigger_source: 'on_demand_reviewed_report' }
       : followUp
         ? { follow_up_property_request_id: id, trigger_source: 'on_demand_follow_up_property' }
         : { tenant_comparison_request_id: id, trigger_source: 'on_demand_tenant_comparison' };
+    inputs.backend_target = backendTarget;
     const response = await fetch(`https://api.github.com/repos/${env('GITHUB_REPOSITORY', DEFAULT_REPOSITORY)}/actions/workflows/${env('GITHUB_REPORT_WORKER_WORKFLOW', DEFAULT_WORKFLOW)}/dispatches`, {
       method: 'POST', headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-github-api-version': '2022-11-28', 'user-agent': 'scoutcapture-report-package-dispatch' },
       body: JSON.stringify({ ref: env('GITHUB_REPORT_WORKER_REF', DEFAULT_REF), inputs }),
@@ -196,6 +207,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       inputs: {
         session_id: sessionId,
         snapshot_id: snapshotId,
+        backend_target: backendTarget,
         trigger_source: "supabase_session_snapshot_insert",
       },
     }),
