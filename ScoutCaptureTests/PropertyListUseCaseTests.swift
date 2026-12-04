@@ -44,6 +44,28 @@ final class PropertyListUseCaseTests: XCTestCase {
         XCTAssertTrue(scoped.isEmpty)
     }
 
+    func testIncompleteLegacyAddressDoesNotHideOrganizationProperties() async throws {
+        let orgID = UUID()
+        let complete = record(organizationID: orgID)
+        let legacy = PropertyListRecord(
+            id: UUID(), orgID: orgID, folderID: nil, captureProfile: nil,
+            clientName: nil, clientEmail: nil, clientPhone: nil,
+            name: "Sample Property", addressLine1: "", city: "",
+            state: "", postalCode: "", baselineSessionID: nil,
+            isArchived: false, deletedAt: nil,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedBy: nil, revision: 1
+        )
+        let useCase = PropertyListUseCase(
+            repository: InMemoryPropertyListRepository(records: [complete, legacy])
+        )
+        let loaded = try await useCase.load(
+            organizationID: orgID, localCacheCount: 0, propertyScoped: false
+        )
+        XCTAssertEqual(Set(loaded.map(\.id)), Set([complete.id, legacy.id]))
+    }
+
     func testRejectsCrossOrganizationRecord() async throws {
         let orgID = UUID()
         let property = record(organizationID: UUID())

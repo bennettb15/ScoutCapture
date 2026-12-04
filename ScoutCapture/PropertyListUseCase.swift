@@ -8,10 +8,6 @@ enum RemotePropertyFetchError: LocalizedError {
     case orgScopeMismatch(expected: UUID, actual: UUID, propertyID: UUID)
     case duplicatePropertyID(UUID)
     case invalidPropertyName(UUID)
-    case invalidAddressLine1(UUID)
-    case invalidCity(UUID)
-    case invalidState(UUID)
-    case invalidPostalCode(UUID)
     case invalidUpdatedAt(UUID)
     case invalidCreatedAt(UUID)
     case missingLocalCreatedAtFallback(UUID)
@@ -32,14 +28,6 @@ enum RemotePropertyFetchError: LocalizedError {
             return "Rejected remote property response because duplicate property ID \(propertyID.uuidString) was detected."
         case let .invalidPropertyName(propertyID):
             return "Rejected remote property \(propertyID.uuidString) because name was empty."
-        case let .invalidAddressLine1(propertyID):
-            return "Rejected remote property \(propertyID.uuidString) because address_line1 was empty."
-        case let .invalidCity(propertyID):
-            return "Rejected remote property \(propertyID.uuidString) because city was empty."
-        case let .invalidState(propertyID):
-            return "Rejected remote property \(propertyID.uuidString) because state was empty."
-        case let .invalidPostalCode(propertyID):
-            return "Rejected remote property \(propertyID.uuidString) because postal_code was empty."
         case let .invalidUpdatedAt(propertyID):
             return "Rejected remote property \(propertyID.uuidString) because updated_at was invalid or unexpected."
         case let .invalidCreatedAt(propertyID):
@@ -99,24 +87,8 @@ struct PropertyListUseCase {
         var seenIDs = Set<UUID>()
         for record in records {
             let trimmedName = record.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedAddressLine1 = record.addressLine1.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedCity = record.city.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedState = record.state.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedPostalCode = record.postalCode.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedName.isEmpty else {
                 throw RemotePropertyFetchError.invalidPropertyName(record.id)
-            }
-            guard !trimmedAddressLine1.isEmpty else {
-                throw RemotePropertyFetchError.invalidAddressLine1(record.id)
-            }
-            guard !trimmedCity.isEmpty else {
-                throw RemotePropertyFetchError.invalidCity(record.id)
-            }
-            guard !trimmedState.isEmpty else {
-                throw RemotePropertyFetchError.invalidState(record.id)
-            }
-            guard !trimmedPostalCode.isEmpty else {
-                throw RemotePropertyFetchError.invalidPostalCode(record.id)
             }
             guard record.orgID == activeOrganizationID else {
                 throw RemotePropertyFetchError.orgScopeMismatch(

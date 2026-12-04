@@ -47,10 +47,10 @@ struct SupabasePropertyRow: Decodable {
     let clientEmail: String?
     let clientPhone: String?
     let name: String
-    let addressLine1: String
-    let city: String
-    let state: String
-    let postalCode: String
+    let addressLine1: String?
+    let city: String?
+    let state: String?
+    let postalCode: String?
     let baselineSessionID: UUID?
     let isArchived: Bool
     let deletedAt: Date?
@@ -91,10 +91,10 @@ struct SupabasePropertyRow: Decodable {
             clientEmail: clientEmail,
             clientPhone: clientPhone,
             name: name,
-            addressLine1: addressLine1,
-            city: city,
-            state: state,
-            postalCode: postalCode,
+            addressLine1: addressLine1 ?? "",
+            city: city ?? "",
+            state: state ?? "",
+            postalCode: postalCode ?? "",
             baselineSessionID: baselineSessionID,
             isArchived: isArchived,
             deletedAt: deletedAt,

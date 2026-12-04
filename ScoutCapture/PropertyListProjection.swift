@@ -19,7 +19,15 @@ struct PropertyListProjection {
             let trimmedState = record.state.trimmingCharacters(in: .whitespacesAndNewlines)
             let trimmedPostalCode = record.postalCode.trimmingCharacters(in: .whitespacesAndNewlines)
             let createdAt = try resolvedRemotePropertyCreatedAt(for: record)
-            let address = "\(trimmedAddressLine1), \(trimmedCity), \(trimmedState) \(trimmedPostalCode)"
+            let locality = [trimmedCity, trimmedState]
+                .filter { !$0.isEmpty }
+                .joined(separator: ", ")
+            let localityWithPostalCode = [locality, trimmedPostalCode]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            let address = [trimmedAddressLine1, localityWithPostalCode]
+                .filter { !$0.isEmpty }
+                .joined(separator: ", ")
             return Property(
                 id: record.id,
                 orgId: record.orgID,

@@ -14,6 +14,26 @@ final class PropertyListProjectionTests: XCTestCase {
         )
     }
 
+    func testProjectionShowsLegacyPropertyWithoutAddress() throws {
+        let orgID = UUID()
+        let legacy = PropertyListRecord(
+            id: UUID(), orgID: orgID, folderID: nil, captureProfile: nil,
+            clientName: nil, clientEmail: nil, clientPhone: nil,
+            name: "Sample Property", addressLine1: "", city: "",
+            state: "", postalCode: "", baselineSessionID: nil,
+            isArchived: false, deletedAt: nil,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedBy: nil, revision: 1
+        )
+        let projection = PropertyListProjection(allProperties: [], visibleProperties: [])
+        let result = try projection.project(
+            validatedRecords: [legacy], requestedOrganizationID: orgID
+        )
+        XCTAssertEqual(result.properties.map(\.id), [legacy.id])
+        XCTAssertEqual(result.properties.first?.address, "")
+    }
+
     func testProjectionUsesLocalCreatedDateAndHasStableFingerprintAcrossInputOrder() throws {
         let orgID = UUID()
         let firstID = UUID(), secondID = UUID()

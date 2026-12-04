@@ -45,6 +45,35 @@ final class PropertyListRepositoryTests: XCTestCase {
     }
 
     @MainActor
+    func testDecodesLegacyPropertyWithNullAddressFields() throws {
+        let propertyID = UUID()
+        let organizationID = UUID()
+        let json = """
+        {
+          "id": "\(propertyID.uuidString)",
+          "org_id": "\(organizationID.uuidString)",
+          "name": "Sample Property",
+          "address_line1": null,
+          "city": null,
+          "state": null,
+          "postal_code": null,
+          "is_archived": false,
+          "created_at": "2023-11-14T22:13:20Z",
+          "updated_at": "2023-11-14T22:13:20Z"
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let record = try decoder.decode(SupabasePropertyRow.self, from: Data(json.utf8))
+            .propertyListRecord
+        XCTAssertEqual(record.id, propertyID)
+        XCTAssertEqual(record.addressLine1, "")
+        XCTAssertEqual(record.city, "")
+        XCTAssertEqual(record.state, "")
+        XCTAssertEqual(record.postalCode, "")
+    }
+
+    @MainActor
     func testInjectedRepositoryServesPropertyListWithoutSupabaseClient() async throws {
         let organizationID = UUID()
         let otherOrganizationID = UUID()
