@@ -13970,6 +13970,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @State private var capturedCount: Int = 0
     @State private var fastLaneCaptureProfileHistoryLocked: Bool = false
     @State private var captureErrorMessage: String?
+    @State private var captureWarningText: String?
+    @State private var captureWarningToken: Int = 0
     @State private var lastCapture: FastRuntimePreviewCaptureTiming?
     @State private var fastStorageRoot: URL?
     @State private var isRunningCompleteDryRun: Bool = false
@@ -15378,6 +15380,22 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             }
         }
 
+        if let captureWarningText {
+            Text(captureWarningText)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color.black.opacity(0.65))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+                .allowsHitTesting(false)
+                .zIndex(25)
+        }
+
         if let captureErrorMessage {
             Text(captureErrorMessage)
                 .font(.system(size: 14, weight: .medium))
@@ -15959,6 +15977,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         guard canUseFastShutter else { return }
         let shutterTappedAt = Date()
         captureErrorMessage = nil
+        captureWarningText = nil
         isSavingFastCapture = true
         captureFlashVisible = true
         shutterHaptic.impactOccurred()
@@ -16126,7 +16145,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                                     angleIndex: max(1, fastMetadataContext.angleIndex)
                                 )
                             }
-                            captureErrorMessage = saveResult.errorMessage
+                            captureErrorMessage = nil
                             fastLaneUnarmedMetadataSnapshot = nil
                             fastLaneCaptureIntent = .free
                             clearFastLaneArmedReferenceState()
@@ -16170,6 +16189,9 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                                 showFastLaneSideControlToast("Guided photo flagged as an active issue")
                             } else if let feedback = fastLanePostCaptureFeedback(for: completedIntent) {
                                 showFastLaneSideControlToast(feedback)
+                            }
+                            if let warning = saveResult.errorMessage {
+                                showTransientCaptureWarning(warning)
                             }
                         } else {
                             captureErrorMessage = saveResult.errorMessage ?? "Capture save failed."
@@ -18185,6 +18207,16 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         showFastLaneSideControlToast(observation.fieldResolutionToast)
     }
 
+    private func showTransientCaptureWarning(_ text: String) {
+        captureWarningToken += 1
+        let token = captureWarningToken
+        captureWarningText = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            guard token == captureWarningToken else { return }
+            captureWarningText = nil
+        }
+    }
+
     private func showFastLaneSideControlToast(_ text: String, duration: TimeInterval = 1.8) {
         fastLaneSideControlToastToken += 1
         let token = fastLaneSideControlToastToken
@@ -18661,6 +18693,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         guard canRunProductionComplete else { return }
         productionCompleteState = .validating
         captureErrorMessage = nil
+        captureWarningText = nil
         let completionService = completionServiceFactory(appState)
         let completionRoot = fastStorageRoot ?? prototypeResult.tempStorageRoot
         Task {

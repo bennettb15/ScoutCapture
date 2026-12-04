@@ -40118,7 +40118,7 @@ final class AppState: ObservableObject {
                         success: true,
                         shot: result.shot,
                         storageRoot: result.storageRoot,
-                        errorMessage: "Photo saved on this iPhone, but its Draft lock could not be confirmed. Reconnect before using another device.",
+                        errorMessage: "Photo saved on this device. Draft lock pending; reconnect before switching devices.",
                         timings: result.timings
                     )
                 }
