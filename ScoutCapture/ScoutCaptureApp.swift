@@ -7648,7 +7648,7 @@ private struct DebugQueueDiagnosticSnapshotItem: Identifiable, Equatable {
     let acknowledgementSource: String
     let isAcknowledged: Bool
 
-    nonisolated init(_ item: AppState.OfflineQueueDiagnosticItem) {
+    nonisolated init(_ item: OfflineQueueDiagnosticRecord) {
         id = item.id
         entityType = item.entityType
         entityID = item.entityID.uuidString

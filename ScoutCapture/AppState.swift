@@ -1490,22 +1490,7 @@ final class AppState: ObservableObject {
 
     typealias PropertyOpenFreshnessSnapshot = PropertyFreshnessSnapshot
 
-    struct OfflineQueueDiagnosticItem: Equatable, Identifiable {
-        let id: UUID
-        let entityType: String
-        let entityID: UUID
-        let operation: String
-        let status: String
-        let attemptCount: Int
-        let lastError: String?
-        let lastAttemptAt: Date?
-        let nextAttemptAt: Date?
-        let ageSeconds: TimeInterval?
-        let acknowledgedAt: Date?
-        let acknowledgedReason: String?
-        let acknowledgedClassification: String?
-        let acknowledgementSource: String?
-    }
+    typealias OfflineQueueDiagnosticItem = OfflineQueueDiagnosticRecord
 
     typealias QueueDebtClassification = OfflineQueueDebtClassification
 
