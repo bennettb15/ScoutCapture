@@ -1919,41 +1919,8 @@ struct GuidedChecklistRow: View {
 }
 
 struct ActiveIssuesSheet: View {
-    enum Mode {
-        case activeIssues
-        case resolutionRequired
-
-        var title: String {
-            switch self {
-            case .activeIssues:
-                return "Active Issues"
-            case .resolutionRequired:
-                return "Resolution Required"
-            }
-        }
-
-        var emptyIcon: String {
-            switch self {
-            case .activeIssues:
-                return "flag.slash"
-            case .resolutionRequired:
-                return "checkmark.circle"
-            }
-        }
-
-        var emptyText: String {
-            switch self {
-            case .activeIssues:
-                return "No active issues"
-            case .resolutionRequired:
-                return "No resolution required"
-            }
-        }
-    }
-
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.checklistAreaPreferenceStore) private var areaPreferenceStore
-    let mode: Mode
     let observations: [Observation]
     let isHydrating: Bool
     let currentSessionID: UUID?
@@ -1979,13 +1946,11 @@ struct ActiveIssuesSheet: View {
     let onSelectIssue: (Observation) -> Void
     let onRetakeIssue: (Observation) -> Void
     let onReclassifyIssue: (Observation, String, String, String) -> Void
-    var onReopenIssue: ((Observation) -> Void)? = nil
     let notesService: any IssueNotesServing
     @State private var lastValidOrientation: UIDeviceOrientation = .portrait
     @State private var reclassifyTargetObservation: Observation? = nil
     @State private var historyTargetObservation: Observation? = nil
     @State private var portalNotesTargetObservation: Observation? = nil
-    @State private var reopenConfirmationTargetObservation: Observation? = nil
     @State private var portalNoteCountByIssueID: [UUID: Int] = [:]
     @State private var flaggedViewerState: FlaggedViewerState? = nil
     @State private var inlineToastText: String? = nil
@@ -2027,7 +1992,6 @@ struct ActiveIssuesSheet: View {
     }
 
     private var orderedObservations: [Observation] {
-        guard mode == .activeIssues else { return observations }
         return observations.enumerated().map { index, observation in
             let captured = currentSessionID != nil &&
                 (observation.resolvedInSessionID == currentSessionID || canRetakeObservation(observation))
@@ -2067,7 +2031,7 @@ struct ActiveIssuesSheet: View {
             let h = geo.size.height
             let contentW = isLandscape ? h : w
             let contentH = isLandscape ? w : h
-            let visibleIssues = mode == .activeIssues && selectedArea != .all
+            let visibleIssues = selectedArea != .all
                 ? orderedObservations.filter { ChecklistArea.forElevation($0.targetElevation) == selectedArea }
                 : orderedObservations
 
@@ -2088,10 +2052,10 @@ struct ActiveIssuesSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if observations.isEmpty {
                         VStack(spacing: 10) {
-                            Image(systemName: mode.emptyIcon)
+                            Image(systemName: "flag.slash")
                                 .font(.system(size: 28, weight: .medium))
                                 .foregroundColor(.secondary)
-                            Text(mode.emptyText)
+                            Text("No active issues")
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundColor(.secondary)
                         }
@@ -2111,7 +2075,6 @@ struct ActiveIssuesSheet: View {
                                 resolvedThumbnailPath: resolvedThumbnailPathByID[observation.id],
                                 angleIndex: observation.targetAngleIndex ?? angleIndexByIssueID[observation.id],
                                 tradeOptions: tradeOptions,
-                                mode: mode,
                                 cache: cache,
                                 thumbnailAvailabilityRequester: thumbnailAvailabilityRequester,
                                 portalNoteCount: portalNoteCountByIssueID[observation.id, default: 0],
@@ -2141,9 +2104,6 @@ struct ActiveIssuesSheet: View {
                                 },
                                 onTapReclassify: {
                                     reclassifyTargetObservation = observation
-                                },
-                                onTapReopen: {
-                                    reopenConfirmationTargetObservation = observation
                                 },
                                 onTapHistory: {
                                     historyTargetObservation = observation
@@ -2177,7 +2137,7 @@ struct ActiveIssuesSheet: View {
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
                     ZStack {
-                        Text(mode.title)
+                        Text("Active Issues")
                             .font(.system(size: 18, weight: .medium))
                             .foregroundColor(theme.label)
                             .minimumScaleFactor(0.75)
@@ -2205,11 +2165,9 @@ struct ActiveIssuesSheet: View {
                     .padding(.horizontal, 14)
                     .padding(.top, 14)
                     .padding(.bottom, 4)
-                    if mode == .activeIssues {
-                        ChecklistAreaFilter(selection: selectedArea, remainingCounts: issueRemainingCounts) { area in
-                            selectedArea = area
-                            area.save(for: "flagged", sessionID: currentSessionID, store: areaPreferenceStore)
-                        }
+                    ChecklistAreaFilter(selection: selectedArea, remainingCounts: issueRemainingCounts) { area in
+                        selectedArea = area
+                        area.save(for: "flagged", sessionID: currentSessionID, store: areaPreferenceStore)
                     }
                     }
                 }
@@ -2250,21 +2208,6 @@ struct ActiveIssuesSheet: View {
                             Task { await refreshPortalNoteCounts() }
                         }
                     )
-                }
-                .alert("Reopen Issue?", isPresented: reopenConfirmationBinding) {
-                    Button("Cancel", role: .cancel) {
-                        reopenConfirmationTargetObservation = nil
-                    }
-                    Button("Reopen") {
-                        guard let target = reopenConfirmationTargetObservation else { return }
-                        reopenConfirmationTargetObservation = nil
-                        closeImmediately()
-                        DispatchQueue.main.async {
-                            onReopenIssue?(target)
-                        }
-                    }
-                } message: {
-                    Text("This will move the item back to Active Issues.")
                 }
                 .overlay(alignment: .top) {
                     if let inlineToastText {
@@ -2320,17 +2263,6 @@ struct ActiveIssuesSheet: View {
                 viewerToken: state.viewerToken
             )
         }
-    }
-
-    private var reopenConfirmationBinding: Binding<Bool> {
-        Binding(
-            get: { reopenConfirmationTargetObservation != nil },
-            set: { isPresented in
-                if !isPresented {
-                    reopenConfirmationTargetObservation = nil
-                }
-            }
-        )
     }
 
     private func issuePhotoContext(for observation: Observation) -> IssuePhotoContext {
@@ -2814,7 +2746,6 @@ struct ActiveIssuesSheet: View {
         let resolvedThumbnailPath: String?
         let angleIndex: Int?
         let tradeOptions: [String]
-        let mode: ActiveIssuesSheet.Mode
         let cache: AssetImageCache
         let thumbnailAvailabilityRequester: any CameraThumbnailAvailabilityRequesting
         let portalNoteCount: Int
@@ -2829,7 +2760,6 @@ struct ActiveIssuesSheet: View {
         let onTapViewReferenceImage: () -> Void
         let onTapViewCapturedImage: () -> Void
         let onTapReclassify: () -> Void
-        let onTapReopen: () -> Void
         let onTapHistory: () -> Void
         let onTapPortalNotes: () -> Void
 
@@ -3010,14 +2940,7 @@ struct ActiveIssuesSheet: View {
 
                 Spacer(minLength: 0)
 
-                if mode == .resolutionRequired {
-                    VStack(spacing: 6) {
-                        portalNotesButton
-                        reopenButton
-                    }
-                } else {
-                    portalNotesButton
-                }
+                portalNotesButton
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -3033,7 +2956,7 @@ struct ActiveIssuesSheet: View {
             .onTapGesture {
                 guard observation.status == .active || observation.status == .resolutionRequired else { return }
                 guard !isSelectionDisabled else { return }
-                guard mode == .resolutionRequired || !canRetake else { return }
+                guard !canRetake else { return }
                 onTapRow()
             }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -3051,24 +2974,9 @@ struct ActiveIssuesSheet: View {
                 }
                 .tint(.mint)
 
-                if mode == .resolutionRequired {
-                    Button {
-                        onTapReopen()
-                    } label: {
-                        Label("Reopen as Active", systemImage: "arrow.uturn.backward")
-                    }
-                    .tint(.orange)
-                }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if mode == .resolutionRequired, !isSelectionDisabled {
-                    Button {
-                        onTapRow()
-                    } label: {
-                        Label("Capture Resolution Photo", systemImage: "camera")
-                    }
-                    .tint(.green)
-                } else if canRetake {
+                if canRetake {
                     Button {
                         onTapRetake()
                     } label: {
@@ -3121,20 +3029,6 @@ struct ActiveIssuesSheet: View {
                 thumbnail = nil
                 loadThumbnailIfNeeded()
             }
-        }
-
-        private var reopenButton: some View {
-            Button(action: onTapReopen) {
-                Text("Reopen")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.orange)
-                    .lineLimit(1)
-                    .padding(.horizontal, 9)
-                    .frame(height: 28)
-                    .background(Color.orange.opacity(0.13))
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
         }
 
         private var portalNotesButton: some View {

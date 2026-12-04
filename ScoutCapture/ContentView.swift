@@ -63,7 +63,6 @@ struct ContentView: View {
     @State private var showNotSavedToast: Bool = false
     @State private var notSavedToastReason: String = "Write"
     @State private var showNoFlaggedIssuesToast: Bool = false
-    @State private var showResolutionModeToast: Bool = false
     @State private var showFlaggedActionToast: Bool = false
     @State private var flaggedActionToastText: String = ""
     @State private var flaggedActionToastToken: Int = 0
@@ -93,9 +92,7 @@ struct ContentView: View {
     @State private var armedIssueTradeManuallyChanged: Bool = false
     @State private var selectedPriority: String = ""
     @State private var showActiveIssuesSheet: Bool = false
-    @State private var showResolutionRequiredSheet: Bool = false
     @State private var activeIssuesSheetHydrating: Bool = false
-    @State private var resolutionRequiredSheetHydrating: Bool = false
     @State private var activeObservations: [Observation] = []
     @State private var resolutionRequiredObservations: [Observation] = []
     @State private var activeSessionShotIDs: Set<UUID> = []
@@ -152,10 +149,6 @@ struct ContentView: View {
     @State private var pendingFlaggedDecisionShot: Shot? = nil
     @State private var pendingFlaggedDecisionPhotoRef: String? = nil
     @State private var showFlaggedActionPrimaryChoice: Bool = false
-    @State private var resolutionTargetObservation: Observation? = nil
-    @State private var resolutionCapturedShot: Shot? = nil
-    @State private var resolutionCapturedPhotoRef: String? = nil
-    @State private var resolutionCapturedImage: UIImage? = nil
     
     // Custom centered overlays for rotated dropdowns (used in landscape-with-portrait-lock UI)
     @State private var showLandscapeBuildingMenu: Bool = false
@@ -291,7 +284,6 @@ struct ContentView: View {
     private enum CaptureIntent {
         case guided(UUID)
         case flagged(UUID)
-        case resolution(UUID)
         case retake(UUID)
         case free
     }
@@ -447,8 +439,6 @@ struct ContentView: View {
             return "guided"
         case .flagged:
             return "flagged"
-        case .resolution:
-            return "resolution"
         case .retake:
             return "retake"
         case .free:
@@ -1634,7 +1624,7 @@ struct ContentView: View {
     }
 
     private var isCaptureTargetArmed: Bool {
-        armedGuidedShotID != nil || armedUpdateObservationID != nil || resolutionTargetObservation != nil
+        armedGuidedShotID != nil || armedUpdateObservationID != nil
     }
 
     private var isMetadataFilterAvailable: Bool {
@@ -2268,19 +2258,11 @@ struct ContentView: View {
         if showActiveIssuesSheet {
             activeIssuesSheetHydrating = true
         }
-        if showResolutionRequiredSheet {
-            resolutionRequiredSheetHydrating = true
-        }
         let item = DispatchWorkItem {
-            guard showActiveIssuesSheet || showResolutionRequiredSheet else { return }
+            guard showActiveIssuesSheet else { return }
             ensureReferenceResolutionReady()
             refreshActiveIssues()
-            if showActiveIssuesSheet {
-                activeIssuesSheetHydrating = false
-            }
-            if showResolutionRequiredSheet {
-                resolutionRequiredSheetHydrating = false
-            }
+            activeIssuesSheetHydrating = false
         }
         activeIssuesOpenRefreshWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: item)
@@ -2291,13 +2273,6 @@ struct ContentView: View {
         activeIssuesOpenRefreshWorkItem = nil
         activeIssuesSheetHydrating = false
         showActiveIssuesSheet = false
-    }
-
-    private func dismissResolutionRequiredSheet() {
-        activeIssuesOpenRefreshWorkItem?.cancel()
-        activeIssuesOpenRefreshWorkItem = nil
-        resolutionRequiredSheetHydrating = false
-        showResolutionRequiredSheet = false
     }
 
     private func presentActiveIssuesOrToast(hasIssuesBadge: Bool) {
@@ -2427,9 +2402,6 @@ struct ContentView: View {
             .fullScreenCover(isPresented: $showActiveIssuesSheet) {
                 activeIssuesSheetView
             }
-            .fullScreenCover(isPresented: $showResolutionRequiredSheet) {
-                resolutionRequiredSheetView
-            }
             .fullScreenCover(isPresented: $showGuidedChecklist) {
                 guidedChecklistSheetView
             }
@@ -2510,7 +2482,7 @@ struct ContentView: View {
                     },
                     onSave: { newValue in
                         let reason = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if let issue = flaggedActionTargetObservation ?? resolutionTargetObservation,
+                        if let issue = flaggedActionTargetObservation,
                            let captureTarget = appState.activeCaptureTarget() {
                             let flagStore: any FlagDetailPersisting = appState
                             guard flagStore.saveFlagReason(
@@ -2527,9 +2499,6 @@ struct ContentView: View {
                             )
                             if flaggedActionTargetObservation?.id == issue.id {
                                 flaggedActionTargetObservation = updated
-                            }
-                            if resolutionTargetObservation?.id == issue.id {
-                                resolutionTargetObservation = updated
                             }
                         }
                         detailNote = reason
@@ -2821,7 +2790,6 @@ struct ContentView: View {
 
     private var activeIssuesSheetView: some View {
         ActiveIssuesSheet(
-            mode: .activeIssues,
             observations: activeObservations,
             isHydrating: activeIssuesSheetHydrating,
             currentSessionID: appState.selectedCaptureRuntimeContext?.sessionID,
@@ -2854,52 +2822,6 @@ struct ContentView: View {
                     elevation: elevation,
                     detailType: detailType
                 )
-            },
-            notesService: AppStateIssueNotesService(
-                appState: appState,
-                propertyID: { appState.selectedPropertyID }
-            )
-        )
-    }
-
-    private var resolutionRequiredSheetView: some View {
-        ActiveIssuesSheet(
-            mode: .resolutionRequired,
-            observations: resolutionRequiredObservations,
-            isHydrating: resolutionRequiredSheetHydrating,
-            currentSessionID: appState.selectedCaptureRuntimeContext?.sessionID,
-            sessionShotIDs: activeSessionShotIDs,
-            uploadStatesByShotID: activeSessionMediaUploadStatesByShotID,
-            resolvedThumbnailPathByID: flaggedResolvedThumbnailPathByID,
-            referencePathByID: flaggedReferencePathByID,
-            angleIndexByIssueID: flaggedAngleIndexByID,
-            allowReferenceFallback: shouldAllowChecklistReferenceFallback,
-            captureProfile: captureProfile,
-            tradeOptions: tradeOptions,
-            buildingOptions: $buildingOptions,
-            detailTypesModel: detailTypesModel,
-            buildingCodeForOption: buildingCode(from:),
-            buildingDisplayNameForOption: buildingDisplayName(for:),
-            cache: imageCache,
-            onClose: {
-                dismissResolutionRequiredSheet()
-            },
-            onSelectIssue: { observation in
-                beginResolutionRequiredCapture(observation)
-            },
-            onRetakeIssue: { observation in
-                beginResolutionRequiredCapture(observation)
-            },
-            onReclassifyIssue: { observation, building, elevation, detailType in
-                reclassifyObservation(
-                    observation,
-                    building: building,
-                    elevation: elevation,
-                    detailType: detailType
-                )
-            },
-            onReopenIssue: { observation in
-                reopenResolutionRequiredIssue(observation)
             },
             notesService: AppStateIssueNotesService(
                 appState: appState,
@@ -3212,7 +3134,7 @@ struct ContentView: View {
                     y: 0
                 )
             let armedTrade = Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions)
-            if (isDetailNoteEnabledForCapture || armedUpdateObservationID != nil || resolutionTargetObservation != nil),
+            if (isDetailNoteEnabledForCapture || armedUpdateObservationID != nil),
                !armedTrade.isEmpty {
                 separatorToken()
                 Text(armedTrade)
@@ -4070,7 +3992,6 @@ struct ContentView: View {
 
             if hasDetailNote &&
                 armedUpdateObservationID == nil &&
-                resolutionTargetObservation == nil &&
                 !showFlaggedActionPrimaryChoice {
                 let isLandscape = (lastValidDeviceOrientation == .landscapeLeft || lastValidDeviceOrientation == .landscapeRight)
 
@@ -4227,25 +4148,6 @@ struct ContentView: View {
                 }
             }
 
-            if showResolutionModeToast {
-                Text("Resolution mode active. Capture a resolution photo.")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(Color.black.opacity(0.55))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .padding(.top, usesLandscapeChrome ? 44 : 0)
-                    .rotationEffect(bottomGlyphRotationAngle)
-                    .allowsHitTesting(false)
-                    .zIndex(25)
-            }
-
             if showFlaggedActionPrimaryChoice {
                 Color.black.opacity(0.62)
                     .frame(width: w, height: previewH)
@@ -4296,52 +4198,6 @@ struct ContentView: View {
                     .zIndex(98)
             }
 
-            if let freezeFrame = resolutionCapturedImage {
-                Color.black.opacity(0.82)
-                    .frame(width: w, height: previewH)
-                    .zIndex(100)
-
-                Image(uiImage: freezeFrame)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: w, height: previewH)
-                    .clipped()
-                    .zIndex(101)
-
-                VStack(spacing: 12) {
-                    Text("Confirm Resolution Photo")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-
-                    HStack(spacing: 10) {
-                        postCapturePreviewActionButton(
-                            "Retake",
-                            fill: Color.white.opacity(0.12),
-                            stroke: Color.white.opacity(0.22),
-                            action: resetResolutionCapturePreview
-                        )
-
-                        postCapturePreviewActionButton(
-                            "Confirm",
-                            fill: Color.green,
-                            stroke: Color.green.opacity(0.85),
-                            action: confirmResolution
-                        )
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 18)
-                .background(Color.black.opacity(0.72))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 28)
-                .rotationEffect(bottomGlyphRotationAngle)
-                .zIndex(102)
-            }
 
         }
         .clipped()
@@ -5276,7 +5132,7 @@ extension ContentView {
             return trimmed.isEmpty ? nil : trimmed
         }
 
-        guard let issueID = armedUpdateObservationID ?? resolutionTargetObservation?.id,
+        guard let issueID = armedUpdateObservationID,
               let propertyID = appState.selectedPropertyID,
               let observation = IssueViewerObservationUseCase(reader: appState).find(
                 propertyID: propertyID,
@@ -5303,7 +5159,7 @@ extension ContentView {
                 detailType: guided.detailType
             )
         }
-        if let issueID = armedUpdateObservationID ?? resolutionTargetObservation?.id,
+        if let issueID = armedUpdateObservationID,
            let propertyID = appState.selectedPropertyID,
            let observation = IssueViewerObservationUseCase(reader: appState).find(
                propertyID: propertyID,
@@ -5322,7 +5178,7 @@ extension ContentView {
         guard let localID = armedReferenceImageLocalIdentifier(isCaptured: isCaptured) else { return }
         var metadataPropertyID: UUID? = appState.selectedPropertyID
         var metadataSessionID: UUID? = appState.currentSession?.id
-        if let issueID = armedUpdateObservationID ?? resolutionTargetObservation?.id,
+        if let issueID = armedUpdateObservationID,
            let propertyID = appState.selectedPropertyID,
            let observation = IssueViewerObservationUseCase(reader: appState).find(
                propertyID: propertyID,
@@ -5934,7 +5790,7 @@ extension ContentView {
         let noteAtCapture = detailNote.trimmingCharacters(in: .whitespacesAndNewlines)
         let isFlaggedCaptureIntent: Bool = {
             switch currentCaptureIntent {
-            case .flagged, .resolution:
+            case .flagged:
                 return true
             case .retake:
                 return armedUpdateObservationID != nil
@@ -5972,7 +5828,7 @@ extension ContentView {
         }()
         let armedFlaggedIDAtCapture: UUID? = {
             switch captureIntent {
-            case .flagged(let flaggedID), .resolution(let flaggedID):
+            case .flagged(let flaggedID):
                 return flaggedID
             case .retake:
                 return armedUpdateObservationID
@@ -6138,7 +5994,7 @@ extension ContentView {
                         }()
                         let shouldApplyFlaggedRoute: Bool = {
                             switch captureIntent {
-                            case .flagged, .resolution:
+                            case .flagged:
                                 return true
                             case .retake:
                                 return armedFlaggedIDAtCapture != nil
@@ -6157,9 +6013,6 @@ extension ContentView {
                         let didApplyIssueUpdate = shouldApplyFlaggedRoute
                             ? applyArmedIssueCaptureIfNeeded(with: shot)
                             : false
-                        let didQueueResolution = shouldApplyFlaggedRoute && !didApplyIssueUpdate
-                            ? queueResolutionCaptureIfNeeded(with: shot, data: data)
-                            : false
                         var createdObservationID: UUID? = nil
                         if didApplyGuidedShot,
                            armedFlaggedIDAtCapture == nil,
@@ -6172,7 +6025,7 @@ extension ContentView {
                                 historyCaptureKind: wasGuidedRetakeCapture ? .retake : .captured
                             )
                         }
-                        if !didApplyGuidedShot && !didApplyIssueUpdate && !didQueueResolution {
+                        if !didApplyGuidedShot && !didApplyIssueUpdate {
                             if case .free = captureIntent {
                                 if noteAtCapture.isEmpty && !isPunchlistVisitSession {
                                     createGuidedAngleFromCaptureIfNeeded(
@@ -6192,7 +6045,7 @@ extension ContentView {
                             if case .free = captureIntent { return true }
                             return false
                         }())
-                        let captureIsFlagged = didApplyIssueUpdate || didQueueResolution || createdObservationID != nil
+                        let captureIsFlagged = didApplyIssueUpdate || createdObservationID != nil
                         print(
                             "[CaptureRoute] writing shotKey=\(captureShotKey) " +
                             "isGuided=\(captureIsGuided) " +
@@ -6217,7 +6070,7 @@ extension ContentView {
                             flaggedObservationIDAtCapture: armedFlaggedIDAtCapture,
                             isGuidedHint: captureIsGuided,
                             isFlaggedHint: captureIsFlagged,
-                            issueIDHint: createdObservationID ?? flaggedActionTargetObservation?.id ?? resolutionTargetObservation?.id,
+                            issueIDHint: createdObservationID ?? flaggedActionTargetObservation?.id,
                             createdFlaggedObservationID: createdObservationID,
                             priorityAtCapture: capturePriority,
                             capturedExifOrientation: capturedExifOrientationRaw.map(Int.init),
@@ -8206,8 +8059,6 @@ extension ContentView {
     private func clearFlaggedArming() {
         clearPendingFlaggedDecision()
         clearArmedIssueState()
-        resolutionTargetObservation = nil
-        resetResolutionCapturePreview()
         detailNote = ""
         selectedPriority = ""
     }
@@ -8215,11 +8066,8 @@ extension ContentView {
     private func resetSelectionForSwitch() {
         flaggedActionToastToken += 1
         showFlaggedActionToast = false
-        showResolutionModeToast = false
         showArmedReferenceMenu = false
         armedReferenceViewerState = nil
-        resetResolutionCapturePreview()
-        resolutionTargetObservation = nil
         clearPendingFlaggedDecision()
         clearArmedIssueState()
         armedGuidedShotID = nil
@@ -8475,14 +8323,6 @@ extension ContentView {
         }
     }
 
-    private func queueResolutionCaptureIfNeeded(with shot: Shot, data: Data) -> Bool {
-        guard resolutionTargetObservation != nil else { return false }
-        resolutionCapturedShot = shot
-        resolutionCapturedPhotoRef = shot.imageLocalIdentifier
-        resolutionCapturedImage = UIImage(data: data)
-        return true
-    }
-
     private func refreshActiveIssues() {
         guard let propertyID = currentSessionScopedPropertyID else {
             activeObservations = []
@@ -8677,8 +8517,6 @@ extension ContentView {
         armedGuidedShotID = nil
         armedGuidedRetakeShotID = nil
         retakeContext = nil
-        resolutionTargetObservation = nil
-        resetResolutionCapturePreview()
         flaggedActionTargetObservation = observation
         armedIssueNoteText = Self.observationCurrentReasonText(observation) ?? ""
         detailNote = armedIssueNoteText
@@ -8707,161 +8545,6 @@ extension ContentView {
         syncGlyphRotationWithoutAnimation()
     }
 
-    private func beginResolutionRequiredCapture(_ observation: Observation) {
-        enterResolutionMode(observation)
-    }
-
-    private func enterResolutionMode(_ observation: Observation) {
-        dismissActiveIssuesSheet()
-        dismissResolutionRequiredSheet()
-        resetSelectionForSwitch()
-        armedUpdateObservationID = nil
-        flaggedActionTargetObservation = observation
-        resolutionTargetObservation = observation
-        resetResolutionCapturePreview()
-        if let building = observation.building?.trimmingCharacters(in: .whitespacesAndNewlines), !building.isEmpty {
-            selectedBuilding = buildingCode(from: building)
-        }
-        if let targetElevation = observation.targetElevation?.trimmingCharacters(in: .whitespacesAndNewlines), !targetElevation.isEmpty {
-            elevation = targetElevation
-        }
-        if let detail = observation.detailType?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
-            detailTypesModel.setSelected(detail, for: locationMode, profile: captureProfile)
-        }
-        armedIssueNoteText = Self.observationCurrentReasonText(observation) ?? ""
-        detailNote = armedIssueNoteText
-        selectedPriority = Self.flaggedPriorityOrDefault(observation.priority)
-        armIssueScopedTrade(observation.trade ?? latestTradeForIssue(propertyID: observation.propertyID, issueID: observation.id))
-        if let resolvedFlaggedPath = flaggedResolvedThumbnailPathByID[observation.id],
-           !resolvedFlaggedPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            loadGuidedReferenceThumbnail(referencePath: resolvedFlaggedPath, localIdentifier: nil)
-        } else {
-            let sortedShots = observation.shots.sorted { $0.capturedAt < $1.capturedAt }
-            let referenceLocalID = sortedShots.first?.imageLocalIdentifier
-            loadGuidedReferenceThumbnail(referencePath: nil, localIdentifier: referenceLocalID)
-        }
-        showGuidedAlignmentOverlay = false
-        setCaptureIntent(.resolution(observation.id))
-        syncGlyphRotationWithoutAnimation()
-        showResolutionModeToast = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-            showResolutionModeToast = false
-        }
-    }
-
-    private func resetResolutionCapturePreview() {
-        resolutionCapturedShot = nil
-        resolutionCapturedPhotoRef = nil
-        resolutionCapturedImage = nil
-    }
-
-    private func confirmResolution() {
-        guard let target = resolutionTargetObservation else { return }
-        guard let shot = resolutionCapturedShot else { return }
-        guard let captureTarget = appState.activeCaptureTarget() else { return }
-        let propertyID = captureTarget.propertyID
-        let sessionID = captureTarget.sessionID
-
-        do {
-            guard try ResolutionRequiredCaptureUseCase(reader: appState, store: appState).confirm(
-                propertyID: propertyID,
-                issueID: target.id,
-                shot: shot,
-                sessionID: sessionID,
-                photoReference: resolutionCapturedPhotoRef,
-                trade: Self.canonicalTradeLabel(selectedTrade, preferredOptions: tradeOptions)
-            ) != nil else { return }
-
-            resolutionTargetObservation = nil
-            resetResolutionCapturePreview()
-            clearFlaggedArming()
-            currentCaptureIntent = .free
-            showFlaggedActionToastNow("Resolution documented")
-            refreshActiveIssues()
-        } catch {
-            // Keep UI responsive if persistence fails.
-        }
-    }
-
-    private func reopenResolutionRequiredIssue(_ observation: Observation) {
-        guard let captureTarget = appState.activeCaptureTarget() else { return }
-        let propertyID = captureTarget.propertyID
-        let sessionID = captureTarget.sessionID
-        let previousActiveObservations = activeObservations
-        let previousResolutionRequiredObservations = resolutionRequiredObservations
-        let reopenEvent = ObservationHistoryEvent(
-            timestamp: Date(),
-            sessionID: sessionID,
-            kind: .reopened,
-            beforeValue: observation.status.issueStatusValue,
-            afterValue: Observation.Status.active.issueStatusValue,
-            field: "status",
-            shotID: observation.linkedShotID
-        )
-
-        var optimistic = observation
-        optimistic.status = .active
-        optimistic.resolvedInSessionID = nil
-        optimistic.updatedInSessionID = sessionID
-        appendObservationHistoryEvent(reopenEvent, to: &optimistic)
-
-        resolutionRequiredObservations.removeAll { $0.id == observation.id }
-        if let activeIndex = activeObservations.firstIndex(where: { $0.id == observation.id }) {
-            activeObservations[activeIndex] = optimistic
-        } else {
-            activeObservations.append(optimistic)
-        }
-        activeObservations.sort { lhs, rhs in
-            if lhs.createdAt != rhs.createdAt {
-                return lhs.createdAt < rhs.createdAt
-            }
-            if lhs.updatedAt != rhs.updatedAt {
-                return lhs.updatedAt < rhs.updatedAt
-            }
-            return lhs.id.uuidString < rhs.id.uuidString
-        }
-        flaggedReferenceIDs.insert(observation.id)
-        flaggedUpdatedIDsThisSession.remove(observation.id)
-        flaggedPendingCaptureCount = max(0, flaggedReferenceIDs.subtracting(flaggedUpdatedIDsThisSession).count)
-        showFlaggedActionToastNow("Issue reopened")
-
-        let reopenStore = appState.makeObservationReopenStore()
-        let state = appState
-        DispatchQueue.global(qos: .userInitiated).async {
-            let persisted: Observation
-            do {
-                persisted = try reopenStore.reopen(
-                    propertyID: propertyID, sessionID: sessionID,
-                    observationID: observation.id, historyEvent: reopenEvent
-                )
-            } catch {
-                DispatchQueue.main.async {
-                    activeObservations = previousActiveObservations
-                    resolutionRequiredObservations = previousResolutionRequiredObservations
-                    refreshReferenceSetsAndPendingCounts()
-                    showFlaggedActionToastNow("Reopen failed. Try again.")
-                }
-                return
-            }
-
-            if let shotID = persisted.linkedShotID {
-                DispatchQueue.main.async {
-                    let metadataSyncer: any ShotMetadataMutationSyncing = state
-                    metadataSyncer.scheduleShotMetadataMutationSync(
-                        propertyID: propertyID,
-                        sessionID: sessionID,
-                        shotID: shotID,
-                        reason: "flagged_issue_reopened"
-                    )
-                }
-            }
-        }
-    }
-    
-    
-    
-    
-    
     private struct SessionActionsSheet: View {
         @Environment(\.colorScheme) private var colorScheme
         let summary: SessionActionsSummary

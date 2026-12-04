@@ -983,7 +983,7 @@ struct SessionHubView: View {
     private let diagnosticMinimalHomeRows: Bool = true
 
     private enum HubRoute: Hashable {
-        case propertySession(propertyID: UUID, resumeDraft: Bool, initialSessionType: SessionType?)
+        case legacyDraft(propertyID: UUID)
     }
 
     private struct PendingExportFile: Identifiable {
@@ -1221,11 +1221,9 @@ struct SessionHubView: View {
             }
             .navigationDestination(for: HubRoute.self) { route in
                 switch route {
-                case let .propertySession(propertyID, resumeDraft, initialSessionType):
-                    PropertySessionView(
+                case let .legacyDraft(propertyID):
+                    LegacyDraftSessionView(
                         propertyID: propertyID,
-                        resumeDraft: resumeDraft,
-                        initialSessionType: initialSessionType,
                         onPendingExportRecovered: { property, session in
                             pendingExportPromptProperty = property
                             pendingExportPromptSession = session
@@ -1407,7 +1405,7 @@ struct SessionHubView: View {
                 }
             }
             .onChange(of: path) { oldPath, newPath in
-                if case let .propertySession(propertyID, _, _) = oldPath.last,
+                if case let .legacyDraft(propertyID) = oldPath.last,
                    newPath.isEmpty {
                     appState.refreshPropertySessionState(propertyID: propertyID)
                 }
@@ -4173,14 +4171,10 @@ struct SessionHubView: View {
         }
     }
 
-    private func openProperty(_ property: Property) {
-        // PropertySessionView sets selected property on appear.
+    private func openLegacyDraft(_ property: Property) {
+        // The compatibility screen sets the selected property on appear.
         // Avoid duplicating that state write during the navigation push.
-        path.append(.propertySession(propertyID: property.id, resumeDraft: false, initialSessionType: nil))
-    }
-
-    private func openProperty(_ property: Property, initialSessionType: SessionType) {
-        path.append(.propertySession(propertyID: property.id, resumeDraft: false, initialSessionType: initialSessionType))
+        path.append(.legacyDraft(propertyID: property.id))
     }
 
     private func beginPropertyPressFeedback(propertyID: UUID) {
@@ -4420,7 +4414,7 @@ struct SessionHubView: View {
                 message: "This draft is not ready on this device. Your saved photos remain untouched. Retry after refreshing."
             )
         } else {
-            openProperty(property)
+            openLegacyDraft(property)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
             guard tapToken == propertyTapToken else { return }
@@ -14485,7 +14479,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         switch mode {
         case .activeIssues:
             ActiveIssuesSheet(
-                mode: .activeIssues,
                 observations: isFastLaneInitialReferenceSyncPending ? [] : fastLaneSideControlPayload.activeObservations,
                 isHydrating: isLoadingFastLaneSideControlSheet || isFastLaneInitialReferenceSyncPending,
                 currentSessionID: context.sessionID,
@@ -23438,12 +23431,10 @@ private struct DebugToolsView: View {
     }
 }
 
-struct PropertySessionView: View {
+struct LegacyDraftSessionView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     let propertyID: UUID
-    let resumeDraft: Bool
-    let initialSessionType: SessionType?
     let onPendingExportRecovered: (Property, Session) -> Void
 
     @State private var didSetup: Bool = false
@@ -23459,7 +23450,6 @@ struct PropertySessionView: View {
     @State private var pendingExportRecoveryMessage: String? = nil
     @State private var didSchedulePostOpenReferenceReconcile: Bool = false
     @State private var isVerifyingSessionAfterPresentation: Bool = false
-    @State private var didUseLightweightFastEntry: Bool = false
 
     private let camera = CameraManager.shared
     private let timeoutSeconds: Double = 4.0
@@ -23513,7 +23503,7 @@ struct PropertySessionView: View {
                 didSetup = true
                 appState.selectProperty(id: propertyID)
                 Task { @MainActor in
-                    await runPropertyEntryFlow()
+                    await loadVerifiedLegacyDraft()
                 }
             }
             .onChange(of: appState.currentSession?.id) { _, _ in
@@ -23538,99 +23528,7 @@ struct PropertySessionView: View {
     }
 
     @MainActor
-    private func runPropertyEntryFlow() async {
-        let targetSessionID = appState.preferredPropertyEntrySessionID(for: propertyID)
-        let lightweightStatus = await appState.evaluateLightweightPropertyEntryStatus(
-            propertyID: propertyID,
-            targetSessionID: targetSessionID
-        )
-
-        guard let lightweightStatus,
-              !lightweightStatus.requiresFallback,
-              lightweightStatus.entryState != .unknownRequiresFallback else {
-            await runLegacyCheckingSession(reason: "lightweight_rpc_fallback")
-            return
-        }
-
-        switch lightweightStatus.entryState {
-        case .unlockedAndClaimed:
-            let session = appState.startSession(
-                sessionType: initialSessionType ?? .fullDocumentation,
-                skipPropertyStatusPreflight: true,
-                preferredNewSessionID: targetSessionID
-            )
-            guard session?.id == targetSessionID else {
-                await runLegacyCheckingSession(reason: "lightweight_session_mismatch")
-                return
-            }
-            finishAllowedFastEntry(deferInitialSessionTypePersistence: true)
-
-        case .lockedByCurrentUser:
-            let desiredSessionID = lightweightStatus.lockSessionID ?? targetSessionID
-            await appState.repairRecoveredDraftStartIfNeeded(
-                propertyID: propertyID,
-                sessionID: desiredSessionID
-            )
-            let loadedSession: Session?
-            if appState.currentSession?.propertyID == propertyID,
-               appState.currentSession?.id == desiredSessionID,
-               appState.currentSession?.status == .draft {
-                loadedSession = appState.currentSession
-            } else {
-                loadedSession = appState.loadDraftSession(
-                    for: propertyID,
-                    skipPropertyStatusPreflight: true
-                )
-            }
-            if loadedSession?.id != desiredSessionID {
-                guard appState.canRebuildMissingLocalShellFromLightweightCurrentUserLock(
-                    lightweightStatus,
-                    propertyID: propertyID
-                ) else {
-                    await runLegacyCheckingSession(reason: "lightweight_current_user_lock_missing_local_draft")
-                    return
-                }
-                let rebuiltSession = appState.rebuildLightweightCurrentUserSessionShell(
-                    propertyID: propertyID,
-                    sessionID: desiredSessionID,
-                    sessionType: initialSessionType ?? .fullDocumentation
-                )
-                guard rebuiltSession?.id == desiredSessionID else {
-                    await runLegacyCheckingSession(reason: "lightweight_current_user_lock_rebuild_failed")
-                    return
-                }
-            }
-            finishAllowedFastEntry(deferInitialSessionTypePersistence: true)
-
-        case .lockedByOtherUser, .pendingExport:
-            guard let block = appState.sessionEntryBlock(for: lightweightStatus) else {
-                await runLegacyCheckingSession(reason: "lightweight_block_mapping_missing")
-                return
-            }
-            isCheckingSessionBeforeOpen = false
-            sessionEntryBlock = block
-
-        case .staleClaimable:
-            _ = appState.startSession(
-                skipPropertyStatusPreflight: true,
-                preferredNewSessionID: targetSessionID
-            )
-            refreshSessionReadiness()
-            guard appState.currentSession?.id == targetSessionID,
-                  let block = appState.sessionEntryBlock(for: lightweightStatus) else {
-                await runLegacyCheckingSession(reason: "lightweight_stale_claimable_session_missing")
-                return
-            }
-            isCheckingSessionBeforeOpen = false
-            sessionEntryBlock = block
-
-        case .unknownRequiresFallback:
-            await runLegacyCheckingSession(reason: "lightweight_unknown_requires_fallback")
-        }
-    }
-
-    @MainActor
-    private func runLegacyCheckingSession(reason _: String) async {
+    private func loadVerifiedLegacyDraft() async {
         let propertyStatusPreflight = await appState.evaluateFreshPropertyStatusEntryPreflight(
             propertyID: propertyID,
             context: "property_session_view"
@@ -23641,37 +23539,27 @@ struct PropertySessionView: View {
             return
         }
         let skipCachedPropertyStatusPreflight = propertyStatusPreflight.skipCachedPropertyStatusPreflight
-        if resumeDraft {
-            if appState.currentSession?.propertyID != propertyID || appState.currentSession?.status != .draft {
-                _ = appState.loadDraftSession(
-                    for: propertyID,
-                    skipPropertyStatusPreflight: skipCachedPropertyStatusPreflight
-                )
-            }
-        } else {
-            _ = appState.startSession(
+        if appState.currentSession?.propertyID != propertyID || appState.currentSession?.status != .draft {
+            _ = appState.loadDraftSession(
+                for: propertyID,
                 skipPropertyStatusPreflight: skipCachedPropertyStatusPreflight
             )
         }
         refreshSessionReadiness()
         isCheckingSessionBeforeOpen = false
+        guard hasSessionReadyForProperty else {
+            sessionEntryBlock = CaptureSessionEntryBlock(
+                ownerDescription: CaptureSessionEntryBlock.unavailableMessage,
+                lockedAt: nil,
+                blockContext: "verification_failed"
+            )
+            return
+        }
         if appState.canFastPresentCurrentMaterialDraftResume(propertyID: propertyID) {
             beginOpenFlow(forceRetry: true)
             beginSessionCoordinationFlow(openAfterAllowed: false)
         } else {
             beginSessionCoordinationFlow()
-        }
-    }
-
-    @MainActor
-    private func finishAllowedFastEntry(deferInitialSessionTypePersistence: Bool = false) {
-        didUseLightweightFastEntry = deferInitialSessionTypePersistence
-        refreshSessionReadiness()
-        isCheckingSessionBeforeOpen = false
-        if appState.canFastPresentCurrentMaterialDraftResume(propertyID: propertyID) {
-            beginOpenFlow(forceRetry: true)
-        } else {
-            continueAfterSessionCoordinationAllowed()
         }
     }
 
@@ -23886,16 +23774,6 @@ struct PropertySessionView: View {
 
     private func continueAfterSessionCoordinationAllowed() {
         if appState.currentSessionRequiresInitialSessionTypeSelection(propertyID: propertyID) {
-            if let initialSessionType {
-                if didUseLightweightFastEntry {
-                    guard appState.applyCurrentSessionTypeForFastEntry(initialSessionType) != nil else { return }
-                    appState.persistCurrentSessionTypeAfterFastEntry(initialSessionType)
-                } else {
-                    guard appState.persistCurrentSessionType(initialSessionType) != nil else { return }
-                }
-                beginOpenFlow(forceRetry: true)
-                return
-            }
             isAwaitingInitialSessionTypeSelection = true
             return
         }
