@@ -143,12 +143,31 @@ final class PropertyWriteRepositoryTests: XCTestCase {
             organizationID: organizationID,
             clientName: "Client",
             propertyName: "Original",
-            address: "123 Main Street"
+            address: "123 Main Street",
+            street: "123 Main Street",
+            city: "Austin",
+            state: "TX",
+            zip: "78701"
         )
         XCTAssertEqual(catalogWriter.createdIDs, [created.id])
         let createRecord = try await waitForRecord(writer) { $0.id == created.id && $0.name == "Original" }
         XCTAssertEqual(createRecord.organizationID, organizationID)
         XCTAssertEqual(createRecord.clientName, "Client")
+
+        XCTAssertFalse(appState.updatePropertyContact(
+            id: created.id,
+            organizationID: organizationID,
+            propertyName: "Edited",
+            clientName: " ",
+            address: "456 Oak Street",
+            street: "456 Oak Street",
+            city: "Austin",
+            state: "TX",
+            zip: "78701",
+            clientPhone: nil,
+            clientEmail: nil
+        ))
+        XCTAssertEqual(appState.properties.first(where: { $0.id == created.id })?.name, "Original")
 
         XCTAssertTrue(appState.updatePropertyContact(
             id: created.id,

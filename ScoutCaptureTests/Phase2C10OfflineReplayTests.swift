@@ -228,7 +228,11 @@ final class Phase2C10OfflineReplayTests: XCTestCase {
                 organizationID: fixture.organizationID,
                 clientName: "Client",
                 propertyName: name,
-                address: "123 Main Street"
+                address: "123 Main Street",
+                street: "123 Main Street",
+                city: "Austin",
+                state: "TX",
+                zip: "78701"
             )
         }
 
@@ -262,7 +266,11 @@ final class Phase2C10OfflineReplayTests: XCTestCase {
                 organizationID: fixture.organizationID,
                 clientName: "Client",
                 propertyName: "Session Property",
-                address: "123 Main Street"
+                address: "123 Main Street",
+                street: "123 Main Street",
+                city: "Austin",
+                state: "TX",
+                zip: "78701"
             )
         }
         let session = await MainActor.run {

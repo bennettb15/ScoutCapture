@@ -120,7 +120,11 @@ final class SessionWriteRepositoryTests: XCTestCase {
             organizationID: organizationID,
             clientName: "Client",
             propertyName: "Session Property",
-            address: "123 Main Street"
+            address: "123 Main Street",
+            street: "123 Main Street",
+            city: "Austin",
+            state: "TX",
+            zip: "78701"
         )
         appState._debugRefreshPropertiesLocallyForTests()
         appState.selectProperty(id: property.id)

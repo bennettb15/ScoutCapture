@@ -305,7 +305,11 @@ final class Phase2C08CutoverTests: XCTestCase {
             organizationID: organizationID,
             clientName: "Client",
             propertyName: "2C-08 Property",
-            address: "123 Main Street"
+            address: "123 Main Street",
+            street: "123 Main Street",
+            city: "Austin",
+            state: "TX",
+            zip: "78701"
         )
 
         await fulfillment(of: [shadowWriteAttempted], timeout: 1.0)
@@ -448,7 +452,11 @@ final class Phase2C08CutoverTests: XCTestCase {
             organizationID: organizationID,
             clientName: "Client",
             propertyName: "Existing Status Property",
-            address: "123 Main Street"
+            address: "123 Main Street",
+            street: "123 Main Street",
+            city: "Austin",
+            state: "TX",
+            zip: "78701"
         )
 
         let remoteWriteIDs = await capture.propertyIDs
@@ -529,7 +537,11 @@ final class Phase2C08CutoverTests: XCTestCase {
                 organizationID: organizationID,
                 clientName: "Client",
                 propertyName: "Local Only Property",
-                address: "123 Main Street"
+                address: "123 Main Street",
+                street: "123 Main Street",
+                city: "Austin",
+                state: "TX",
+                zip: "78701"
             )
         ) { error in
             guard case AppState.PropertyCreationError.remoteCreateUnavailable = error else {
@@ -595,7 +607,11 @@ final class Phase2C08CutoverTests: XCTestCase {
             organizationID: organizationID,
             clientName: "Client",
             propertyName: "Property Read Enabled Phase B Property",
-            address: "123 Main Street"
+            address: "123 Main Street",
+            street: "123 Main Street",
+            city: "Austin",
+            state: "TX",
+            zip: "78701"
         )
 
         let remoteWriteIDs = await capture.propertyIDs

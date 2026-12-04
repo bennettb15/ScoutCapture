@@ -4045,7 +4045,9 @@ final class AppState: ObservableObject {
 #endif
 
     enum PropertyCreationError: LocalizedError {
+        case missingPrimaryContact
         case missingPropertyName
+        case incompleteAddress
         case missingOrganization
         case noAvailableFolderID
         case remoteCreateUnavailable
@@ -4054,8 +4056,12 @@ final class AppState: ObservableObject {
 
         var errorDescription: String? {
             switch self {
+            case .missingPrimaryContact:
+                return "Enter a primary contact name."
             case .missingPropertyName:
                 return "Enter a property name."
+            case .incompleteAddress:
+                return "Enter a street address, city, two-letter state, and five-digit ZIP code."
             case .missingOrganization:
                 return "Select an organization."
             case .noAvailableFolderID:
@@ -48908,7 +48914,20 @@ final class AppState: ObservableObject {
         let cleanedPhone = clientPhone.filter(\.isNumber)
         let cleanedEmail = clientEmail.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard !cleanedName.isEmpty else { throw PropertyCreationError.missingPropertyName }
+        if let invalidField = PropertyCreationRequirements.firstInvalidField(
+            primaryContact: cleanedClientName,
+            name: cleanedName,
+            street: cleanedStreet,
+            city: cleanedCity,
+            state: cleanedState,
+            zip: cleanedZip
+        ) {
+            switch invalidField {
+            case .primaryContact: throw PropertyCreationError.missingPrimaryContact
+            case .name: throw PropertyCreationError.missingPropertyName
+            case .street, .city, .state, .zip: throw PropertyCreationError.incompleteAddress
+            }
+        }
         guard canAccessOrganization(organizationID) else { throw PropertyCreationError.missingOrganization }
 
         return Property(
@@ -53219,13 +53238,20 @@ final class AppState: ObservableObject {
         let digitsOnlyPhone = (clientPhone ?? "").filter(\.isNumber)
         let cleanedEmail = clientEmail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
+        guard PropertyCreationRequirements.firstInvalidField(
+            primaryContact: cleanedClient,
+            name: cleanedName,
+            street: cleanedStreet,
+            city: cleanedCity,
+            state: cleanedState,
+            zip: cleanedZip
+        ) == nil else { return false }
+
         if let organizationID, canAccessOrganization(organizationID) {
             updated.orgId = organizationID
         }
-        if !cleanedName.isEmpty {
-            updated.name = cleanedName
-        }
-        updated.clientName = cleanedClient.isEmpty ? nil : cleanedClient
+        updated.name = cleanedName
+        updated.clientName = cleanedClient
         updated.address = cleanedAddress.isEmpty ? nil : cleanedAddress
         updated.street = cleanedStreet.isEmpty ? nil : cleanedStreet
         updated.city = cleanedCity.isEmpty ? nil : cleanedCity

@@ -5746,7 +5746,18 @@ private struct HubAddPropertySheet: View {
     
     private var canSave: Bool {
         !isSavingProperty &&
-        !propertyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        invalidRequiredField == nil
+    }
+
+    private var invalidRequiredField: PropertyCreationRequirements.Field? {
+        PropertyCreationRequirements.firstInvalidField(
+            primaryContact: clientName,
+            name: propertyName,
+            street: streetAddress,
+            city: city,
+            state: state,
+            zip: zipCode
+        )
     }
 
     private var hasPropertyNameResults: Bool {
@@ -6102,11 +6113,15 @@ private struct HubAddPropertySheet: View {
     }
 
     private func focusFirstInvalidField() {
-        if propertyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            focusedField = .propertyName
-            return
+        switch invalidRequiredField {
+        case .primaryContact: focusedField = .clientName
+        case .name: focusedField = .propertyName
+        case .street: focusedField = .streetAddress
+        case .city: focusedField = .city
+        case .state: focusedField = .state
+        case .zip: focusedField = .zipCode
+        case nil: break
         }
-        focusedField = .streetAddress
     }
 
     private func submitProperty() {
@@ -6311,6 +6326,7 @@ private struct EditContactSheet: View {
     @State private var phoneInput: String = ""
     @State private var showContactPicker: Bool = false
     @State private var showPendingExportRenameConfirm: Bool = false
+    @State private var showSaveError: Bool = false
     @StateObject private var addressAutocomplete = AddressAutocompleteModel(resultTypes: .address)
     @FocusState private var focusedField: Field?
 
@@ -6341,6 +6357,17 @@ private struct EditContactSheet: View {
     private var primaryButtonStroke: Color { .blue.opacity(0.85) }
     private var primaryButtonLabel: Color { .white }
 
+    private var invalidRequiredField: PropertyCreationRequirements.Field? {
+        PropertyCreationRequirements.firstInvalidField(
+            primaryContact: clientName,
+            name: propertyName,
+            street: streetAddress,
+            city: city,
+            state: state,
+            zip: zipCode
+        )
+    }
+
     private var selectedOrganizationContacts: [OrganizationContact] {
         appState.organizationContacts(for: selectedOrganizationID)
     }
@@ -6368,7 +6395,7 @@ private struct EditContactSheet: View {
 
                 customCapsuleButton(
                     title: "Save",
-                    isEnabled: true,
+                    isEnabled: invalidRequiredField == nil,
                     fill: primaryButtonFill,
                     stroke: primaryButtonStroke,
                     label: primaryButtonLabel
@@ -6535,6 +6562,11 @@ private struct EditContactSheet: View {
         } message: {
             Text("This property has pending exports. Export filenames will use the updated property name.")
         }
+        .alert("Unable to Save Property", isPresented: $showSaveError) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("The property changes could not be saved. Please try again.")
+        }
         .sheet(isPresented: $showContactPicker) {
             OrganizationContactPickerSheet(
                 organizationID: selectedOrganizationID,
@@ -6623,6 +6655,7 @@ private struct EditContactSheet: View {
     }
 
     private func saveChanges() {
+        guard invalidRequiredField == nil else { return }
         if shouldConfirmPendingExportRename() {
             showPendingExportRenameConfirm = true
             return
@@ -6631,8 +6664,9 @@ private struct EditContactSheet: View {
     }
 
     private func persistChanges() {
+        guard invalidRequiredField == nil else { return }
         let digits = phoneInput.filter(\.isNumber)
-        _ = appState.updatePropertyContact(
+        let saved = appState.updatePropertyContact(
             id: property.id,
             organizationID: selectedOrganizationID,
             propertyName: propertyName,
@@ -6645,7 +6679,11 @@ private struct EditContactSheet: View {
             clientPhone: digits,
             clientEmail: clientEmail
         )
-        dismiss()
+        if saved {
+            dismiss()
+        } else {
+            showSaveError = true
+        }
     }
 
     private func shouldConfirmPendingExportRename() -> Bool {
@@ -7260,7 +7298,7 @@ private enum OptionalDetailNoteWarmup {
     }
 }
 
-private struct AddressAutocompleteComponents {
+struct AddressAutocompleteComponents {
     let street: String
     let city: String
     let state: String
@@ -7270,8 +7308,22 @@ private struct AddressAutocompleteComponents {
     init(mapItem: MKMapItem) {
         let fullAddress = mapItem.address?.fullAddress.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let shortAddress = mapItem.address?.shortAddress?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let rawAddress = fullAddress.isEmpty ? shortAddress : fullAddress
+        self.init(
+            rawAddress: fullAddress.isEmpty ? shortAddress : fullAddress,
+            mapItemName: mapItem.name,
+            cityWithContext: mapItem.addressRepresentations?.cityWithContext,
+            stateHint: mapItem.placemark.administrativeArea,
+            postalCodeHint: mapItem.placemark.postalCode
+        )
+    }
 
+    init(
+        rawAddress: String,
+        mapItemName: String?,
+        cityWithContext: String?,
+        stateHint: String?,
+        postalCodeHint: String?
+    ) {
         let lines = rawAddress
             .split(separator: "\n")
             .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -7281,19 +7333,24 @@ private struct AddressAutocompleteComponents {
             .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
-        let streetCandidate = Self.extractStreet(from: rawAddress, lines: lines, fallbackParts: fallbackParts, mapItemName: mapItem.name)
+        let streetCandidate = Self.extractStreet(from: rawAddress, lines: lines, fallbackParts: fallbackParts, mapItemName: mapItemName)
         street = streetCandidate
 
+        let commaContext = fallbackParts.count > 2
+            ? "\(fallbackParts[1]), \(fallbackParts[2])"
+            : nil
         let contextLine = lines.dropFirst().first
-            ?? mapItem.addressRepresentations?.cityWithContext
+            ?? commaContext
+            ?? cityWithContext
             ?? (fallbackParts.count > 1 ? fallbackParts[1] : "")
         let parsedCityState = Self.parseCityState(from: contextLine)
         let cityFromLine = parsedCityState.city.isEmpty && fallbackParts.count > 1 ? fallbackParts[1] : parsedCityState.city
-        let stateFromLine = parsedCityState.state
+        let stateFromLine = parsedCityState.state.isEmpty
+            ? Self.parseCityState(from: commaContext ?? "").state
+            : parsedCityState.state
         city = cityFromLine
 
-        state = String(stateFromLine.uppercased().filter(\.isLetter).prefix(2))
-        let postalCodeHint: String? = nil
+        state = String((stateFromLine.isEmpty ? (stateHint ?? "") : stateFromLine).uppercased().filter(\.isLetter).prefix(2))
         let extractedZip = Self.extractZip(from: rawAddress, postalCodeHint: postalCodeHint)
         zip = String(extractedZip.filter(\.isNumber).prefix(5))
 
