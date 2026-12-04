@@ -550,7 +550,7 @@ private struct PhotoUploadStatusBadge: View {
     private var presentation: (symbol: String, color: Color, label: String) {
         switch state {
         case "uploaded": return ("cloud.fill", .blue, "Photo uploaded to cloud")
-        case "uploading": return ("arrow.up.circle.fill", .blue, "Photo uploading")
+        case "uploading": return ("icloud.and.arrow.up", .blue, "Photo uploading")
         case "failed": return ("exclamationmark.triangle.fill", .orange, "Photo upload failed")
         default: return ("clock", .gray, "Photo waiting to upload")
         }
