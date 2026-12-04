@@ -30677,7 +30677,7 @@ final class AppState: ObservableObject {
         reason: String
     ) async throws -> PropertyStatusRecord {
         guard let repository = propertyStatusRepository else {
-            throw RemotePropertyFetchError.missingClient
+            throw RemotePropertyFetchError.missingRepository
         }
         return try await repository.rebuild(propertyID: propertyID, reason: reason)
     }
@@ -37520,7 +37520,7 @@ final class AppState: ObservableObject {
 
     private func propertyListUseCase() throws -> PropertyListUseCase {
         guard let repository = propertyListRepository else {
-            throw RemotePropertyFetchError.missingClient
+            throw RemotePropertyFetchError.missingRepository
         }
         return PropertyListUseCase(repository: repository)
     }
@@ -46863,7 +46863,7 @@ final class AppState: ObservableObject {
         }
 #endif
         guard let repository = propertyStatusRepository else {
-            throw RemotePropertyFetchError.missingClient
+            throw RemotePropertyFetchError.missingRepository
         }
         return try await repository.statuses(orgID: orgID, propertyIDs: uniquePropertyIDs)
     }
@@ -49357,7 +49357,7 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID
     ) async throws -> PropertyOpenFreshnessRemoteSnapshot? {
         guard let propertySupportReadRepository else {
-            throw RemotePropertyFetchError.missingClient
+            throw RemotePropertyFetchError.missingRepository
         }
         guard let record = try await PropertyFreshnessUseCase(repository: propertySupportReadRepository)
             .fetchRemote(propertyID: propertyID, organizationID: activeOrganizationID) else {
@@ -49414,7 +49414,7 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID
     ) async throws -> RemotePropertyDeltaRecord? {
         guard let propertySupportReadRepository else {
-            throw RemotePropertyFetchError.missingClient
+            throw RemotePropertyFetchError.missingRepository
         }
         return try await PropertyFreshnessUseCase(repository: propertySupportReadRepository)
             .fetchDelta(propertyID: propertyID, organizationID: activeOrganizationID)
@@ -50950,7 +50950,7 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID
     ) async throws -> [RemoteShotMetadataRecord] {
         guard let shotReadRepository else {
-            throw RemotePropertyFetchError.missingClient
+            throw RemotePropertyFetchError.missingRepository
         }
         let pageSize = 500
         var offset = 0
@@ -51752,7 +51752,7 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID
     ) async throws -> RemoteSessionDeltaRecord? {
         guard let reader = sessionReadRepository else {
-            throw RemotePropertyFetchError.missingClient
+            throw RemotePropertyFetchError.missingRepository
         }
         let records = try await reader.finalizedCandidates(propertyID: propertyID, organizationID: activeOrganizationID)
 
@@ -51780,7 +51780,7 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID
     ) async throws -> [RemoteShotMetadataRecord] {
         guard let shotReadRepository else {
-            throw RemotePropertyFetchError.missingClient
+            throw RemotePropertyFetchError.missingRepository
         }
         let rows = try await shotReadRepository.metadata(
             organizationID: activeOrganizationID,

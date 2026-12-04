@@ -1,6 +1,16 @@
 import Foundation
 import Supabase
 
+private struct SupabaseRowUpdatedAtRecord: Decodable {
+    let id: UUID
+    let updatedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case updatedAt = "updated_at"
+    }
+}
+
 struct SupabasePropertySupportReadRepository: PropertySupportReadRepository {
     let client: SupabaseClient
 

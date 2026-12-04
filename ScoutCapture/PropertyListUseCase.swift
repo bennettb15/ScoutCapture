@@ -1,7 +1,7 @@
 import Foundation
 
 enum RemotePropertyFetchError: LocalizedError {
-    case missingClient
+    case missingRepository
     case missingActiveOrganization
     case timedOut
     case emptyResponseRejected(localCacheCount: Int)
@@ -18,8 +18,8 @@ enum RemotePropertyFetchError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingClient:
-            return "Supabase client is unavailable for remote property fetch."
+        case .missingRepository:
+            return "Property repository is unavailable for remote property fetch."
         case .missingActiveOrganization:
             return "An active organization is required for remote property fetch."
         case .timedOut:

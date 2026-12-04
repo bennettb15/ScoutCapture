@@ -109,16 +109,6 @@ struct CanonicalReadRemotePropertyRecord: Decodable {
     }
 }
 
-struct SupabaseRowUpdatedAtRecord: Decodable {
-    let id: UUID
-    let updatedAt: Date
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case updatedAt = "updated_at"
-    }
-}
-
 struct SessionSnapshotRemotePropertyPreflightRow: Codable {
     let id: UUID
     let orgID: UUID
