@@ -968,6 +968,7 @@ struct SessionHubView: View {
     @State private var lastHiddenDebugTapAt: Date? = nil
     #endif
     @State private var propertyTapToken: Int = 0
+    @State private var referencePrefetchingPropertyIDs: Set<UUID> = []
     @State private var pressedPropertyID: UUID? = nil
     @State private var isOpeningProperty: Bool = false
     @State private var placeholderHoldUntil: Date? = nil
@@ -4220,6 +4221,9 @@ struct SessionHubView: View {
         }
         beginPropertyPressFeedback(propertyID: property.id)
         isOpeningProperty = true
+        if appState.propertyStatusRecord(for: property.id)?.lastExportedSessionID != nil {
+            prefetchFastLaneReferences(for: property)
+        }
         // Keep the tap guarded during the read-only status check without
         // flashing the camera-opening overlay before the session picker.
         propertyTapToken += 1
@@ -4228,6 +4232,28 @@ struct SessionHubView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
             guard tapToken == propertyTapToken else { return }
             continueAcceptedPropertyTap(property, tapToken: tapToken)
+        }
+    }
+
+    private func prefetchFastLaneReferences(for property: Property) {
+        guard let organizationID = appState.activeOrganizationID,
+              !appState.hasRecentVerifiedFastRuntimeReferences(
+                propertyID: property.id, organizationID: organizationID
+              ),
+              !referencePrefetchingPropertyIDs.contains(property.id) else { return }
+        referencePrefetchingPropertyIDs.insert(property.id)
+        Task { @MainActor in
+            let verified = await appState.refreshRemoteReferencesBeforeCameraEntry(
+                propertyID: property.id,
+                activeOrganizationID: organizationID,
+                verifySnapshotModes: false
+            )
+            if verified {
+                appState.markFastRuntimeReferencesVerified(
+                    propertyID: property.id, organizationID: organizationID
+                )
+            }
+            referencePrefetchingPropertyIDs.remove(property.id)
         }
     }
 
@@ -15286,9 +15312,9 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let activeIssueCount = fastLaneSideControlCounts.activeIssueCount
         let isFollowUp = context.sessionType == .fullDocumentation && context.fullDocumentationMode == .followUp
         let guidedCount = fastLaneSideControlCounts.guidedRemainingCount
-        // Show the local checklist count immediately. The property-wide read
-        // can update it if another device changed the references.
-        let guidedCountIsProvisional = isFastLaneInitialReferenceSyncPending
+        // A prior session can change on another device. Prefetch its
+        // references from Session View, and only show its count once verified.
+        let guidedCountIsProvisional = hasPriorPropertySession && isFastLaneInitialReferenceSyncPending
         return [
             CameraChromeSideControl(
                 id: "active_issues",
@@ -15302,7 +15328,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 id: "guided",
                 systemImage: "safari",
                 color: guidedCount > 0 || (guidedCountIsProvisional && hasPriorPropertySession) ? .blue : .white,
-                badgeText: guidedCount > 0 ? "\(guidedCount)" : nil,
+                badgeText: !guidedCountIsProvisional && guidedCount > 0 ? "\(guidedCount)" : nil,
                 accessibilityLabel: isFollowUp ? "Guided photos available" : "Guided",
                 isVisible: context.sessionType != .punchlistVisit,
                 isEnabled: true

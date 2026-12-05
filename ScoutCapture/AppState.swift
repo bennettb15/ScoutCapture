@@ -35,6 +35,30 @@ private enum AppStateTestEnvironment {
     }
 }
 
+final class FastRuntimeReferenceRefreshSingleFlight {
+    private struct Key: Hashable {
+        let propertyID: UUID
+        let organizationID: UUID
+    }
+
+    private var inFlight: [Key: Task<Bool, Never>] = [:]
+
+    @MainActor
+    func run(
+        propertyID: UUID,
+        organizationID: UUID,
+        operation: @escaping @MainActor () async -> Bool
+    ) async -> Bool {
+        let key = Key(propertyID: propertyID, organizationID: organizationID)
+        if let existing = inFlight[key] { return await existing.value }
+        let task = Task { @MainActor in await operation() }
+        inFlight[key] = task
+        let result = await task.value
+        inFlight.removeValue(forKey: key)
+        return result
+    }
+}
+
 final class AppState: ObservableObject {
     typealias PropertyShadowWriteOverride = (Property) async throws -> Void
     typealias PropertyRemoteInsertOverride = (Property) async throws -> Void
@@ -4444,6 +4468,7 @@ final class AppState: ObservableObject {
         let portalGuidedRevision: Int
     }
     private var fastRuntimeVerifiedReferencesByPropertyID: [UUID: FastRuntimeVerifiedReferenceEntry] = [:]
+    private let fastRuntimeReferenceRefreshSingleFlight = FastRuntimeReferenceRefreshSingleFlight()
     private var fastRuntimeOwnStatusTransitionPropertyIDs: Set<UUID> = []
     private(set) var propertyStatusDiagnostics: [UUID: PropertyStatusDiagnosticComparison] = [:]
     private var propertyStatusDiagnosticsRefreshTask: Task<Void, Never>?
@@ -49854,11 +49879,39 @@ final class AppState: ObservableObject {
         )
     }
 
+    @MainActor
     @discardableResult
     func refreshRemoteReferencesBeforeCameraEntry(
         propertyID: UUID,
         activeOrganizationID: UUID,
         verifySnapshotModes: Bool = true
+    ) async -> Bool {
+        guard !verifySnapshotModes else {
+            return await performRemoteReferenceRefresh(
+                propertyID: propertyID,
+                activeOrganizationID: activeOrganizationID,
+                verifySnapshotModes: true
+            )
+        }
+        // Session View can begin the same read before the camera appears.
+        // Join it rather than applying two responses in an arbitrary order.
+        return await fastRuntimeReferenceRefreshSingleFlight.run(
+            propertyID: propertyID,
+            organizationID: activeOrganizationID
+        ) {
+            await self.performRemoteReferenceRefresh(
+                propertyID: propertyID,
+                activeOrganizationID: activeOrganizationID,
+                verifySnapshotModes: false
+            )
+        }
+    }
+
+    @MainActor
+    private func performRemoteReferenceRefresh(
+        propertyID: UUID,
+        activeOrganizationID: UUID,
+        verifySnapshotModes: Bool
     ) async -> Bool {
         // Camera startup uses local references. Reconcile cloud changes once
         // preview is visible, then notify it to update its checklist.
