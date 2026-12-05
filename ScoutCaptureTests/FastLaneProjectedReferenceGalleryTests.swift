@@ -42,6 +42,25 @@ final class FastLaneProjectedReferenceGalleryTests: XCTestCase {
         ])
     }
 
+    func testScopedGuidedReferenceKeepsShotIdentityFromOriginalFilename() {
+        let shotID = UUID()
+        let path = "/older/Originals/\(shotID.uuidString).jpg"
+        let guided = GuidedShot(title: "North Overview")
+        XCTAssertNil(guided.shot)
+
+        let items = FastLaneProjectedReferenceGalleryProjector().project(
+            sessionType: .fullDocumentation,
+            guidedShots: [guided], observations: [],
+            guidedReferencePath: { _ in path },
+            issueReferencePath: { _ in nil },
+            existingLocalPath: { $0 },
+            belongsToCurrentSession: { _ in false }
+        )
+
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items.first?.shotID, shotID)
+    }
+
     func testPunchlistExcludesGuidedAndCurrentSessionImages() {
         let guided = GuidedShot(title: "Guided")
         let activeIssue = Observation(propertyID: UUID(), statement: "Issue", status: .active)

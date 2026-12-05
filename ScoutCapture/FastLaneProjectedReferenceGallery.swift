@@ -8,6 +8,7 @@ enum FastLaneProjectedReferenceSource {
 struct FastLaneProjectedReferenceItem {
     let asset: ReportAsset
     let source: FastLaneProjectedReferenceSource
+    let shotID: UUID?
 }
 
 /// Builds the Previous gallery's carried-forward references independently of
@@ -41,6 +42,17 @@ struct FastLaneProjectedReferenceGalleryProjector: FastLaneProjectedReferenceGal
                   !belongsToCurrentSession(existing),
                   itemsByPath[existing] == nil else { return }
             let url = URL(fileURLWithPath: existing, isDirectory: false)
+            // Current-session Guided rows deliberately clear their historical
+            // shot link. Fast Lane originals retain the shot UUID as filename,
+            // which lets the gallery identify the same photo across folders.
+            let filenameShotID = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
+            let shotID: UUID?
+            switch source {
+            case .guided(let guided): shotID = guided.shot?.id ?? filenameShotID
+            case .issue(let issue):
+                shotID = issue.shots.first(where: { $0.imageLocalIdentifier == existing })?.id
+                    ?? filenameShotID
+            }
             itemsByPath[existing] = FastLaneProjectedReferenceItem(
                 asset: ReportAsset(
                     localIdentifier: existing,
@@ -50,7 +62,8 @@ struct FastLaneProjectedReferenceGalleryProjector: FastLaneProjectedReferenceGal
                     pixelHeight: 0,
                     originalFilename: url.lastPathComponent
                 ),
-                source: source
+                source: source,
+                shotID: shotID
             )
         }
 

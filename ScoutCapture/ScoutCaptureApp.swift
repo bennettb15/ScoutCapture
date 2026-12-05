@@ -15286,9 +15286,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let activeIssueCount = fastLaneSideControlCounts.activeIssueCount
         let isFollowUp = context.sessionType == .fullDocumentation && context.fullDocumentationMode == .followUp
         let guidedCount = fastLaneSideControlCounts.guidedRemainingCount
-        // An export on another device can leave the local Guided rows between
-        // revisions. Keep the control available, but publish its count only
-        // after the property-wide reference read completes.
+        // Show the local checklist count immediately. The property-wide read
+        // can update it if another device changed the references.
         let guidedCountIsProvisional = isFastLaneInitialReferenceSyncPending
         return [
             CameraChromeSideControl(
@@ -15303,7 +15302,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 id: "guided",
                 systemImage: "safari",
                 color: guidedCount > 0 || (guidedCountIsProvisional && hasPriorPropertySession) ? .blue : .white,
-                badgeText: !guidedCountIsProvisional && guidedCount > 0 ? "\(guidedCount)" : nil,
+                badgeText: guidedCount > 0 ? "\(guidedCount)" : nil,
                 accessibilityLabel: isFollowUp ? "Guided photos available" : "Guided",
                 isVisible: context.sessionType != .punchlistVisit,
                 isEnabled: true
@@ -18545,7 +18544,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         for item in items {
             switch item.source {
             case .guided(let shot):
-                shotIDByAssetID[item.asset.localIdentifier] = shot.shot?.id
+                shotIDByAssetID[item.asset.localIdentifier] = item.shotID
                 metadataByPath[item.asset.localIdentifier] = FastLaneGalleryMetadata(
                     propertyName: propertyName,
                     building: shot.building,
