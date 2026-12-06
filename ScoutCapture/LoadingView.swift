@@ -27,7 +27,8 @@ struct LoadingView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let logoWidth = min(max(proxy.size.width * 0.85, 0), 360)
+            // Match the launch storyboard’s 16-point side margins and 360-point cap.
+            let logoWidth = min(max(proxy.size.width - 32, 0), 360)
             let logoHeight = logoWidth * (238.0 / 772.0)
             let progressOffsetY = showsLogo ? (logoHeight / 2.0) + 18.0 : 0
             ZStack {
@@ -83,7 +84,7 @@ struct LoadingView: View {
                                 .padding(.top, 2)
                         }
                     }
-                    .offset(y: progressOffsetY + (showsProgressBar ? 100 : 44))
+                    .offset(y: progressOffsetY + 100)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(message ?? "Loading")
                 }
