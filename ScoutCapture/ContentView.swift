@@ -2908,7 +2908,9 @@ struct ContentView: View {
     private var quickMenuOverlay: some View {
         GeometryReader { geo in
             let panelWidth = min(max(320, geo.size.width - 24), 560)
-            let panelHeight: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 430 : 360
+            // The third controls row needs room for its CAMERA caption below the glyph.
+            let preferredPanelHeight: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 450 : 430
+            let panelHeight = min(preferredPanelHeight, max(320, geo.size.height - 40))
 
             ZStack {
                 Color.black.opacity(0.46)
