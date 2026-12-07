@@ -11198,12 +11198,11 @@ extension ContentView {
                 
                 let bottomInset: CGFloat = (btnW / 2.0) + (spacing / 2.0)
                 
-                NavigationStack {
-                    ZStack {
+                ZStack {
                         Color.clear
                             .ignoresSafeArea()
 
-                        VStack(spacing: 18) {
+                        VStack(spacing: 8) {
                             
                             HStack(spacing: spacing) {
                                 QuickMenuButton(
@@ -11256,7 +11255,7 @@ extension ContentView {
                                 .frame(height: 1)
                                 .padding(.horizontal, 10)
                                 .padding(.top, 2)
-                                .padding(.bottom, 8)
+                                .padding(.bottom, 4)
                             
                             HStack(spacing: spacing) {
                                 let flashIcon: String = {
@@ -11319,13 +11318,11 @@ extension ContentView {
                                 Spacer(minLength: 0)
                             }
                             .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.top, 8)
+                            .padding(.top, 0)
                         }
-                        .padding(.top, 30)
+                        .padding(.top, 14)
                         .padding(.horizontal, 18)
                         .padding(.bottom, 4)
-                    }
-                    .navigationBarTitleDisplayMode(.inline)
                 }
             }
         }
@@ -11506,7 +11503,7 @@ extension ContentView {
                     let ring: Color = isSelected ? Color.blue.opacity(0.72) : theme.stroke.opacity(0.70)
                     let titleColor: Color = isSelected ? Color.blue.opacity(0.96) : theme.label.opacity(0.88)
                     
-                    VStack(spacing: 10) {
+                    VStack(spacing: 6) {
                         Circle()
                             .fill(bg)
                             .frame(width: 74, height: 74)
