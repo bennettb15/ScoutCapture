@@ -15615,7 +15615,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private var fastLaneControlsOverlay: some View {
         GeometryReader { geo in
             let panelWidth = min(max(320, geo.size.width - 24), 560)
-            let panelHeight: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 430 : 360
+            let panelHeight: CGFloat = 430
 
             ZStack {
                 Color.black.opacity(0.46)
@@ -21534,10 +21534,8 @@ private struct FastLaneCameraControlsSheet: View {
             let btnW = rawBtnW.isFinite ? max(0, rawBtnW) : 0
             let rawTopBtnW = (contentW - (spacing * 3)) / 4.0
             let topBtnW = rawTopBtnW.isFinite ? max(0, rawTopBtnW) : 0
-            let bottomInset = (btnW / 2.0) + (spacing / 2.0)
 
-            NavigationStack {
-                ZStack {
+            ZStack {
                     Color.clear
                         .ignoresSafeArea()
 
@@ -21631,8 +21629,6 @@ private struct FastLaneCameraControlsSheet: View {
                             }
                             .frame(width: btnW)
                         }
-                        .padding(.horizontal, bottomInset)
-
                         HStack(spacing: 0) {
                             Spacer(minLength: 0)
                             FastLaneCameraControlsButton(
@@ -21653,8 +21649,6 @@ private struct FastLaneCameraControlsSheet: View {
                     .padding(.top, 30)
                     .padding(.horizontal, 18)
                     .padding(.bottom, 4)
-                }
-                .navigationBarTitleDisplayMode(.inline)
             }
         }
     }
