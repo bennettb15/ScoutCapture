@@ -18,7 +18,7 @@ struct CaptureAngleIndexUseCase {
         let normalizedElevation = CanonicalElevation.normalize(elevation) ?? elevation
         let normalizedBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedDetailType = detailType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var maxAngle = 0
+        var claimedAngles = Set<Int>()
 
         for session in reader.cameraLocalSessions(propertyID: propertyID) {
             guard let metadata = try? reader.cameraSessionMetadata(
@@ -26,12 +26,15 @@ struct CaptureAngleIndexUseCase {
             ) else { continue }
             for shot in metadata.shots {
                 if shot.shotID == excludingShotID { continue }
+                if !shot.isActiveForDefaultWorkflows { continue }
                 if shot.building.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != normalizedBuilding { continue }
                 if (CanonicalElevation.normalize(shot.elevation) ?? shot.elevation) != normalizedElevation { continue }
                 if shot.detailType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != normalizedDetailType { continue }
-                maxAngle = max(maxAngle, max(1, shot.angleIndex))
+                claimedAngles.insert(max(1, shot.angleIndex))
             }
         }
-        return maxAngle + 1
+        var nextAngle = 1
+        while claimedAngles.contains(nextAngle) { nextAngle += 1 }
+        return nextAngle
     }
 }

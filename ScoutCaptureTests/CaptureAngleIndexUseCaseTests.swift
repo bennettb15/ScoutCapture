@@ -50,7 +50,7 @@ final class CaptureAngleIndexUseCaseTests: XCTestCase {
         )
     }
 
-    func testUsesHighestMatchingAngleAcrossSessionsAndExcludesRetakeShot() {
+    func testUsesFirstAvailableAngleAcrossSessionsAndExcludesRetakeShot() {
         let propertyID = UUID()
         let first = Session(propertyID: propertyID)
         let second = Session(propertyID: propertyID)
@@ -69,10 +69,42 @@ final class CaptureAngleIndexUseCaseTests: XCTestCase {
         XCTAssertEqual(useCase.nextIndex(
             propertyID: propertyID, building: "b1", elevation: "north elevation",
             detailType: " overview ", excludingShotID: UUID()
-        ), 5)
+        ), 2)
         XCTAssertEqual(useCase.nextIndex(
             propertyID: propertyID, building: "b1", elevation: "North",
             detailType: "Overview", excludingShotID: retaken.shotID
         ), 2)
+    }
+
+    func testReferenceAnglesClaimSlotsUntilReclassifiedOrSuperseded() {
+        let propertyID = UUID()
+        let referenceSession = Session(propertyID: propertyID)
+        let currentSession = Session(propertyID: propertyID)
+        let referenceOne = shot(session: referenceSession, angle: 1)
+        let referenceTwo = shot(session: referenceSession, angle: 2)
+        let currentOne = shot(session: currentSession, angle: 1)
+
+        func nextIndex(referenceTwo: ShotMetadata) -> Int {
+            let reader = InMemoryCaptureAngleReader(
+                sessions: [referenceSession, currentSession],
+                metadataBySessionID: [
+                    referenceSession.id: metadata(session: referenceSession,
+                        shots: [referenceOne, referenceTwo]),
+                    currentSession.id: metadata(session: currentSession, shots: [currentOne])
+                ]
+            )
+            return CaptureAngleIndexUseCase(reader: reader).nextIndex(
+                propertyID: propertyID, building: "B1", elevation: "North",
+                detailType: "Overview", excludingShotID: UUID()
+            )
+        }
+
+        XCTAssertEqual(nextIndex(referenceTwo: referenceTwo), 3)
+        var reclassifiedTwo = referenceTwo
+        reclassifiedTwo.detailType = "Sidewalk"
+        XCTAssertEqual(nextIndex(referenceTwo: reclassifiedTwo), 2)
+        var supersededTwo = referenceTwo
+        supersededTwo.lifecycleState = .superseded
+        XCTAssertEqual(nextIndex(referenceTwo: supersededTwo), 2)
     }
 }
