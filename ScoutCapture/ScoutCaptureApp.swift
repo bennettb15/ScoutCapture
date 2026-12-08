@@ -537,6 +537,11 @@ private struct AppRootView: View {
     @State private var homePropertyListReadinessTimedOut: Bool = false
     @State private var startupNetworkGateActive: Bool = false
     @State private var startupNetworkRetryToken: Int = 0
+    @State private var hasShownOfflineSessionHub: Bool = false
+    @State private var offlineReconnectRefreshInFlight: Bool = false
+    @State private var offlineReconnectRefreshFinished: Bool = false
+    @State private var offlineReconnectRefreshFailed: Bool = false
+    @State private var offlineReconnectGeneration: Int = 0
     // Keep first property-row badge/cloud hydration behind splash when possible.
     private let warmLaunchTimeoutSeconds: TimeInterval = 15.0
 
@@ -616,6 +621,14 @@ private struct AppRootView: View {
                     detailMessage: startupLoadingDetailMessage,
                     showsSpinner: startupShowsSpinner
                 )
+            } else if !appState.isNetworkAvailable || hasShownOfflineSessionHub {
+                SessionHubView(
+                    initialPropertyListTimedOut: false,
+                    isRefreshingAfterReconnect: appState.isNetworkAvailable &&
+                        !offlineReconnectRefreshFinished && !offlineReconnectRefreshFailed,
+                    reconnectRefreshFailed: appState.isNetworkAvailable && offlineReconnectRefreshFailed,
+                    onRetryReconnect: refreshOfflineSessionHubAfterReconnect
+                )
             } else if appState.requiresAuthentication && !appState.isOrganizationContextReady {
                 ZStack(alignment: .bottom) {
                     LoadingView(
@@ -648,7 +661,12 @@ private struct AppRootView: View {
                     showsSpinner: startupShowsSpinner
                 )
             } else {
-                SessionHubView(initialPropertyListTimedOut: shouldShowInitialPropertyListUpdatingBanner)
+                SessionHubView(
+                    initialPropertyListTimedOut: shouldShowInitialPropertyListUpdatingBanner,
+                    isRefreshingAfterReconnect: false,
+                    reconnectRefreshFailed: false,
+                    onRetryReconnect: {}
+                )
             }
         }
         .onChange(of: appState.isAuthenticationReady) { _, _ in
@@ -664,6 +682,8 @@ private struct AppRootView: View {
             } else {
                 homePropertyListReady = false
                 didStartHomePropertyListReadiness = false
+                hasShownOfflineSessionHub = false
+                offlineReconnectGeneration += 1
             }
             startHomePropertyListReadinessIfNeeded()
         }
@@ -688,8 +708,9 @@ private struct AppRootView: View {
         .task {
             guard !didStartWarmup else { return }
             didStartWarmup = true
-            if !appState.isNetworkAvailable && appState.properties.isEmpty {
-                startupNetworkGateActive = true
+            if !appState.isNetworkAvailable {
+                hasShownOfflineSessionHub = true
+                startupNetworkGateActive = appState.properties.isEmpty
             }
 
             if skipStartupLoading {
@@ -793,21 +814,58 @@ private struct AppRootView: View {
     }
 
     private func handleNetworkAvailabilityChange(_ isAvailable: Bool) {
-        guard !homePropertyListReady else { return }
-        if isAvailable {
-            if appState.properties.isEmpty {
-                startupNetworkGateActive = true
-            }
-            startupLoadingDetail = "Connection restored. Loading properties."
-            attemptStartupNetworkRecovery()
-        } else {
+        if !isAvailable {
+            hasShownOfflineSessionHub = true
+            offlineReconnectGeneration += 1
+            offlineReconnectRefreshInFlight = false
+            offlineReconnectRefreshFinished = false
+            offlineReconnectRefreshFailed = false
             startupNetworkGateActive = appState.properties.isEmpty
             startupNetworkRetryToken += 1
-            startupLoadingDetail = "Connect to Wi-Fi or cellular to load properties."
+            return
+        }
+        if hasShownOfflineSessionHub {
+            refreshOfflineSessionHubAfterReconnect()
+            return
+        }
+        guard !homePropertyListReady else { return }
+        if appState.properties.isEmpty {
+            startupNetworkGateActive = true
+        }
+        startupLoadingDetail = "Connection restored. Loading properties."
+        attemptStartupNetworkRecovery()
+    }
+
+    private func refreshOfflineSessionHubAfterReconnect() {
+        guard hasShownOfflineSessionHub,
+              appState.isNetworkAvailable,
+              !offlineReconnectRefreshInFlight else { return }
+        offlineReconnectRefreshInFlight = true
+        offlineReconnectRefreshFinished = false
+        offlineReconnectRefreshFailed = false
+        offlineReconnectGeneration += 1
+        let generation = offlineReconnectGeneration
+
+        Task { @MainActor in
+            let restored = await appState.restoreAuthenticatedStartupAfterNetworkReconnect()
+            guard generation == offlineReconnectGeneration, appState.isNetworkAvailable else { return }
+            guard restored, !appState.requiresAuthentication || appState.activeOrganizationID != nil else {
+                offlineReconnectRefreshInFlight = false
+                offlineReconnectRefreshFailed = true
+                return
+            }
+
+            await appState.refreshPropertiesAwaitingForegroundRefresh()
+            guard generation == offlineReconnectGeneration, appState.isNetworkAvailable else { return }
+            startupNetworkGateActive = false
+            startupNetworkRetryToken += 1
+            offlineReconnectRefreshInFlight = false
+            offlineReconnectRefreshFinished = true
         }
     }
 
     private func attemptStartupNetworkRecovery() {
+        guard !hasShownOfflineSessionHub else { return }
         guard !appState.requiresAuthentication || (appState.isAuthenticationReady && appState.isAuthenticated) else { return }
         guard startupNetworkGateActive,
               appState.isNetworkAvailable,
@@ -907,6 +965,9 @@ struct SessionHubView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     let initialPropertyListTimedOut: Bool
+    let isRefreshingAfterReconnect: Bool
+    let reconnectRefreshFailed: Bool
+    let onRetryReconnect: () -> Void
     private var pendingExportDataPreparer: any PendingExportDataPreparing {
         appState.makePendingExportDataPreparer()
     }
@@ -1126,7 +1187,33 @@ struct SessionHubView: View {
                     let showArchivedSection = showArchivedProperties
                     let hasNoMatches = filteredActiveProperties.isEmpty && (!showArchivedSection || filteredArchivedProperties.isEmpty)
                     let hasNoPropertiesAtAll = activeProperties.isEmpty && (!showArchivedSection || archivedProperties.isEmpty)
-                    if appState.requiresAuthentication && appState.activeOrganizationID == nil {
+                    if !appState.isNetworkAvailable {
+                        ContentUnavailableView {
+                            Label("Properties Could Not Be Loaded", systemImage: "house")
+                        } description: {
+                            Text("Connect to Wi-Fi or cellular to load your properties.")
+                        }
+                    } else if isRefreshingAfterReconnect {
+                        ContentUnavailableView {
+                            Label("Refreshing Properties", systemImage: "house")
+                        } description: {
+                            VStack(spacing: 14) {
+                                Text("Connection restored. Updating your property list.")
+                                ProgressView()
+                                    .progressViewStyle(.circular)
+                                    .tint(.blue)
+                                    .accessibilityLabel("Refreshing properties")
+                            }
+                        }
+                    } else if reconnectRefreshFailed {
+                        ContentUnavailableView {
+                            Label("Properties Could Not Be Loaded", systemImage: "house")
+                        } description: {
+                            Text("Check your connection and try again.")
+                        } actions: {
+                            Button("Try Again", action: onRetryReconnect)
+                        }
+                    } else if appState.requiresAuthentication && appState.activeOrganizationID == nil {
                         ContentUnavailableView {
                             Label("No Organization Access", systemImage: "building.2.crop.circle")
                         } description: {
