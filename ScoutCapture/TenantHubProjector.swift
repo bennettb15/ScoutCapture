@@ -28,8 +28,6 @@ protocol TenantHubProjecting {
     func archivedProperties(
         from properties: [Property],
         access: TenantHubAccessScope,
-        allOrganizations: [Organization],
-        accessibleOrganizationIDs: Set<UUID>,
         canonicalizer: any PropertyCanonicalizing
     ) -> [Property]
 
@@ -66,39 +64,11 @@ struct TenantHubProjector: TenantHubProjecting {
     func archivedProperties(
         from properties: [Property],
         access: TenantHubAccessScope,
-        allOrganizations: [Organization],
-        accessibleOrganizationIDs: Set<UUID>,
         canonicalizer: any PropertyCanonicalizing
     ) -> [Property] {
-        let scopedArchived = visibleProperties(
+        visibleProperties(
             from: properties, access: access, canonicalizer: canonicalizer
         ).filter { $0.isArchived }
-        guard access.requiresAuthentication else { return scopedArchived }
-
-        let visibleIDs = Set(scopedArchived.map(\.id))
-        let accessibleOrgIDs = accessibleOrganizationIDs
-            .union(access.organizationID.map { [$0] } ?? [])
-        let legacyLocalOrgIDs = Set(
-            allOrganizations
-                .filter {
-                    $0.name
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .caseInsensitiveCompare("Individual") == .orderedSame
-                }
-                .map(\.id)
-        )
-        let recoverableLegacyArchived = canonicalizer.canonicalize(properties).filter { property in
-            guard property.deletedAt == nil,
-                  property.isArchived,
-                  !visibleIDs.contains(property.id) else {
-                return false
-            }
-            guard let orgID = property.orgId else { return true }
-            return legacyLocalOrgIDs.contains(orgID) || !accessibleOrgIDs.contains(orgID)
-        }
-
-        return (scopedArchived + recoverableLegacyArchived)
-            .sorted(by: canonicalizer.isOrderedBefore)
     }
 
     func recentlyDeletedProperties(

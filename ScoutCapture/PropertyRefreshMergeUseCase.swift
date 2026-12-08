@@ -54,8 +54,8 @@ struct PropertyRefreshMergeUseCase: PropertyRefreshMerging {
         }
         let remoteIDs = Set(adjustedRemoteProperties.map(\.id))
         let preserved = localProperties.filter { property in
-            property.orgId != organizationID ||
-            ((property.deletedAt != nil || property.isArchived) && !remoteIDs.contains(property.id))
+            guard !remoteIDs.contains(property.id) else { return false }
+            return property.orgId != organizationID || property.deletedAt != nil || property.isArchived
         }
         return (preserved + adjustedRemoteProperties).sorted(by: Self.propertyIsOrderedBefore)
     }

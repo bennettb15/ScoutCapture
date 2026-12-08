@@ -53,6 +53,24 @@ final class PropertyRefreshMergeUseCaseTests: XCTestCase {
         XCTAssertFalse(merged.contains(where: { $0.id == missingActive.id }))
     }
 
+    func testRemotePropertyReplacesLegacyCopyWithSameIDInAnotherOrganization() {
+        let legacyOrgID = UUID(), canonicalOrgID = UUID(), id = UUID()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let local = property(id: id, orgID: legacyOrgID, name: "Legacy",
+                             archived: true, updatedAt: now.addingTimeInterval(-20))
+        let remote = property(id: id, orgID: canonicalOrgID, name: "Canonical",
+                              archived: true, updatedAt: now)
+        let merged = PropertyRefreshMergeUseCase().mergeProperties(
+            organizationID: canonicalOrgID, remoteProperties: [remote],
+            localProperties: [local], pendingArchiveStateByPropertyID: [:], now: now,
+            archivePreservationInterval: 120
+        )
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged.first?.orgId, canonicalOrgID)
+        XCTAssertEqual(merged.first?.name, "Canonical")
+        XCTAssertTrue(merged.first?.isArchived == true)
+    }
+
     func testOrganizationMergeReplacesOnlySelectedOrganization() {
         let orgID = UUID(), otherID = UUID()
         let local = [Organization(id: orgID, name: "Old"), Organization(id: otherID, name: "Other")]
