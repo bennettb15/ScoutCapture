@@ -127,7 +127,7 @@ final class TenantHubProjectorTests: XCTestCase {
         XCTAssertTrue(result.pending.isEmpty)
     }
 
-    func testArchivedProjectionRetainsLegacyRecoveryWithoutLeakingAccessibleOtherOrganization() {
+    func testArchivedProjectionIncludesOnlyAuthorizedActiveOrganization() {
         let active = Organization(name: "Active")
         let other = Organization(name: "Other")
         let legacy = Organization(name: " individual ")
@@ -144,14 +144,9 @@ final class TenantHubProjectorTests: XCTestCase {
                    orphanedArchived, noOrganization, deletedArchived, activeUnarchived],
             access: access(authenticated: true, orgID: active.id,
                            propertyScoped: true, authorizedIDs: [activeArchived.id]),
-            allOrganizations: [active, other, legacy],
-            accessibleOrganizationIDs: [active.id, other.id, legacy.id],
             canonicalizer: canonicalizer
         )
-        XCTAssertEqual(Set(result.map(\.id)), Set([
-            activeArchived.id, legacyArchived.id, orphanedArchived.id, noOrganization.id
-        ]))
-        XCTAssertEqual(result.count, 4)
+        XCTAssertEqual(result.map(\.id), [activeArchived.id])
     }
 
     func testArchivedProjectionUnauthenticatedUsesCanonicalVisibleProperties() {
@@ -161,8 +156,7 @@ final class TenantHubProjectorTests: XCTestCase {
         let deleted = property(isArchived: true, deletedAt: Date())
         let result = projector.archivedProperties(
             from: [first, newer, deleted, property()],
-            access: access(authenticated: false), allOrganizations: [],
-            accessibleOrganizationIDs: [], canonicalizer: canonicalizer
+            access: access(authenticated: false), canonicalizer: canonicalizer
         )
         XCTAssertEqual(result.map(\.id), [first.id])
         XCTAssertEqual(result.first?.name, "Updated")

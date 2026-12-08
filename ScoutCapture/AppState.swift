@@ -8609,8 +8609,6 @@ final class AppState: ObservableObject {
         tenantHubProjector.archivedProperties(
             from: properties,
             access: tenantHubAccessScope(),
-            allOrganizations: allOrganizations,
-            accessibleOrganizationIDs: Set(accessibleOrganizations.map(\.id)),
             canonicalizer: propertyCanonicalizer
         )
     }
