@@ -603,8 +603,8 @@ private struct AppRootView: View {
         Group {
             if appState.requiresAuthentication && !appState.isAuthenticationReady {
                 LoadingView(
-                    progress: 0,
-                    showsProgressBar: false,
+                    progress: launchProgress,
+                    showsProgressBar: true,
                     showsLogo: true,
                     message: appState.isNetworkAvailable ? "Checking sign-in..." : startupOfflineMessage,
                     detailMessage: appState.isNetworkAvailable ? "Restoring your saved session." : startupOfflineDetail,
@@ -632,22 +632,33 @@ private struct AppRootView: View {
             } else if appState.requiresAuthentication && !appState.isOrganizationContextReady {
                 ZStack(alignment: .bottom) {
                     LoadingView(
-                        progress: 0,
-                        showsProgressBar: false,
+                        progress: launchProgress,
+                        showsProgressBar: true,
                         showsLogo: true,
-                        message: appState.isNetworkAvailable ? "Loading organization..." : startupOfflineMessage,
-                        detailMessage: appState.isNetworkAvailable ? "Preparing your workspace." : startupOfflineDetail,
-                        showsSpinner: appState.isNetworkAvailable
+                        message: appState.organizationAccessLoadFailed
+                            ? "Couldn't load organization"
+                            : (appState.isNetworkAvailable ? "Loading organization..." : startupOfflineMessage),
+                        detailMessage: appState.organizationAccessLoadFailed
+                            ? "Check your connection and try again."
+                            : (appState.isNetworkAvailable ? "Preparing your workspace." : startupOfflineDetail),
+                        showsSpinner: appState.isNetworkAvailable && !appState.organizationAccessLoadFailed
                     )
-                    Button("Sign Out") {
-                        Task { await appState.signOut() }
+                    if appState.organizationAccessLoadFailed {
+                        VStack(spacing: 12) {
+                            Button("Try Again") {
+                                Task { await appState.retryOrganizationAccess() }
+                            }
+                            Button("Sign Out") {
+                                Task { await appState.signOut() }
+                            }
+                        }
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        .background(Color.blue, in: Capsule())
+                        .padding(.bottom, 48)
                     }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
-                    .background(Color.blue, in: Capsule())
-                    .padding(.bottom, 48)
                 }
             } else if appState.requiresAuthentication && appState.activeOrganizationID == nil {
                 NoOrganizationAccessView()

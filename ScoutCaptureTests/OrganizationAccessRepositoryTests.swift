@@ -8,6 +8,8 @@ final class FakeOrganizationAccessRepository: OrganizationAccessRepository {
     let propertyID: UUID
     private(set) var invitations: [(String, String, UUID)] = []
     private(set) var membershipReadCount = 0
+    var membershipError: Error?
+    var membershipOverride: [ActiveOrganizationMembership]?
     private(set) var grantReadCount = 0
     private(set) var acceptedInvitationID: UUID?
     private(set) var scopeSet: String?
@@ -24,6 +26,8 @@ final class FakeOrganizationAccessRepository: OrganizationAccessRepository {
 
     func memberships(for userID: UUID) async throws -> [ActiveOrganizationMembership] {
         membershipReadCount += 1
+        if let membershipError { throw membershipError }
+        if let membershipOverride { return membershipOverride }
         guard userID == ownerID else { return [] }
         return [ActiveOrganizationMembership(id: orgID, name: "Test Organization",
             role: "owner", accessScope: "property")]
@@ -62,6 +66,73 @@ final class FakeOrganizationAccessRepository: OrganizationAccessRepository {
 
 @MainActor
 final class OrganizationAccessRepositoryTests: XCTestCase {
+    private func makeStartupApp(
+        auth: FakeAuthenticationRepository,
+        access: FakeOrganizationAccessRepository
+    ) -> AppState {
+        let suiteName = "OrganizationAccessStartupTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.set(true, forKey: "supabase_enabled")
+        return AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suiteName)),
+            userDefaults: defaults,
+            environment: [:],
+            authenticationRepository: auth,
+            organizationAccessRepository: access,
+            disableCloudBackupForTests: true
+        )
+    }
+
+    func testTransientStartupFailureKeepsAccessUnresolvedUntilRetrySucceeds() async {
+        let userID = UUID()
+        let orgID = UUID()
+        let auth = FakeAuthenticationRepository(user: AuthenticatedUser(id: userID, email: "owner@example.com"))
+        let access = FakeOrganizationAccessRepository(ownerID: userID, orgID: orgID, propertyID: UUID())
+        access.membershipError = URLError(.timedOut)
+        let app = makeStartupApp(auth: auth, access: access)
+        defer { app.shutdown() }
+
+        let restoredAfterFailure = await app.restoreAuthenticatedStartupAfterNetworkReconnect()
+        XCTAssertFalse(restoredAfterFailure)
+        XCTAssertFalse(app.isOrganizationContextReady)
+        XCTAssertTrue(app.organizationAccessLoadFailed)
+        XCTAssertNil(app.activeOrganizationID)
+
+        access.membershipError = nil
+        await app.retryOrganizationAccess()
+        XCTAssertTrue(app.isOrganizationContextReady)
+        XCTAssertFalse(app.organizationAccessLoadFailed)
+        XCTAssertEqual(app.activeOrganizationID, orgID)
+
+        access.membershipError = URLError(.timedOut)
+        await app.retryOrganizationAccess()
+        XCTAssertTrue(app.isOrganizationContextReady)
+        XCTAssertEqual(app.activeOrganizationID, orgID)
+        XCTAssertFalse(app.organizationAccessLoadFailed)
+    }
+
+    func testConfirmedEmptyAccessStaysConfirmedDuringLaterLookupFailure() async {
+        let userID = UUID()
+        let auth = FakeAuthenticationRepository(user: AuthenticatedUser(id: userID, email: "owner@example.com"))
+        let access = FakeOrganizationAccessRepository(ownerID: userID, orgID: UUID(), propertyID: UUID())
+        access.membershipOverride = []
+        let app = makeStartupApp(auth: auth, access: access)
+        defer { app.shutdown() }
+
+        let restoredWithEmptyAccess = await app.restoreAuthenticatedStartupAfterNetworkReconnect()
+        XCTAssertTrue(restoredWithEmptyAccess)
+        XCTAssertTrue(app.isOrganizationContextReady)
+        XCTAssertNil(app.activeOrganizationID)
+        XCTAssertFalse(app.organizationAccessLoadFailed)
+
+        access.membershipError = URLError(.timedOut)
+        await app.retryOrganizationAccess()
+        XCTAssertTrue(app.isOrganizationContextReady)
+        XCTAssertNil(app.activeOrganizationID)
+        XCTAssertFalse(app.organizationAccessLoadFailed)
+    }
+
     func testInjectedOrganizationAccessWorksWithoutSupabaseClient() async throws {
         let ownerID = UUID()
         let orgID = UUID()

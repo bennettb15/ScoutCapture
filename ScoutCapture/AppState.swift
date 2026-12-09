@@ -4487,6 +4487,7 @@ final class AppState: ObservableObject {
     @Published private(set) var activeOrganizationID: UUID?
     @Published private(set) var accessibleOrganizations: [ActiveOrganizationMembership] = []
     @Published private(set) var isOrganizationContextReady: Bool = false
+    @Published private(set) var organizationAccessLoadFailed: Bool = false
     @Published private(set) var activeOrganizationMembers: [OrganizationAccessMember] = []
     @Published private(set) var pendingOrganizationInvitations: [PendingOrganizationInvitation] = []
     @Published private(set) var localDiagnostics = LocalDiagnosticsState()
@@ -6881,6 +6882,7 @@ final class AppState: ObservableObject {
             return
         }
         let previousReady = isOrganizationContextReady
+        organizationAccessLoadFailed = false
         let previousActiveOrganizationID = self.activeOrganizationID
         let previousActiveOrganizationAccessScope = self.activeOrganizationMembershipAccessScope
 
@@ -7118,20 +7120,29 @@ final class AppState: ObservableObject {
     private static let accountDeletionPendingMessage =
         "Account deletion is in progress. Organization access has ended. Your login will be removed when deletion completes."
 
+    @MainActor
     private func handleOrganizationRefreshFailure(error: Error? = nil) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            let hasUsableContext = self.isOrganizationContextReady
-                && self.activeOrganizationID != nil
-                && !self.accessibleOrganizations.isEmpty
-            guard !hasUsableContext else { return }
-            if let error, Self.isAccountDeletionInProgressError(error) {
-                self.authenticationErrorMessage = Self.accountDeletionPendingMessage
-            }
-            // A failed lookup must resolve the startup gate. The no-access
-            // screen offers Sign Out instead of trapping the user on the logo.
-            self.resetOrganizationAccessState(ready: true, persistActiveSelection: false)
+        if let error, Self.isAccountDeletionInProgressError(error) {
+            authenticationErrorMessage = Self.accountDeletionPendingMessage
+            resetOrganizationAccessState(ready: true, persistActiveSelection: false)
+            return
         }
+        // A failed membership request says nothing about access. Preserve any
+        // previously confirmed context and keep first load behind the startup
+        // screen until a successful membership response arrives.
+        guard !isOrganizationContextReady else { return }
+        organizationAccessLoadFailed = true
+    }
+
+    @MainActor
+    func retryOrganizationAccess() async {
+        guard isNetworkAvailable,
+              isAuthenticationReady,
+              let userID = authenticatedSupabaseUser?.id else { return }
+        authAccessRebuildTask?.cancel()
+        authAccessRebuildTask = nil
+        organizationAccessLoadFailed = false
+        await runPostAuthenticationRebuild(for: userID)
     }
 
     @MainActor
@@ -7139,6 +7150,7 @@ final class AppState: ObservableObject {
         ready: Bool,
         persistActiveSelection: Bool
     ) {
+        organizationAccessLoadFailed = false
         if !accessibleOrganizations.isEmpty {
             accessibleOrganizations = []
         }
@@ -7384,15 +7396,6 @@ final class AppState: ObservableObject {
                 "currentUserID=\(currentAuthenticatedUserID?.uuidString ?? "nil")"
             )
             return
-        }
-
-        await MainActor.run {
-            let hasUsableContext = self.isOrganizationContextReady
-                && self.activeOrganizationID != nil
-                && !self.accessibleOrganizations.isEmpty
-            if !hasUsableContext {
-                self.isOrganizationContextReady = false
-            }
         }
 
         let memberships = try await repository.memberships(for: userID)
