@@ -960,7 +960,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertFalse(badge.showPendingExport)
     }
 
-    func testStaleOccupiedPropertyStatusDoesNotShowLockedBadge() throws {
+    func testStaleOccupiedPropertyStatusKeepsProbedLockBadge() throws {
         let fixture = try makeCutoverFixture()
         let record = makeStatusRecord(
             propertyID: fixture.property.id,
@@ -978,7 +978,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
 
         let badge = fixture.appState.propertyCardBadgeModel(for: fixture.property.id)
         XCTAssertEqual(badge.badgeSource, "property_status")
-        XCTAssertFalse(badge.showLock)
+        XCTAssertTrue(badge.showLock)
         XCTAssertFalse(badge.showDraft)
         XCTAssertFalse(badge.showPendingExport)
     }
@@ -1309,6 +1309,56 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
             reason: "test_home_refresh"
         )
         XCTAssertFalse(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showLock)
+    }
+
+    func testFreshEntryRecoversOnlyWhenGuardedStaleReleaseSucceeds() async throws {
+        let fixture = try makeCutoverFixture()
+        let sessionID = UUID()
+        let staleAt = Date().addingTimeInterval(-45 * 60)
+        let record = makeStatusRecord(
+            propertyID: fixture.property.id,
+            orgID: fixture.orgID,
+            status: .occupied,
+            activeSessionID: sessionID,
+            ownerUserID: UUID(),
+            ownerDeviceID: "other-device",
+            heartbeatAt: staleAt,
+            updatedAt: staleAt
+        )
+        fixture.appState._debugSetPropertyStatusFetchOverrideForTests { _, _ in [record] }
+        fixture.appState._debugSetLightweightPropertyEntryStatusOverrideForTests { propertyID, _, _ in
+            AppState.LightweightPropertyEntryStatus(
+                entryState: .staleClaimable,
+                propertyID: propertyID,
+                lockSessionID: sessionID,
+                lockedByUserID: record.ownerUserID,
+                lockedByEmail: nil,
+                lockedByDeviceID: "other-device",
+                lockedAt: staleAt,
+                updatedAt: staleAt,
+                serverTimestamp: Date(),
+                lockAgeSeconds: 45 * 60,
+                requiresFallback: false,
+                reason: "occupied_stale_claimable"
+            )
+        }
+        fixture.appState._debugSetStalePropertyLockReleaseOverrideForTests { _ in
+            (released: true, message: "released")
+        }
+        let recovered = await fixture.appState.evaluateFreshPropertyTapEntryPreflight(
+            propertyID: fixture.property.id,
+            context: "test_guarded_recovery"
+        )
+        XCTAssertNil(recovered?.block)
+
+        fixture.appState._debugSetStalePropertyLockReleaseOverrideForTests { _ in
+            (released: false, message: "protected_work")
+        }
+        let protected = await fixture.appState.evaluateFreshPropertyTapEntryPreflight(
+            propertyID: fixture.property.id,
+            context: "test_protected_claim"
+        )
+        XCTAssertEqual(protected?.block?.blockContext, "occupied")
     }
 
     func testExpiredOccupiedLeaseStopsShowingLockedForAllMembers() {

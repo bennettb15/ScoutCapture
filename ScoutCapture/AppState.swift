@@ -3464,6 +3464,7 @@ final class AppState: ObservableObject {
     typealias PropertyStatusShadowWriteOverride = (String, UUID, UUID?) async -> Bool
     typealias PropertyStatusFetchOverride = (UUID, [UUID]) async throws -> [PropertyStatusRecord]
     typealias LightweightPropertyEntryStatusOverride = (UUID, UUID?, String) async throws -> LightweightPropertyEntryStatus
+    typealias StalePropertyLockReleaseOverride = (UUID) async -> (released: Bool, message: String)
     typealias SessionSoftDeleteRPCOverride = (UUID) async throws -> Void
     typealias SessionSoftDeleteRefreshOverride = () async -> Bool
     typealias SessionDeletePreflightRefreshOverride = (UUID, UUID, UUID) async throws -> SessionDeletePreflightSnapshot
@@ -5511,6 +5512,7 @@ final class AppState: ObservableObject {
     private var propertyStatusShadowWriteOverride: PropertyStatusShadowWriteOverride?
     private var propertyStatusFetchOverride: PropertyStatusFetchOverride?
     private var lightweightPropertyEntryStatusOverride: LightweightPropertyEntryStatusOverride?
+    private var stalePropertyLockReleaseOverride: StalePropertyLockReleaseOverride?
     private var sessionSoftDeleteRPCOverride: SessionSoftDeleteRPCOverride?
     private var sessionSoftDeleteRefreshOverride: SessionSoftDeleteRefreshOverride?
     private var sessionDeletePreflightRefreshOverride: SessionDeletePreflightRefreshOverride?
@@ -7110,6 +7112,12 @@ final class AppState: ObservableObject {
         _ override: LightweightPropertyEntryStatusOverride?
     ) {
         lightweightPropertyEntryStatusOverride = override
+    }
+
+    func _debugSetStalePropertyLockReleaseOverrideForTests(
+        _ override: StalePropertyLockReleaseOverride?
+    ) {
+        stalePropertyLockReleaseOverride = override
     }
 #endif
 
@@ -39404,7 +39412,7 @@ final class AppState: ObservableObject {
                     decision: nil,
                     context: "\(context)_fresh_missing"
                 )
-                if let lightweightDecision = evaluateLightweightPropertyEntryBlockProbe(
+                if let lightweightDecision = await resolveLightweightPropertyEntryBlockProbe(
                     status: await lightweightStatus,
                     propertyID: propertyID,
                     context: "\(context)_property_status_missing"
@@ -39446,7 +39454,7 @@ final class AppState: ObservableObject {
                 (freshRecord.ownerUserID == nil && freshRecord.updatedBy == currentUserID)) {
                 return resolvedDecision
             }
-            if let lightweightDecision = evaluateLightweightPropertyEntryBlockProbe(
+            if let lightweightDecision = await resolveLightweightPropertyEntryBlockProbe(
                 status: await lightweightStatus,
                 propertyID: propertyID,
                 context: "\(context)_property_status_allowed"
@@ -39472,7 +39480,7 @@ final class AppState: ObservableObject {
                 if resolvedCachedDecision.isBlocked {
                     return resolvedCachedDecision
                 }
-                if let lightweightDecision = evaluateLightweightPropertyEntryBlockProbe(
+                if let lightweightDecision = await resolveLightweightPropertyEntryBlockProbe(
                     status: await lightweightStatus,
                     propertyID: propertyID,
                     context: "\(context)_fresh_failed_cached_allowed"
@@ -39518,6 +39526,28 @@ final class AppState: ObservableObject {
             context: context
         )
         return decision
+    }
+
+    @MainActor
+    private func resolveLightweightPropertyEntryBlockProbe(
+        status: LightweightPropertyEntryStatus?,
+        propertyID: UUID,
+        context: String
+    ) async -> PropertyStatusEntryPreflightDecision? {
+        if status?.propertyID == propertyID,
+           status?.entryState == .staleClaimable {
+            // The server checks for sessions, photos, and unfinished uploads
+            // before releasing an expired empty claim. Do this before showing
+            // a lock prompt; a fresh session is claimed later by the camera.
+            let recovery = await releaseStalePropertyLock(propertyID: propertyID)
+            if recovery.released {
+                locallyLockedPropertyIDs.remove(propertyID)
+                return nil
+            }
+        }
+        return evaluateLightweightPropertyEntryBlockProbe(
+            status: status, propertyID: propertyID, context: context
+        )
     }
 
     @MainActor
@@ -39656,6 +39686,11 @@ final class AppState: ObservableObject {
 
     @MainActor
     func releaseStalePropertyLock(propertyID: UUID) async -> (released: Bool, message: String) {
+#if DEBUG
+        if let stalePropertyLockReleaseOverride {
+            return await stalePropertyLockReleaseOverride(propertyID)
+        }
+#endif
         guard isNetworkAvailable, let repository = propertyStatusRepository,
               authenticatedSupabaseUser != nil else {
             return (false, "Connect to the internet and try again.")
