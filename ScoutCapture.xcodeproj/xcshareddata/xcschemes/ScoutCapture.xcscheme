@@ -80,16 +80,6 @@
       </BuildableProductRunnable>
       <EnvironmentVariables>
          <EnvironmentVariable
-            key = "SCOUTCAPTURE_SUPABASE_URL"
-            value = "https://crcylkfymmbtlmnomjwd.supabase.co"
-            isEnabled = "YES">
-         </EnvironmentVariable>
-         <EnvironmentVariable
-            key = "SCOUTCAPTURE_SUPABASE_ANON_KEY"
-            value = "sb_publishable_R32hGBOE9Tg-6toH4bFFWg_ipduvDDq"
-            isEnabled = "YES">
-         </EnvironmentVariable>
-         <EnvironmentVariable
             key = "session_snapshot_shadow_write_enabled"
             value = "true"
             isEnabled = "NO">
