@@ -226,6 +226,28 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
         XCTAssertTrue(productionWithGate.isProductionSnapshotValidationManualOnly)
     }
 
+    func testNormalDebugLaunchIgnoresRetiredBackendOverride() {
+        let liveURL = "https://\(SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef).supabase.co"
+        let loader = SupabaseConfigurationLoader()
+        let config = loader.load(
+            bundle: Phase2C23ITestBundle(values: [
+                "SCOUTCAPTURE_BACKEND_PROFILE": "live",
+                "SUPABASE_URL": liveURL,
+                "SUPABASE_ANON_KEY": "live-key"
+            ]),
+            environment: [
+                "SCOUTCAPTURE_SUPABASE_URL": "https://\(SupabaseRuntimeConfiguration.v2BackendProjectRef).supabase.co",
+                "SCOUTCAPTURE_SUPABASE_ANON_KEY": "retired-key"
+            ],
+            debugOverrideAllowed: false
+        )
+
+        XCTAssertEqual(config.source, .infoPlist)
+        XCTAssertEqual(config.url?.absoluteString, liveURL)
+        XCTAssertEqual(config.anonKey, "live-key")
+        XCTAssertTrue(config.isApprovedV2BackendTarget)
+    }
+
     func testSignedBundleSelectsLiveProfileAndRejectsUnknownProfile() {
         let liveURL = "https://\(SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef).supabase.co"
         let loader = SupabaseConfigurationLoader()
