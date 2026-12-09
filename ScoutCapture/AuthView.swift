@@ -4,6 +4,18 @@ import SwiftUI
 enum ScoutWebLinks {
     static let accountDeletion = URL(string: "https://www.scoutclear.com/account")!
     static let privacyPolicy = URL(string: "https://www.scoutclear.com/privacy")!
+    static let reportsPortal = URL(string: "https://scoutclear.com/reports")!
+
+    static func reportsPortalURL(for organizationID: UUID?) -> URL {
+        guard let organizationID,
+              var components = URLComponents(url: reportsPortal, resolvingAgainstBaseURL: false) else {
+            return reportsPortal
+        }
+        components.queryItems = [
+            URLQueryItem(name: "orgId", value: organizationID.uuidString.lowercased())
+        ]
+        return components.url ?? reportsPortal
+    }
 }
 
 enum PasswordRecoveryFlow {

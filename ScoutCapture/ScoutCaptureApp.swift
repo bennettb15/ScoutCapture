@@ -2262,8 +2262,28 @@ struct SessionHubView: View {
             }
 
             if !isSearchExpanded {
-                ZStack {
-                    HStack {
+                HStack(spacing: 8) {
+                    Link(destination: ScoutWebLinks.reportsPortalURL(for: appState.activeOrganizationID)) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "doc.text")
+                            Text("Reports")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(buttonLabel)
+                        .padding(.horizontal, 12)
+                        .frame(height: 42)
+                        .background(buttonFill)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(buttonStroke, lineWidth: 1))
+                    }
+                    .accessibilityLabel("Open Reports Portal")
+                    .accessibilityHint("Opens in your browser")
+
+                    Spacer(minLength: 4)
+
+                    HStack(spacing: 8) {
                         Button {
                             runManualPropertyRefresh()
                         } label: {
@@ -2283,7 +2303,6 @@ struct SessionHubView: View {
                         .disabled(manualRefreshInFlight || isLoadingInitialProperties)
                         .accessibilityLabel(manualRefreshInFlight ? "Refreshing properties" : "Refresh properties")
 
-                        Spacer(minLength: 0)
                         Button {
                             showSettingsSheet = true
                         } label: {
