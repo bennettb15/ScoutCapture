@@ -1248,6 +1248,69 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertNil(evaluation.decision?.block)
     }
 
+    func testStaleOccupiedEntryLockAppearsOnPropertyRowAndClearsWhenProbeUnlocks() async throws {
+        let fixture = try makeCutoverFixture()
+        let sessionID = UUID()
+        let ownerID = UUID()
+        let staleAt = Date().addingTimeInterval(-45 * 60)
+        let staleOccupied = makeStatusRecord(
+            propertyID: fixture.property.id,
+            orgID: fixture.orgID,
+            status: .occupied,
+            activeSessionID: sessionID,
+            ownerUserID: ownerID,
+            ownerDeviceID: "other-device",
+            heartbeatAt: staleAt,
+            updatedAt: staleAt
+        )
+        fixture.appState._debugReplacePropertyStatusCacheForTests([staleOccupied])
+        XCTAssertFalse(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showLock)
+
+        fixture.appState._debugSetLightweightPropertyEntryStatusOverrideForTests { propertyID, _, _ in
+            AppState.LightweightPropertyEntryStatus(
+                entryState: .staleClaimable,
+                propertyID: propertyID,
+                lockSessionID: sessionID,
+                lockedByUserID: ownerID,
+                lockedByEmail: "demo@scoutclear.com",
+                lockedByDeviceID: "other-device",
+                lockedAt: staleAt,
+                updatedAt: staleAt,
+                serverTimestamp: Date(),
+                lockAgeSeconds: 45 * 60,
+                requiresFallback: false,
+                reason: "stale_occupied"
+            )
+        }
+        await fixture.appState.refreshLightweightPropertyEntryLocks(
+            propertyIDs: [fixture.property.id],
+            reason: "test_home"
+        )
+        XCTAssertTrue(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showLock)
+
+        fixture.appState._debugSetLightweightPropertyEntryStatusOverrideForTests { propertyID, _, _ in
+            AppState.LightweightPropertyEntryStatus(
+                entryState: .unlockedAndClaimed,
+                propertyID: propertyID,
+                lockSessionID: nil,
+                lockedByUserID: nil,
+                lockedByEmail: nil,
+                lockedByDeviceID: nil,
+                lockedAt: nil,
+                updatedAt: Date(),
+                serverTimestamp: Date(),
+                lockAgeSeconds: nil,
+                requiresFallback: false,
+                reason: "unlocked"
+            )
+        }
+        await fixture.appState.refreshLightweightPropertyEntryLocks(
+            propertyIDs: [fixture.property.id],
+            reason: "test_home_refresh"
+        )
+        XCTAssertFalse(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showLock)
+    }
+
     func testExpiredOccupiedLeaseStopsShowingLockedForAllMembers() {
         let ownerID = UUID()
         let record = makeStatusRecord(

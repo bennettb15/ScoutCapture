@@ -37775,6 +37775,14 @@ final class AppState: ObservableObject {
             reason: reason
         )
         guard !Task.isCancelled else { return }
+        let staleOccupiedPropertyIDs = propertyIDs.filter {
+            propertyStatusByPropertyID[$0].map { isStalePropertyStatusOccupied($0) } == true
+        }
+        await refreshLightweightPropertyEntryLocks(
+            propertyIDs: staleOccupiedPropertyIDs,
+            reason: reason
+        )
+        guard !Task.isCancelled else { return }
         guard lastPropertyStatusRefreshAt != previousRefresh else { return }
         await recoverEmptyClaimsOnHome()
     }
@@ -39521,11 +39529,12 @@ final class AppState: ObservableObject {
         guard !uniquePropertyIDs.isEmpty else { return }
 
         for propertyID in uniquePropertyIDs {
-            // The property-status refresh already supplies the authoritative
-            // badge. A later entry probe can replace it with a partial lock
-            // record and make Move Draft or Draft Locked flash on Home.
-            // Keep the probe only for properties without a status row.
-            if propertyStatusByPropertyID[propertyID] != nil {
+            guard !Task.isCancelled else { return }
+            // A stale occupied row is hidden by the status badge, but the
+            // read-only entry probe may still block it until its lock is
+            // explicitly resolved. Probe that case as well as missing rows.
+            if let record = propertyStatusByPropertyID[propertyID],
+               !isStalePropertyStatusOccupied(record) {
                 continue
             }
             guard canAccessProperty(propertyID),
@@ -39537,6 +39546,8 @@ final class AppState: ObservableObject {
             }
             if sessionEntryBlock(for: status) != nil {
                 cacheLockPresentation(from: status, reason: "\(reason)_lightweight_probe")
+            } else {
+                locallyLockedPropertyIDs.remove(propertyID)
             }
         }
     }
@@ -47466,7 +47477,7 @@ final class AppState: ObservableObject {
         }
         if locallyLockedPropertyIDs.contains(propertyID),
            record.status == .draft ||
-            (record.status == .occupied && !isStalePropertyStatusOccupied(record)) {
+            record.status == .occupied {
             return PropertyStatusCompareAnswer(
                 visibleBadgeState: .locked,
                 draftCountIncluded: false,
