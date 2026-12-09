@@ -524,10 +524,10 @@ private struct AppRootView: View {
     let skipStartupLoading: Bool
     let onInitialLaunchCompleted: () -> Void
     @State private var sessionHubReady: Bool = false
-    @State private var minimumLaunchDelayMet: Bool = false
     @State private var didStartWarmup: Bool = false
-    @State private var didStartAuthenticatedWarmup: Bool = false
-    @State private var didCompleteAuthenticatedWarmup: Bool = false
+    @State private var didStartLocalWarmup: Bool = false
+    @State private var didCompleteLocalWarmup: Bool = false
+    @State private var didPrewarmSessionTools: Bool = false
     @State private var launchProgress: Double = 0
     @State private var showsProgressBar: Bool = false
     @State private var startupLoadingDetail: String? = nil
@@ -546,13 +546,13 @@ private struct AppRootView: View {
     private let warmLaunchTimeoutSeconds: TimeInterval = 15.0
 
     private var isAppReady: Bool {
-        skipStartupLoading || (sessionHubReady && minimumLaunchDelayMet)
+        skipStartupLoading || sessionHubReady
     }
 
     private var canPrepareHomePropertyList: Bool {
         guard isAppReady else { return false }
         guard appState.requiresAuthentication else { return true }
-        return didCompleteAuthenticatedWarmup &&
+        return didCompleteLocalWarmup &&
             appState.isAuthenticationReady &&
             appState.isAuthenticated &&
             appState.isOrganizationContextReady
@@ -624,6 +624,7 @@ private struct AppRootView: View {
             } else if !appState.isNetworkAvailable || hasShownOfflineSessionHub {
                 SessionHubView(
                     initialPropertyListTimedOut: false,
+                    isLoadingInitialProperties: false,
                     isRefreshingAfterReconnect: appState.isNetworkAvailable &&
                         !offlineReconnectRefreshFinished && !offlineReconnectRefreshFailed,
                     reconnectRefreshFailed: appState.isNetworkAvailable && offlineReconnectRefreshFailed,
@@ -662,18 +663,10 @@ private struct AppRootView: View {
                 }
             } else if appState.requiresAuthentication && appState.activeOrganizationID == nil {
                 NoOrganizationAccessView()
-            } else if !homePropertyListReady {
-                LoadingView(
-                    progress: launchProgress,
-                    showsProgressBar: true,
-                    showsLogo: true,
-                    message: isStartupWaitingForNetwork && !appState.isNetworkAvailable ? "No network connection" : "Preparing property list...",
-                    detailMessage: startupLoadingDetailMessage,
-                    showsSpinner: startupShowsSpinner
-                )
             } else {
                 SessionHubView(
                     initialPropertyListTimedOut: shouldShowInitialPropertyListUpdatingBanner,
+                    isLoadingInitialProperties: !homePropertyListReady,
                     isRefreshingAfterReconnect: false,
                     reconnectRefreshFailed: false,
                     onRetryReconnect: {}
@@ -681,12 +674,11 @@ private struct AppRootView: View {
             }
         }
         .onChange(of: appState.isAuthenticationReady) { _, _ in
-            startAuthenticatedWarmupIfNeeded()
+            updateLaunchProgressForCurrentReadiness()
             startHomePropertyListReadinessIfNeeded()
         }
         .onChange(of: appState.isAuthenticated) { _, _ in
             if appState.isAuthenticated {
-                startAuthenticatedWarmupIfNeeded()
                 if startupNetworkGateActive && appState.isNetworkAvailable {
                     attemptStartupNetworkRecovery()
                 }
@@ -699,13 +691,17 @@ private struct AppRootView: View {
             startHomePropertyListReadinessIfNeeded()
         }
         .onChange(of: appState.isOrganizationContextReady) { _, _ in
+            updateLaunchProgressForCurrentReadiness()
             startHomePropertyListReadinessIfNeeded()
         }
         .onChange(of: sessionHubReady) { _, _ in
             startHomePropertyListReadinessIfNeeded()
         }
-        .onChange(of: minimumLaunchDelayMet) { _, _ in
-            startHomePropertyListReadinessIfNeeded()
+        .onChange(of: homePropertyListReady) { _, isReady in
+            updateLaunchProgressForCurrentReadiness()
+            if isReady {
+                prewarmSessionToolsAfterHomeAppears()
+            }
         }
         .onChange(of: appState.isNetworkAvailable) { _, isAvailable in
             handleNetworkAvailabilityChange(isAvailable)
@@ -719,6 +715,7 @@ private struct AppRootView: View {
         .task {
             guard !didStartWarmup else { return }
             didStartWarmup = true
+            startLocalWarmupIfNeeded()
             if !appState.isNetworkAvailable {
                 hasShownOfflineSessionHub = true
                 startupNetworkGateActive = appState.properties.isEmpty
@@ -726,8 +723,6 @@ private struct AppRootView: View {
 
             if skipStartupLoading {
                 sessionHubReady = true
-                minimumLaunchDelayMet = true
-                startAuthenticatedWarmupIfNeeded()
                 return
             }
 
@@ -735,37 +730,40 @@ private struct AppRootView: View {
                 showsProgressBar = true
             }
             advanceLaunchProgress(to: 0.22)
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
-            advanceLaunchProgress(to: 0.96)
-            minimumLaunchDelayMet = true
             sessionHubReady = true
-            startAuthenticatedWarmupIfNeeded()
+            updateLaunchProgressForCurrentReadiness()
             onInitialLaunchCompleted()
         }
     }
 
-    private func startAuthenticatedWarmupIfNeeded() {
-        guard !didStartAuthenticatedWarmup else { return }
-        guard !appState.requiresAuthentication ||
-                (appState.isAuthenticationReady && appState.isAuthenticated) else { return }
-
-        didStartAuthenticatedWarmup = true
+    private func startLocalWarmupIfNeeded() {
+        guard !didStartLocalWarmup else { return }
+        didStartLocalWarmup = true
         scheduleStartupLoadingFeedback()
-        CameraManager.prewarm()
-        AddPropertyWarmup.prewarm()
-        OptionalDetailNoteWarmup.prewarm()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + warmLaunchTimeoutSeconds) {
-            guard !didCompleteAuthenticatedWarmup else { return }
+            guard !didCompleteLocalWarmup else { return }
             propertyListReadinessTimedOut = true
-            didCompleteAuthenticatedWarmup = true
+            didCompleteLocalWarmup = true
+            updateLaunchProgressForCurrentReadiness()
             startHomePropertyListReadinessIfNeeded()
         }
 
         appState.warmLaunchReadiness {
             propertyListReadinessTimedOut = false
-            didCompleteAuthenticatedWarmup = true
+            didCompleteLocalWarmup = true
+            updateLaunchProgressForCurrentReadiness()
             startHomePropertyListReadinessIfNeeded()
+        }
+    }
+
+    private func prewarmSessionToolsAfterHomeAppears() {
+        guard !didPrewarmSessionTools else { return }
+        didPrewarmSessionTools = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            CameraManager.prewarm()
+            AddPropertyWarmup.prewarm()
+            OptionalDetailNoteWarmup.prewarm()
         }
     }
 
@@ -786,6 +784,18 @@ private struct AppRootView: View {
         guard clamped > launchProgress else { return }
         withAnimation(.easeOut(duration: 0.20)) {
             launchProgress = clamped
+        }
+    }
+
+    private func updateLaunchProgressForCurrentReadiness() {
+        if homePropertyListReady {
+            advanceLaunchProgress(to: 1.0)
+        } else if appState.isOrganizationContextReady && didCompleteLocalWarmup {
+            advanceLaunchProgress(to: 0.80)
+        } else if appState.isOrganizationContextReady {
+            advanceLaunchProgress(to: 0.65)
+        } else if appState.isAuthenticationReady {
+            advanceLaunchProgress(to: 0.40)
         }
     }
 
@@ -976,6 +986,7 @@ struct SessionHubView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     let initialPropertyListTimedOut: Bool
+    let isLoadingInitialProperties: Bool
     let isRefreshingAfterReconnect: Bool
     let reconnectRefreshFailed: Bool
     let onRetryReconnect: () -> Void
@@ -1196,13 +1207,25 @@ struct SessionHubView: View {
 
                 Group {
                     let showArchivedSection = showArchivedProperties
-                    let hasNoMatches = filteredActiveProperties.isEmpty && (!showArchivedSection || filteredArchivedProperties.isEmpty)
-                    let hasNoPropertiesAtAll = activeProperties.isEmpty && (!showArchivedSection || archivedProperties.isEmpty)
+                    let hasNoMatches = !isLoadingInitialProperties && filteredActiveProperties.isEmpty && (!showArchivedSection || filteredArchivedProperties.isEmpty)
+                    let hasNoPropertiesAtAll = !isLoadingInitialProperties && activeProperties.isEmpty && (!showArchivedSection || archivedProperties.isEmpty)
                     if !appState.isNetworkAvailable {
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
                         } description: {
                             Text("Connect to Wi-Fi or cellular to load your properties.")
+                        }
+                    } else if isLoadingInitialProperties {
+                        ContentUnavailableView {
+                            Label("Loading Properties", systemImage: "house")
+                        } description: {
+                            VStack(spacing: 14) {
+                                Text("Preparing your property list.")
+                                ProgressView()
+                                    .progressViewStyle(.circular)
+                                    .tint(.blue)
+                                    .accessibilityLabel("Loading properties")
+                            }
                         }
                     } else if isRefreshingAfterReconnect {
                         ContentUnavailableView {
@@ -1449,22 +1472,16 @@ struct SessionHubView: View {
                 photoCount: transferredClaimPhotoCount
             ))
             .onAppear {
-                isOpeningProperty = false
-                pressedPropertyID = nil
-                fastLaneOpeningProperty = nil
-                appState.markHomePropertyListVisible()
-                if appState.properties.isEmpty {
-                    beginStartupPlaceholderHoldWindow()
-                } else {
-                    placeholderHoldUntil = nil
-                }
-                appState.triggerBackupForLifecycleEvent(after: 8.0)
-                selectionHaptic.prepare()
-                prefetchLocalDraftReferences()
+                prepareVisibleHomeIfReady()
             }
-            .task(id: scenePhase == .active && path.isEmpty &&
+            .onChange(of: isLoadingInitialProperties) { _, isLoading in
+                if !isLoading {
+                    prepareVisibleHomeIfReady()
+                }
+            }
+            .task(id: !isLoadingInitialProperties && scenePhase == .active && path.isEmpty &&
                 fastLaneOpeningProperty == nil && fastLanePreviewRequest == nil && !isOpeningProperty) {
-                guard scenePhase == .active && path.isEmpty &&
+                guard !isLoadingInitialProperties && scenePhase == .active && path.isEmpty &&
                     fastLaneOpeningProperty == nil && fastLanePreviewRequest == nil && !isOpeningProperty else { return }
                 await appState.refreshVisiblePropertyStatusForHome(reason: "home_visible")
                 guard !Task.isCancelled else { return }
@@ -2339,6 +2356,22 @@ struct SessionHubView: View {
         }
     }
 
+    private func prepareVisibleHomeIfReady() {
+        guard !isLoadingInitialProperties else { return }
+        isOpeningProperty = false
+        pressedPropertyID = nil
+        fastLaneOpeningProperty = nil
+        appState.markHomePropertyListVisible()
+        if appState.properties.isEmpty {
+            beginStartupPlaceholderHoldWindow()
+        } else {
+            placeholderHoldUntil = nil
+        }
+        appState.triggerBackupForLifecycleEvent(after: 8.0)
+        selectionHaptic.prepare()
+        prefetchLocalDraftReferences()
+    }
+
     private var countersHeader: some View {
         VStack(spacing: 12) {
             if isSearchExpanded {
@@ -2364,7 +2397,7 @@ struct SessionHubView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .disabled(manualRefreshInFlight)
+                        .disabled(manualRefreshInFlight || isLoadingInitialProperties)
                         .accessibilityLabel(manualRefreshInFlight ? "Refreshing properties" : "Refresh properties")
 
                         Spacer(minLength: 0)
@@ -2413,7 +2446,7 @@ struct SessionHubView: View {
                 HStack(spacing: 12) {
                     counterCard(
                         title: "Drafts",
-                        value: draftCount,
+                        value: isLoadingInitialProperties ? nil : draftCount,
                         tint: .orange,
                         isActive: propertyListFilter == .drafts
                     ) {
@@ -2421,7 +2454,7 @@ struct SessionHubView: View {
                     }
                     counterCard(
                         title: "Pending Export",
-                        value: pendingExportCount,
+                        value: isLoadingInitialProperties ? nil : pendingExportCount,
                         tint: .blue,
                         isActive: propertyListFilter == .pendingExport
                     ) {
@@ -2446,6 +2479,7 @@ struct SessionHubView: View {
 
             if !isSearchExpanded {
                 propertiesSearchRow
+                    .disabled(isLoadingInitialProperties)
             }
 
             if !appState.isNetworkAvailable {
@@ -2643,6 +2677,7 @@ struct SessionHubView: View {
                 )
         }
         .buttonStyle(.plain)
+        .disabled(isLoadingInitialProperties)
     }
 
     private func collapseSearch() {
@@ -2683,7 +2718,7 @@ struct SessionHubView: View {
     @ViewBuilder
     private func counterCard(
         title: String,
-        value: Int,
+        value: Int?,
         tint: Color,
         isActive: Bool,
         action: @escaping () -> Void
@@ -2693,7 +2728,7 @@ struct SessionHubView: View {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(isActive ? .white : headerPrimaryLabel)
-                Text("\(value)")
+                Text(value.map { String($0) } ?? "—")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundColor(isActive ? .white : tint)
             }
@@ -2708,6 +2743,7 @@ struct SessionHubView: View {
             )
         }
         .buttonStyle(.plain)
+        .disabled(isLoadingInitialProperties)
     }
 
     private struct HubSettingsSheet: View {
