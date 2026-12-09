@@ -528,9 +528,6 @@ private struct AppRootView: View {
     @State private var didStartLocalWarmup: Bool = false
     @State private var didCompleteLocalWarmup: Bool = false
     @State private var didPrewarmSessionTools: Bool = false
-    @State private var launchProgress: Double = 0
-    @State private var showsProgressBar: Bool = false
-    @State private var startupLoadingDetail: String? = nil
     @State private var propertyListReadinessTimedOut: Bool = false
     @State private var homePropertyListReady: Bool = false
     @State private var didStartHomePropertyListReadiness: Bool = false
@@ -542,7 +539,7 @@ private struct AppRootView: View {
     @State private var offlineReconnectRefreshFinished: Bool = false
     @State private var offlineReconnectRefreshFailed: Bool = false
     @State private var offlineReconnectGeneration: Int = 0
-    // Keep first property-row badge/cloud hydration behind splash when possible.
+    // Let the Session View shell appear while property-row badge and cloud status hydrate.
     private let warmLaunchTimeoutSeconds: TimeInterval = 15.0
 
     private var isAppReady: Bool {
@@ -566,115 +563,37 @@ private struct AppRootView: View {
         initialPropertyListTimedOut && appState.isInitialPropertyListUpdateStillActive
     }
 
-    private var isStartupWaitingForNetwork: Bool {
-        appState.properties.isEmpty && (!appState.isNetworkAvailable || startupNetworkGateActive)
+    private var isOfflineSessionFlow: Bool {
+        !appState.isNetworkAvailable || hasShownOfflineSessionHub
     }
 
-    private var startupLoadingMessage: String {
-        if isStartupWaitingForNetwork && !appState.isNetworkAvailable {
-            return "No network connection"
-        }
-        return "Loading properties..."
-    }
-
-    private var startupLoadingDetailMessage: String? {
-        if isStartupWaitingForNetwork {
-            if appState.isNetworkAvailable {
-                return "Connection restored. Loading properties."
-            }
-            return "Connect to Wi-Fi or cellular to load properties."
-        }
-        return startupLoadingDetail
-    }
-
-    private var startupShowsSpinner: Bool {
-        appState.isNetworkAvailable
-    }
-
-    private var startupOfflineMessage: String {
-        "No network connection"
-    }
-
-    private var startupOfflineDetail: String {
-        "Connect to Wi-Fi or cellular to load properties."
+    private var isLoadingInitialSessionHub: Bool {
+        !isAppReady ||
+            (appState.requiresAuthentication &&
+                (!appState.isAuthenticationReady ||
+                 (!isOfflineSessionFlow && !appState.isOrganizationContextReady))) ||
+            (!isOfflineSessionFlow && !homePropertyListReady)
     }
 
     var body: some View {
         Group {
-            if appState.requiresAuthentication && !appState.isAuthenticationReady {
-                LoadingView(
-                    progress: launchProgress,
-                    showsProgressBar: true,
-                    showsLogo: true,
-                    message: appState.isNetworkAvailable ? "Checking sign-in..." : startupOfflineMessage,
-                    detailMessage: appState.isNetworkAvailable ? "Restoring your saved session." : startupOfflineDetail,
-                    showsSpinner: appState.isNetworkAvailable
-                )
-            } else if appState.requiresAuthentication && !appState.isAuthenticated {
+            if appState.requiresAuthentication && appState.isAuthenticationReady && !appState.isAuthenticated {
                 AuthView()
-            } else if !isAppReady {
-                LoadingView(
-                    progress: launchProgress,
-                    showsProgressBar: showsProgressBar,
-                    showsLogo: true,
-                    message: startupLoadingMessage,
-                    detailMessage: startupLoadingDetailMessage,
-                    showsSpinner: startupShowsSpinner
-                )
-            } else if !appState.isNetworkAvailable || hasShownOfflineSessionHub {
-                SessionHubView(
-                    initialPropertyListTimedOut: false,
-                    isLoadingInitialProperties: false,
-                    isRefreshingAfterReconnect: appState.isNetworkAvailable &&
-                        !offlineReconnectRefreshFinished && !offlineReconnectRefreshFailed,
-                    reconnectRefreshFailed: appState.isNetworkAvailable && offlineReconnectRefreshFailed,
-                    onRetryReconnect: refreshOfflineSessionHubAfterReconnect
-                )
-            } else if appState.requiresAuthentication && !appState.isOrganizationContextReady {
-                ZStack(alignment: .bottom) {
-                    LoadingView(
-                        progress: launchProgress,
-                        showsProgressBar: true,
-                        showsLogo: true,
-                        message: appState.organizationAccessLoadFailed
-                            ? "Couldn't load organization"
-                            : (appState.isNetworkAvailable ? "Loading organization..." : startupOfflineMessage),
-                        detailMessage: appState.organizationAccessLoadFailed
-                            ? "Check your connection and try again."
-                            : (appState.isNetworkAvailable ? "Preparing your workspace." : startupOfflineDetail),
-                        showsSpinner: appState.isNetworkAvailable && !appState.organizationAccessLoadFailed
-                    )
-                    if appState.organizationAccessLoadFailed {
-                        VStack(spacing: 12) {
-                            Button("Try Again") {
-                                Task { await appState.retryOrganizationAccess() }
-                            }
-                            Button("Sign Out") {
-                                Task { await appState.signOut() }
-                            }
-                        }
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 12)
-                        .background(Color.blue, in: Capsule())
-                        .padding(.bottom, 48)
-                    }
-                }
-            } else if appState.requiresAuthentication && appState.activeOrganizationID == nil {
+            } else if !isOfflineSessionFlow && isAppReady && appState.requiresAuthentication &&
+                        appState.isOrganizationContextReady && appState.activeOrganizationID == nil {
                 NoOrganizationAccessView()
             } else {
                 SessionHubView(
-                    initialPropertyListTimedOut: shouldShowInitialPropertyListUpdatingBanner,
-                    isLoadingInitialProperties: !homePropertyListReady,
-                    isRefreshingAfterReconnect: false,
-                    reconnectRefreshFailed: false,
-                    onRetryReconnect: {}
+                    initialPropertyListTimedOut: !isOfflineSessionFlow && shouldShowInitialPropertyListUpdatingBanner,
+                    isLoadingInitialProperties: isLoadingInitialSessionHub,
+                    isRefreshingAfterReconnect: isOfflineSessionFlow && appState.isNetworkAvailable &&
+                        !offlineReconnectRefreshFinished && !offlineReconnectRefreshFailed,
+                    reconnectRefreshFailed: isOfflineSessionFlow && appState.isNetworkAvailable && offlineReconnectRefreshFailed,
+                    onRetryReconnect: refreshOfflineSessionHubAfterReconnect
                 )
             }
         }
         .onChange(of: appState.isAuthenticationReady) { _, _ in
-            updateLaunchProgressForCurrentReadiness()
             startHomePropertyListReadinessIfNeeded()
         }
         .onChange(of: appState.isAuthenticated) { _, _ in
@@ -691,14 +610,12 @@ private struct AppRootView: View {
             startHomePropertyListReadinessIfNeeded()
         }
         .onChange(of: appState.isOrganizationContextReady) { _, _ in
-            updateLaunchProgressForCurrentReadiness()
             startHomePropertyListReadinessIfNeeded()
         }
         .onChange(of: sessionHubReady) { _, _ in
             startHomePropertyListReadinessIfNeeded()
         }
         .onChange(of: homePropertyListReady) { _, isReady in
-            updateLaunchProgressForCurrentReadiness()
             if isReady {
                 prewarmSessionToolsAfterHomeAppears()
             }
@@ -726,12 +643,7 @@ private struct AppRootView: View {
                 return
             }
 
-            withAnimation(.easeOut(duration: 0.16)) {
-                showsProgressBar = true
-            }
-            advanceLaunchProgress(to: 0.22)
             sessionHubReady = true
-            updateLaunchProgressForCurrentReadiness()
             onInitialLaunchCompleted()
         }
     }
@@ -739,20 +651,16 @@ private struct AppRootView: View {
     private func startLocalWarmupIfNeeded() {
         guard !didStartLocalWarmup else { return }
         didStartLocalWarmup = true
-        scheduleStartupLoadingFeedback()
-
         DispatchQueue.main.asyncAfter(deadline: .now() + warmLaunchTimeoutSeconds) {
             guard !didCompleteLocalWarmup else { return }
             propertyListReadinessTimedOut = true
             didCompleteLocalWarmup = true
-            updateLaunchProgressForCurrentReadiness()
             startHomePropertyListReadinessIfNeeded()
         }
 
         appState.warmLaunchReadiness {
             propertyListReadinessTimedOut = false
             didCompleteLocalWarmup = true
-            updateLaunchProgressForCurrentReadiness()
             startHomePropertyListReadinessIfNeeded()
         }
     }
@@ -767,38 +675,6 @@ private struct AppRootView: View {
         }
     }
 
-    private func scheduleStartupLoadingFeedback() {
-        startupLoadingDetail = "Preparing local property data."
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
-            guard !homePropertyListReady else { return }
-            startupLoadingDetail = "First launch can take longer while Scout prepares local data."
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) {
-            guard !homePropertyListReady else { return }
-            startupLoadingDetail = "Still working. This keeps the home list smooth once it opens."
-        }
-    }
-
-    private func advanceLaunchProgress(to value: Double) {
-        let clamped = min(max(value, 0), 1)
-        guard clamped > launchProgress else { return }
-        withAnimation(.easeOut(duration: 0.20)) {
-            launchProgress = clamped
-        }
-    }
-
-    private func updateLaunchProgressForCurrentReadiness() {
-        if homePropertyListReady {
-            advanceLaunchProgress(to: 1.0)
-        } else if appState.isOrganizationContextReady && didCompleteLocalWarmup {
-            advanceLaunchProgress(to: 0.80)
-        } else if appState.isOrganizationContextReady {
-            advanceLaunchProgress(to: 0.65)
-        } else if appState.isAuthenticationReady {
-            advanceLaunchProgress(to: 0.40)
-        }
-    }
-
     private func startHomePropertyListReadinessIfNeeded() {
         guard canPrepareHomePropertyList else { return }
         guard !homePropertyListReady, !didStartHomePropertyListReadiness else { return }
@@ -809,14 +685,10 @@ private struct AppRootView: View {
             if startupNetworkGateActive && appState.properties.isEmpty {
                 homePropertyListReadinessTimedOut = true
                 didStartHomePropertyListReadiness = false
-                startupLoadingDetail = appState.isNetworkAvailable
-                    ? "Connection restored. Loading properties."
-                    : "Connect to Wi-Fi or cellular to load properties."
                 scheduleStartupNetworkRetryIfNeeded()
                 return
             }
             homePropertyListReadinessTimedOut = true
-            advanceLaunchProgress(to: 1.0)
             homePropertyListReady = true
         }
 
@@ -829,7 +701,6 @@ private struct AppRootView: View {
                 return
             }
             homePropertyListReadinessTimedOut = false
-            advanceLaunchProgress(to: 1.0)
             homePropertyListReady = true
         }
     }
@@ -853,7 +724,6 @@ private struct AppRootView: View {
         if appState.properties.isEmpty {
             startupNetworkGateActive = true
         }
-        startupLoadingDetail = "Connection restored. Loading properties."
         attemptStartupNetworkRecovery()
     }
 
@@ -908,7 +778,6 @@ private struct AppRootView: View {
             }
 
             guard restored || canPrepareHomePropertyList else {
-                startupLoadingDetail = "Connection restored. Checking your saved sign-in."
                 scheduleStartupNetworkRetryIfNeeded()
                 return
             }
@@ -943,7 +812,6 @@ private struct AppRootView: View {
                   appState.isNetworkAvailable,
                   appState.properties.isEmpty,
                   !homePropertyListReady else { return }
-            startupLoadingDetail = "Still waiting for property data. Checking connection again."
             attemptStartupNetworkRecovery()
         }
     }
@@ -1197,7 +1065,7 @@ struct SessionHubView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                if let invitation = visiblePendingInvitationPrompt {
+                if !isLoadingInitialProperties, let invitation = visiblePendingInvitationPrompt {
                     pendingInvitationPrompt(invitation)
                 }
 
@@ -1214,6 +1082,21 @@ struct SessionHubView: View {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
                         } description: {
                             Text("Connect to Wi-Fi or cellular to load your properties.")
+                        }
+                    } else if appState.requiresAuthentication &&
+                                appState.organizationAccessLoadFailed &&
+                                !appState.isOrganizationContextReady {
+                        ContentUnavailableView {
+                            Label("Couldn't Load Organization", systemImage: "building.2.crop.circle")
+                        } description: {
+                            Text("Check your connection and try again.")
+                        } actions: {
+                            Button("Try Again") {
+                                Task { await appState.retryOrganizationAccess() }
+                            }
+                            Button("Sign Out") {
+                                Task { await appState.signOut() }
+                            }
                         }
                     } else if isLoadingInitialProperties {
                         ContentUnavailableView {
