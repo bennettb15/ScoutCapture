@@ -7256,6 +7256,9 @@ final class AppState: ObservableObject {
         let generation = await MainActor.run { self.authenticatedAccessContextGeneration }
 
         do {
+            // Both requests use the authenticated session. Apply organization access
+            // only after the profile gate has succeeded and the user is still current.
+            async let preloadedMemberships = organizationAccessRepository?.memberships(for: userID)
             try await ensureCurrentUserProfileIfNeeded(for: userID, force: true)
             guard !Task.isCancelled else { return }
             let userStillCurrentAfterProfile = await MainActor.run {
@@ -7267,7 +7270,16 @@ final class AppState: ObservableObject {
             }
             guard userStillCurrentAfterProfile else { return }
 
-            try await refreshOrganizationContext(for: userID)
+            let memberships = try await preloadedMemberships
+            let userStillCurrentAfterMemberships = await MainActor.run {
+                self.isCurrentAuthenticatedAccessContext(
+                    userID: userID,
+                    organizationID: nil,
+                    generation: generation
+                )
+            }
+            guard userStillCurrentAfterMemberships else { return }
+            try await refreshOrganizationContext(for: userID, preloadedMemberships: memberships)
             guard !Task.isCancelled else { return }
 
             let rebuiltOrganizationID = await MainActor.run { () -> UUID? in
@@ -7377,7 +7389,10 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func refreshOrganizationContext(for userID: UUID?) async throws {
+    private func refreshOrganizationContext(
+        for userID: UUID?,
+        preloadedMemberships: [ActiveOrganizationMembership]? = nil
+    ) async throws {
         guard requiresAuthentication else {
             clearOrganizationContext(persistActiveSelection: false)
             return
@@ -7398,7 +7413,12 @@ final class AppState: ObservableObject {
             return
         }
 
-        let memberships = try await repository.memberships(for: userID)
+        let memberships: [ActiveOrganizationMembership]
+        if let preloadedMemberships {
+            memberships = preloadedMemberships
+        } else {
+            memberships = try await repository.memberships(for: userID)
+        }
 
         let persistedID = selectionPreferenceStore.activeOrganizationID(for: userID)
         let resolvedActiveID: UUID?

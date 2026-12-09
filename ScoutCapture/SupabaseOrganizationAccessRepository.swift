@@ -180,15 +180,17 @@ struct SupabaseOrganizationAccessRepository: OrganizationAccessRepository {
     }
 
     func memberships(for userID: UUID) async throws -> [ActiveOrganizationMembership] {
-        let membershipRows = try await client.from("org_memberships")
+        async let membershipRows: [SupabaseOrgMembershipRecord] = client.from("org_memberships")
             .select("user_id, org_id, role, access_scope, deleted_at")
-            .execute().value as [SupabaseOrgMembershipRecord]
-        let orgRows = try await client.from("orgs")
+            .eq("user_id", value: userID.uuidString.lowercased())
+            .execute().value
+        async let orgRows: [SupabaseAccessibleOrgRecord] = client.from("orgs")
             .select("id, name, deleted_at")
-            .execute().value as [SupabaseAccessibleOrgRecord]
-        let namesByID = Dictionary(uniqueKeysWithValues: orgRows
+            .execute().value
+        let (memberships, organizations) = try await (membershipRows, orgRows)
+        let namesByID = Dictionary(uniqueKeysWithValues: organizations
             .filter { $0.deletedAt == nil }.map { ($0.id, $0.name) })
-        return membershipRows.filter { $0.deletedAt == nil && $0.userID == userID }
+        return memberships.filter { $0.deletedAt == nil && $0.userID == userID }
             .compactMap { row in
                 namesByID[row.orgID].map {
                     ActiveOrganizationMembership(id: row.orgID, name: $0, role: row.role,
