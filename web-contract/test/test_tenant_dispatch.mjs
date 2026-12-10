@@ -3,13 +3,25 @@ import assert from 'node:assert/strict';
 
 const originalFetch = globalThis.fetch;
 const originalDeno = globalThis.Deno;
-const values = { SUPABASE_SERVICE_ROLE_KEY: 'test-service', SUPABASE_URL: 'https://example.supabase.co', GITHUB_REPORT_WORKER_TOKEN: 'test-dispatch', REPORT_PACKAGE_DISPATCH_SECRET: 'old-webhook-secret' };
+const values = { SUPABASE_SERVICE_ROLE_KEY: 'test-service', SUPABASE_URL: 'https://chlvazmtucoszicehtnm.supabase.co', GITHUB_REPORT_WORKER_TOKEN: 'test-dispatch', REPORT_PACKAGE_DISPATCH_SECRET: 'old-webhook-secret' };
 let handler;
 globalThis.Deno = { env: { get: (key) => values[key] }, serve: (callback) => { handler = callback; } };
 await import('../../supabase/functions/report-package-dispatch/index.ts');
 after(() => { globalThis.fetch = originalFetch; if (originalDeno) globalThis.Deno = originalDeno; else delete globalThis.Deno; });
 const id = '11111111-1111-1111-1111-111111111111';
 const request = (key, requestId = id) => new Request('https://example.test', { method: 'POST', headers: { 'content-type': 'application/json', 'x-scoutcapture-service-key': key }, body: JSON.stringify({ tenant_comparison_request_id: requestId }) });
+
+test('dispatch refuses a non-production backend before making requests', async () => {
+  values.SUPABASE_URL = 'https://other-project.supabase.co';
+  let fetchCount = 0;
+  globalThis.fetch = async () => { fetchCount++; return new Response(null, { status: 204 }); };
+  try {
+    assert.equal((await handler(request('test-service'))).status, 500);
+    assert.equal(fetchCount, 0);
+  } finally {
+    values.SUPABASE_URL = 'https://chlvazmtucoszicehtnm.supabase.co';
+  }
+});
 
 test('tenant dispatch requires the server service key and a queued authorized request', async () => {
   let fetchCount = 0;
