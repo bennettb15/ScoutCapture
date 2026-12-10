@@ -36,12 +36,12 @@ final class DraftCheckpointPropertyOrgRepairUseCaseTests: XCTestCase {
         ).repairIfNeeded(
             propertyID: property.id,
             canonicalOrganizationID: canonicalID,
-            organizationName: "Scout Dev 2 Test"
+            organizationName: "Scout Demo Test"
         )
         XCTAssertTrue(repaired)
         XCTAssertEqual(writer.repaired?.propertyID, property.id)
         XCTAssertEqual(writer.repaired?.orgID, canonicalID)
-        XCTAssertEqual(writer.repaired?.name, "Scout Dev 2 Test")
+        XCTAssertEqual(writer.repaired?.name, "Scout Demo Test")
     }
 
     func testMatchingOrMissingPropertyDoesNotWrite() throws {

@@ -37,6 +37,7 @@ BRANDING_BUCKET = "scoutcapture-org-branding"
 RENDERER_VERSION = "phase2c-guided-current-slot-14"
 MEDIA_PREPARER_VERSION = "phase2a-shadow-media-prep-2-local-date"
 STAMPED_ZIP_EXPORT_VERSION = "stamped-zip-export-2-friendly-filename"
+PRODUCTION_PROJECT_REF = "chlvazmtucoszicehtnm"
 ORIGINAL_JPG_PREVIEW_VERSION = "original-jpg-preview-1"
 REPORT_CONTRACT_VERSION = "phase1-report-input-1"
 PDF_UPLOAD_RETRY_ATTEMPTS = 4
@@ -162,6 +163,11 @@ def parse_args() -> argparse.Namespace:
         "--stamped-zip-poll-dry-run",
         action="store_true",
         help="List queued stamped JPG ZIP exports that would be processed without claiming or writing.",
+    )
+    parser.add_argument(
+        "--allow-production-queued-exports",
+        action="store_true",
+        help="Process portal-queued stamped ZIP exports across properties on the exact live project.",
     )
     parser.add_argument(
         "--stamped-zip-limit",
@@ -316,6 +322,9 @@ def project_ref_from_supabase_url(url: str) -> str:
 
 def execution_environment(url: str, args: argparse.Namespace) -> str:
     project_ref = project_ref_from_supabase_url(url)
+    if getattr(args, "allow_production_queued_exports", False):
+        if not args.stamped_zip_poll_once or project_ref != PRODUCTION_PROJECT_REF:
+            raise WorkerError("Production queued exports require ZIP poll mode and the exact live project.")
     if project_ref == "local":
         return "local-dev"
 
@@ -331,7 +340,7 @@ def execution_environment(url: str, args: argparse.Namespace) -> str:
         getattr(args, "tenant_comparison_request_id", None) or getattr(args, "follow_up_property_request_id", None)
         or getattr(args, "reviewed_report_request_id", None)
     )
-    if not args.poll_once and not has_scoped_request and not has_allowlist:
+    if not args.poll_once and not has_scoped_request and not has_allowlist and not getattr(args, "allow_production_queued_exports", False):
         raise WorkerError("Remote validation requires at least one --allow-session-id, --allow-org-property, or --allow-org-id.")
     if args.session_id and args.session_id.lower() not in allowed_session_ids(args):
         raise WorkerError("Remote validation --session-id must be explicitly included in --allow-session-id.")
@@ -1553,6 +1562,8 @@ def sanitize_filename_part(value: Any) -> str:
 
 
 def package_is_allowlisted(package: dict[str, Any], args: argparse.Namespace) -> bool:
+    if getattr(args, "allow_production_queued_exports", False):
+        return True
     session_id = str(package.get("session_id") or "").lower()
     org_id = str(package.get("org_id") or "").lower()
     property_id = str(package.get("property_id") or "").lower()
@@ -2164,6 +2175,8 @@ def discover_queued_stamped_exports(client: SupabaseServiceClient, limit: int) -
 
 
 def temporary_export_is_allowlisted(export_row: dict[str, Any], args: argparse.Namespace) -> bool:
+    if getattr(args, "allow_production_queued_exports", False):
+        return True
     session_id = str(export_row.get("session_id") or "").lower()
     org_id = str(export_row.get("org_id") or "").lower()
     property_id = str(export_row.get("property_id") or "").lower()
@@ -2196,7 +2209,7 @@ def run_stamped_zip_poll_once(
     client: SupabaseServiceClient,
     repo: pathlib.Path,
 ) -> dict[str, Any]:
-    if not allowed_session_ids(args) and not allowed_org_properties(args):
+    if not allowed_session_ids(args) and not allowed_org_properties(args) and not getattr(args, "allow_production_queued_exports", False):
         raise WorkerError("--stamped-zip-poll-once requires at least one --allow-session-id or --allow-org-property.")
 
     discovered = discover_queued_stamped_exports(client, args.stamped_zip_limit)

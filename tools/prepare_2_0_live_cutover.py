@@ -26,7 +26,7 @@ MIGRATIONS = (
 def assemble() -> str:
     sections = [
         "-- ScoutCapture 2.0 live compatibility bundle. REVIEW BEFORE APPLYING.\n",
-        "-- Generated from pinned migrations already exercised in Scout Dev 2.\n",
+        "-- Generated from pinned migrations exercised in preproduction staging.\n",
         "-- Report dispatch and worker configuration are separate.\n",
         "begin;\n",
     ]

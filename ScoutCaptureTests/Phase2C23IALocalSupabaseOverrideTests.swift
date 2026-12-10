@@ -181,11 +181,6 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
             anonKey: "staging-anon-key",
             source: .environmentOverride
         )
-        let v2Backend = SupabaseRuntimeConfiguration(
-            url: URL(string: "https://\(SupabaseRuntimeConfiguration.v2BackendProjectRef).supabase.co"),
-            anonKey: "v2-publishable-key",
-            source: .infoPlist
-        )
         let remote = SupabaseRuntimeConfiguration(
             url: URL(string: "https://remote.example.supabase.co"),
             anonKey: "remote-anon-key",
@@ -205,8 +200,6 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
 
         XCTAssertEqual(local.targetClassification, .localDev)
         XCTAssertTrue(local.isApprovedV2BackendTarget)
-        XCTAssertEqual(v2Backend.targetClassification, .approvedStaging)
-        XCTAssertTrue(v2Backend.isApprovedV2BackendTarget)
         XCTAssertTrue(local.isSafeLocalDevOverride)
         XCTAssertTrue(local.isSessionSnapshotShadowWriteOverrideAllowed)
         XCTAssertEqual(staging.targetClassification, .approvedStaging)
@@ -217,11 +210,11 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
         XCTAssertFalse(remote.isApprovedV2BackendTarget)
         XCTAssertFalse(remote.isSafeLocalDevOverride)
         XCTAssertFalse(remote.isSessionSnapshotShadowWriteOverrideAllowed)
-        XCTAssertEqual(productionWithoutGate.targetClassification, .remote)
+        XCTAssertEqual(productionWithoutGate.targetClassification, .approvedProduction)
         XCTAssertFalse(productionWithoutGate.isSessionSnapshotShadowWriteOverrideAllowed)
         XCTAssertEqual(productionWithGate.targetClassification, .approvedProductionValidation)
-        XCTAssertFalse(productionWithoutGate.isApprovedV2BackendTarget)
-        XCTAssertFalse(productionWithGate.isApprovedV2BackendTarget)
+        XCTAssertTrue(productionWithoutGate.isApprovedV2BackendTarget)
+        XCTAssertTrue(productionWithGate.isApprovedV2BackendTarget)
         XCTAssertTrue(productionWithGate.isSessionSnapshotShadowWriteOverrideAllowed)
         XCTAssertTrue(productionWithGate.isProductionSnapshotValidationManualOnly)
     }
@@ -236,7 +229,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
                 "SUPABASE_ANON_KEY": "live-key"
             ]),
             environment: [
-                "SCOUTCAPTURE_SUPABASE_URL": "https://\(SupabaseRuntimeConfiguration.v2BackendProjectRef).supabase.co",
+                "SCOUTCAPTURE_SUPABASE_URL": "https://retired.example.supabase.co",
                 "SCOUTCAPTURE_SUPABASE_ANON_KEY": "retired-key"
             ],
             debugOverrideAllowed: false
@@ -278,34 +271,25 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
         XCTAssertFalse(unknown.isApprovedV2BackendTarget)
     }
 
-    func testBuildProfileAcceptsOnlyItsExactBackend() {
-        let devURL = URL(string: "https://\(SupabaseRuntimeConfiguration.v2BackendProjectRef).supabase.co")
+    func testLiveProfileAcceptsOnlyItsExactBackend() {
+        let otherURL = URL(string: "https://other-project.supabase.co")
         let liveURL = URL(string: "https://\(SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef).supabase.co")
-        let devProfile = SupabaseRuntimeConfiguration(
-            url: devURL, anonKey: "test-key", backendProfile: .dev2
-        )
-        let devWithLiveURL = SupabaseRuntimeConfiguration(
-            url: liveURL, anonKey: "test-key", backendProfile: .dev2
-        )
         let liveProfile = SupabaseRuntimeConfiguration(
             url: liveURL, anonKey: "test-key", backendProfile: .live
         )
-        let liveWithDevURL = SupabaseRuntimeConfiguration(
-            url: devURL, anonKey: "test-key", backendProfile: .live
+        let liveWithOtherURL = SupabaseRuntimeConfiguration(
+            url: otherURL, anonKey: "test-key", backendProfile: .live
         )
         let liveWithPath = SupabaseRuntimeConfiguration(
             url: URL(string: "https://\(SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef).supabase.co/rest"),
             anonKey: "test-key", backendProfile: .live
         )
 
-        XCTAssertTrue(devProfile.isApprovedV2BackendTarget)
-        XCTAssertFalse(devWithLiveURL.isApprovedV2BackendTarget)
-        XCTAssertEqual(devWithLiveURL.targetClassification, .remote)
         XCTAssertTrue(liveProfile.isApprovedV2BackendTarget)
         XCTAssertEqual(liveProfile.targetClassification, .approvedProduction)
         XCTAssertFalse(liveProfile.isProductionSnapshotValidationManualOnly)
         XCTAssertFalse(liveProfile.isSessionSnapshotShadowWriteOverrideAllowed)
-        XCTAssertFalse(liveWithDevURL.isApprovedV2BackendTarget)
+        XCTAssertFalse(liveWithOtherURL.isApprovedV2BackendTarget)
         XCTAssertFalse(liveWithPath.isApprovedV2BackendTarget)
     }
 
@@ -447,7 +431,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
             disableCloudBackupForTests: true
         )
 
-        XCTAssertEqual(appState.supabaseConfiguration.targetClassification, .remote)
+        XCTAssertEqual(appState.supabaseConfiguration.targetClassification, .invalid)
         XCTAssertFalse(appState.supabaseConfiguration.isSafeLocalDevOverride)
         XCTAssertFalse(appState.supabaseConfiguration.isSessionSnapshotShadowWriteOverrideAllowed)
         XCTAssertFalse(appState.backendFeatureFlags.sessionSnapshotShadowWriteEnabled)
@@ -463,7 +447,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
             disableCloudBackupForTests: true
         )
 
-        XCTAssertEqual(appState.supabaseConfiguration.targetClassification, .remote)
+        XCTAssertEqual(appState.supabaseConfiguration.targetClassification, .invalid)
         XCTAssertFalse(appState.supabaseConfiguration.productionSnapshotValidationAllowed)
         XCTAssertFalse(appState.supabaseConfiguration.isSessionSnapshotShadowWriteOverrideAllowed)
         XCTAssertFalse(appState.backendFeatureFlags.sessionSnapshotShadowWriteEnabled)
@@ -501,7 +485,7 @@ final class Phase2C23IALocalSupabaseOverrideTests: XCTestCase {
             disableCloudBackupForTests: true
         )
 
-        XCTAssertEqual(appState.supabaseConfiguration.targetClassification, .remote)
+        XCTAssertEqual(appState.supabaseConfiguration.targetClassification, .invalid)
         XCTAssertTrue(appState.supabaseConfiguration.productionSnapshotValidationAllowed)
         XCTAssertFalse(appState.supabaseConfiguration.isSessionSnapshotShadowWriteOverrideAllowed)
         XCTAssertFalse(appState.backendFeatureFlags.sessionSnapshotShadowWriteEnabled)

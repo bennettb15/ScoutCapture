@@ -3,12 +3,6 @@ name: Report Package Worker
 on:
   workflow_dispatch:
     inputs:
-      backend_target:
-        description: "Backend for an explicit manual dispatch. Scheduled and existing runs remain on live."
-        required: false
-        type: choice
-        default: live
-        options: [live, dev2]
       tenant_comparison_request_id:
         description: "Optional authorized on-demand tenant comparison request UUID."
         required: false
@@ -54,7 +48,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: report-package-worker-${{ inputs.backend_target || 'live' }}-${{ inputs.reviewed_report_request_id || inputs.tenant_comparison_request_id || inputs.follow_up_property_request_id || inputs.session_id || 'poll' }}
+  group: report-package-worker-live-${{ inputs.reviewed_report_request_id || inputs.tenant_comparison_request_id || inputs.follow_up_property_request_id || inputs.session_id || 'poll' }}
   cancel-in-progress: false
 
 jobs:
@@ -64,14 +58,13 @@ jobs:
     timeout-minutes: 20
     if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && vars.PDF_REPORT_PACKAGE_WORKER_ENABLED == 'true')
     env:
-      REPORT_WORKER_BACKEND_TARGET: ${{ inputs.backend_target || 'live' }}
-      SUPABASE_URL: ${{ inputs.backend_target == 'dev2' && secrets.SCOUT_DEV2_SUPABASE_URL || secrets.SCOUT_DEV_SUPABASE_URL }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ inputs.backend_target == 'dev2' && secrets.SCOUT_DEV2_SUPABASE_SERVICE_ROLE_KEY || secrets.SCOUT_DEV_SUPABASE_SERVICE_ROLE_KEY }}
+      SUPABASE_URL: ${{ secrets.SCOUT_DEV_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SCOUT_DEV_SUPABASE_SERVICE_ROLE_KEY }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       REPORT_EMAIL_FROM: ${{ secrets.REPORT_EMAIL_FROM }}
       REPORTS_PORTAL_BASE_URL: ${{ secrets.REPORTS_PORTAL_BASE_URL }}
       REPORT_EMAIL_REPLY_TO: ${{ secrets.REPORT_EMAIL_REPLY_TO }}
-      REPORT_EMAIL_NOTIFICATIONS_ENABLED: ${{ inputs.backend_target == 'dev2' && 'false' || (inputs.suppress_report_email == true && 'false' || vars.REPORT_EMAIL_NOTIFICATIONS_ENABLED || 'true') }}
+      REPORT_EMAIL_NOTIFICATIONS_ENABLED: ${{ inputs.suppress_report_email == true && 'false' || vars.REPORT_EMAIL_NOTIFICATIONS_ENABLED || 'true' }}
       REPORT_EMAIL_ALLOWLIST: ${{ vars.REPORT_EMAIL_ALLOWLIST || '' }}
       REPORT_WORKER_SESSION_ID: ${{ inputs.session_id || '' }}
       REVIEWED_REPORT_REQUEST_ID: ${{ inputs.reviewed_report_request_id || '' }}
@@ -89,22 +82,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          case "${REPORT_WORKER_BACKEND_TARGET}" in
-            live)
-              expected_ref=chlvazmtucoszicehtnm
-              ;;
-            dev2)
-              if [[ "${GITHUB_EVENT_NAME}" != workflow_dispatch ]]; then
-                echo "::error::Dev 2 report runs require an explicit manual dispatch."
-                exit 1
-              fi
-              expected_ref=crcylkfymmbtlmnomjwd
-              ;;
-            *)
-              echo "::error::Unknown report backend target."
-              exit 1
-              ;;
-          esac
+          expected_ref=chlvazmtucoszicehtnm
           if [[ "${SUPABASE_URL%/}" != "https://${expected_ref}.supabase.co" ]]; then
             echo "::error::Report backend URL does not match the selected target."
             exit 1

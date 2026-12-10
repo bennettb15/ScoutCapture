@@ -6,7 +6,7 @@ final class SessionHubPropertyListProjectorTests: XCTestCase {
 
     func testSearchMatchesNameClientOrAddressIgnoringCaseAndWhitespace() {
         let item = SessionHubPropertyListItem(
-            name: " 2.0 Media Capture Test ", clientLine: "Client (Scout Dev 2 Test)",
+            name: " 2.0 Media Capture Test ", clientLine: "Client (Scout Demo Test)",
             addressLine: "234 Buckeye Cir, Columbus, OH", hasDraft: false, hasPendingExport: false
         )
         XCTAssertTrue(projector.includes(item, query: " MEDIA ", filter: .all))

@@ -161,11 +161,11 @@ final class RepositoryCompositionTests: XCTestCase {
 
     func testSessionCaptureProfileGateUsesRepositoriesWithoutConcreteClient() throws {
         let client = SupabaseClient(
-            supabaseURL: URL(string: "https://crcylkfymmbtlmnomjwd.supabase.co")!,
+            supabaseURL: URL(string: "https://other-project.supabase.co")!,
             supabaseKey: "test-anon-key"
         )
         let configuration = SupabaseRuntimeConfiguration(
-            url: URL(string: "https://crcylkfymmbtlmnomjwd.supabase.co"),
+            url: URL(string: "https://other-project.supabase.co"),
             anonKey: "test-anon-key"
         )
         let repositories = SupabaseRepositoryComposition.make(
@@ -223,11 +223,11 @@ final class RepositoryCompositionTests: XCTestCase {
 
     func testCompositionSharesSwappedDependenciesAndAppConsumesWholeSet() async throws {
         let client = SupabaseClient(
-            supabaseURL: URL(string: "https://crcylkfymmbtlmnomjwd.supabase.co")!,
+            supabaseURL: URL(string: "https://other-project.supabase.co")!,
             supabaseKey: "test-anon-key"
         )
         let configuration = SupabaseRuntimeConfiguration(
-            url: URL(string: "https://crcylkfymmbtlmnomjwd.supabase.co"),
+            url: URL(string: "https://other-project.supabase.co"),
             anonKey: "test-anon-key"
         )
         let authentication = FakeAuthenticationRepository()
