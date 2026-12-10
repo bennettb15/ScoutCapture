@@ -2755,6 +2755,12 @@ struct SessionHubView: View {
                             }
                         }
 
+                        Section("Help") {
+                            Link(destination: ScoutWebLinks.captureTutorials) {
+                                Label("Help & Tutorials", systemImage: "questionmark.circle")
+                            }
+                        }
+
                         if let authenticatedSupabaseUser = appState.authenticatedSupabaseUser {
                             Section("Account") {
                                 if let email = authenticatedSupabaseUser.email, !email.isEmpty {

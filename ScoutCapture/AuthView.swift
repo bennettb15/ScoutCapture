@@ -5,6 +5,7 @@ enum ScoutWebLinks {
     static let accountDeletion = URL(string: "https://www.scoutclear.com/account")!
     static let privacyPolicy = URL(string: "https://www.scoutclear.com/privacy")!
     static let reportsPortal = URL(string: "https://scoutclear.com/reports")!
+    static let captureTutorials = URL(string: "https://scoutclear.com/help/scout-capture-tutorials")!
 
     static func reportsPortalURL(for organizationID: UUID?) -> URL {
         guard let organizationID,
