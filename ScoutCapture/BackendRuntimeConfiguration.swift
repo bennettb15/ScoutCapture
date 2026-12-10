@@ -8,13 +8,11 @@ struct SupabaseRuntimeConfiguration {
     }
 
     enum BackendProfile: String, Equatable {
-        case dev2
         case live
         case invalid
 
         var projectRef: String? {
             switch self {
-            case .dev2: return SupabaseRuntimeConfiguration.v2BackendProjectRef
             case .live: return SupabaseRuntimeConfiguration.productionSnapshotValidationProjectRef
             case .invalid: return nil
             }
@@ -32,7 +30,6 @@ struct SupabaseRuntimeConfiguration {
     }
 
     static let approvedSessionSnapshotStagingProjectRef = "hpekjqqiyurrewfjvjmn"
-    static let v2BackendProjectRef = "crcylkfymmbtlmnomjwd"
     static let productionSnapshotValidationProjectRef = "chlvazmtucoszicehtnm"
     static let productionSnapshotValidationEnvKey = "SCOUTCAPTURE_PRODUCTION_SNAPSHOT_VALIDATION_ALLOWED"
     static let productionSnapshotHydrationEnvKey = "SCOUTCAPTURE_PRODUCTION_SNAPSHOT_HYDRATION_ALLOWED"
@@ -85,17 +82,16 @@ struct SupabaseRuntimeConfiguration {
         if host == "127.0.0.1" || host == "localhost" || host == "::1" {
             return .localDev
         }
-        if host == "\(Self.approvedSessionSnapshotStagingProjectRef).supabase.co"
-            || host == "\(Self.v2BackendProjectRef).supabase.co" {
+        if host == "\(Self.approvedSessionSnapshotStagingProjectRef).supabase.co" {
             return .approvedStaging
+        }
+        if host == "\(Self.productionSnapshotValidationProjectRef).supabase.co",
+           productionSnapshotValidationAllowed, isOverrideActive {
+            return .approvedProductionValidation
         }
         if host == "\(Self.productionSnapshotValidationProjectRef).supabase.co",
            backendProfile == .live {
             return .approvedProduction
-        }
-        if host == "\(Self.productionSnapshotValidationProjectRef).supabase.co",
-           productionSnapshotValidationAllowed {
-            return .approvedProductionValidation
         }
         return .remote
     }
@@ -164,7 +160,7 @@ struct SupabaseRuntimeConfiguration {
         url: URL?,
         anonKey: String?,
         source: Source = .infoPlist,
-        backendProfile: BackendProfile = .dev2,
+        backendProfile: BackendProfile = .live,
         overrideURLRawValue: String? = nil,
         overrideAnonKeyPresent: Bool = false,
         productionSnapshotValidationAllowed: Bool = false,

@@ -30,7 +30,7 @@ final class HubCacheBuilderTests: XCTestCase {
         )
 
         let result = HubCacheBuilder().build(
-            rows: [row], organizations: [Organization(id: item.orgId!, name: "  Scout Dev 2  ")],
+            rows: [row], organizations: [Organization(id: item.orgId!, name: "  Scout Demo  ")],
             includeSessionDetails: true
         )
 
@@ -39,7 +39,7 @@ final class HubCacheBuilderTests: XCTestCase {
         XCTAssertEqual(result.pending[item.id], latestPending)
         XCTAssertTrue(result.includesSessionDetails)
         XCTAssertEqual(result.meta[item.id]?.normalizedNameToken, "test home")
-        XCTAssertEqual(result.meta[item.id]?.normalizedOrganizationToken, "scout dev 2")
+        XCTAssertEqual(result.meta[item.id]?.normalizedOrganizationToken, "scout demo")
     }
 
     func testMetadataOnlyBuildDoesNotCreateSessionEntries() {
