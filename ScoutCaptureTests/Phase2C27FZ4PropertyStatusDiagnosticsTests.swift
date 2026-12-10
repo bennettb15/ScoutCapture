@@ -960,7 +960,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertFalse(badge.showPendingExport)
     }
 
-    func testStaleOccupiedPropertyStatusKeepsProbedLockBadge() throws {
+    func testStaleOccupiedPropertyStatusHidesExpiredLockBadge() throws {
         let fixture = try makeCutoverFixture()
         let record = makeStatusRecord(
             propertyID: fixture.property.id,
@@ -978,7 +978,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
 
         let badge = fixture.appState.propertyCardBadgeModel(for: fixture.property.id)
         XCTAssertEqual(badge.badgeSource, "property_status")
-        XCTAssertTrue(badge.showLock)
+        XCTAssertFalse(badge.showLock)
         XCTAssertFalse(badge.showDraft)
         XCTAssertFalse(badge.showPendingExport)
     }
@@ -1248,7 +1248,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertNil(evaluation.decision?.block)
     }
 
-    func testStaleOccupiedEntryLockAppearsOnPropertyRowAndClearsWhenProbeUnlocks() async throws {
+    func testStaleOccupiedEntryProbeKeepsPropertyRowAvailable() async throws {
         let fixture = try makeCutoverFixture()
         let sessionID = UUID()
         let ownerID = UUID()
@@ -1286,7 +1286,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
             propertyIDs: [fixture.property.id],
             reason: "test_home"
         )
-        XCTAssertTrue(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showLock)
+        XCTAssertFalse(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showLock)
 
         fixture.appState._debugSetLightweightPropertyEntryStatusOverrideForTests { propertyID, _, _ in
             AppState.LightweightPropertyEntryStatus(
@@ -1311,7 +1311,7 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
         XCTAssertFalse(fixture.appState.propertyCardBadgeModel(for: fixture.property.id).showLock)
     }
 
-    func testFreshEntryRecoversOnlyWhenGuardedStaleReleaseSucceeds() async throws {
+    func testStaleEntryWaitsForSessionClaimAndBlocksProtectedWork() async throws {
         let fixture = try makeCutoverFixture()
         let sessionID = UUID()
         let staleAt = Date().addingTimeInterval(-45 * 60)
@@ -1326,6 +1326,40 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
             updatedAt: staleAt
         )
         fixture.appState._debugSetPropertyStatusFetchOverrideForTests { _, _ in [record] }
+        fixture.appState._debugSetLightweightPropertyEntryStatusOverrideForTests { propertyID, targetSessionID, deviceID in
+            AppState.LightweightPropertyEntryStatus(
+                entryState: targetSessionID == nil ? .staleClaimable : .unlockedAndClaimed,
+                propertyID: propertyID,
+                lockSessionID: targetSessionID ?? sessionID,
+                lockedByUserID: record.ownerUserID,
+                lockedByEmail: nil,
+                lockedByDeviceID: targetSessionID == nil ? "other-device" : deviceID,
+                lockedAt: staleAt,
+                updatedAt: staleAt,
+                serverTimestamp: Date(),
+                lockAgeSeconds: 45 * 60,
+                requiresFallback: false,
+                reason: targetSessionID == nil ? "occupied_stale_claimable" : "claimed_from_idle"
+            )
+        }
+        fixture.appState._debugSetStalePropertyLockReleaseOverrideForTests { _ in
+            XCTFail("The read-only entry probe must not call the separate stale-release RPC")
+            return (released: false, message: "unexpected_release")
+        }
+        let pickerDecision = await fixture.appState.evaluateFreshPropertyTapEntryPreflight(
+            propertyID: fixture.property.id,
+            context: "test_stale_picker"
+        )
+        XCTAssertNil(pickerDecision?.block)
+        let claimed = await fixture.appState.runFastRuntimePrototype(
+            propertyID: fixture.property.id,
+            sessionType: .fullDocumentation,
+            prepareTempStorage: false,
+            releaseClaim: false
+        )
+        XCTAssertEqual(claimed.entryState, .unlockedAndClaimed)
+        XCTAssertNotNil(claimed.context)
+
         fixture.appState._debugSetLightweightPropertyEntryStatusOverrideForTests { propertyID, _, _ in
             AppState.LightweightPropertyEntryStatus(
                 entryState: .staleClaimable,
@@ -1342,23 +1376,20 @@ final class Phase2C27FZ4PropertyStatusDiagnosticsTests: XCTestCase {
                 reason: "occupied_stale_claimable"
             )
         }
-        fixture.appState._debugSetStalePropertyLockReleaseOverrideForTests { _ in
-            (released: true, message: "released")
-        }
-        let recovered = await fixture.appState.evaluateFreshPropertyTapEntryPreflight(
+        let protectedPickerDecision = await fixture.appState.evaluateFreshPropertyTapEntryPreflight(
             propertyID: fixture.property.id,
-            context: "test_guarded_recovery"
+            context: "test_protected_picker"
         )
-        XCTAssertNil(recovered?.block)
-
-        fixture.appState._debugSetStalePropertyLockReleaseOverrideForTests { _ in
-            (released: false, message: "protected_work")
-        }
-        let protected = await fixture.appState.evaluateFreshPropertyTapEntryPreflight(
+        XCTAssertNil(protectedPickerDecision?.block)
+        let protectedClaim = await fixture.appState.runFastRuntimePrototype(
             propertyID: fixture.property.id,
-            context: "test_protected_claim"
+            sessionType: .fullDocumentation,
+            prepareTempStorage: false,
+            releaseClaim: false
         )
-        XCTAssertEqual(protected?.block?.blockContext, "occupied")
+        XCTAssertEqual(protectedClaim.entryState, .staleClaimable)
+        XCTAssertNil(protectedClaim.context)
+        XCTAssertEqual(protectedClaim.entryBlock?.blockContext, "occupied")
     }
 
     func testExpiredOccupiedLeaseStopsShowingLockedForAllMembers() {

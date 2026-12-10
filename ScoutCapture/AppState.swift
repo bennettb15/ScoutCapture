@@ -37885,11 +37885,7 @@ final class AppState: ObservableObject {
             if propertyStatusByPropertyID != nextCache {
                 propertyStatusByPropertyID = nextCache
             }
-            for row in rows where row.status == .exported {
-                if let sessionID = row.lastExportedSessionID {
-                    clearOriginalUploadProgress(propertyID: row.propertyID, sessionID: sessionID)
-                }
-            }
+            await reconcileDeliveredOriginalUploadProgress(propertyIDs: propertyIDs)
             lastPropertyStatusRefreshAt = Date()
             // Expiry is time based, so badges must update even when the row is unchanged.
             refreshPropertyRowLockBadgeCache()
@@ -39536,14 +39532,11 @@ final class AppState: ObservableObject {
     ) async -> PropertyStatusEntryPreflightDecision? {
         if status?.propertyID == propertyID,
            status?.entryState == .staleClaimable {
-            // The server checks for sessions, photos, and unfinished uploads
-            // before releasing an expired empty claim. Do this before showing
-            // a lock prompt; a fresh session is claimed later by the camera.
-            let recovery = await releaseStalePropertyLock(propertyID: propertyID)
-            if recovery.released {
-                locallyLockedPropertyIDs.remove(propertyID)
-                return nil
-            }
+            // Match Android: the read-only tap probe allows the session picker.
+            // Starting capture supplies a session ID to the same server gate,
+            // which atomically reclaims only an expired claim with no saved work.
+            locallyLockedPropertyIDs.remove(propertyID)
+            return nil
         }
         return evaluateLightweightPropertyEntryBlockProbe(
             status: status, propertyID: propertyID, context: context
@@ -39560,9 +39553,9 @@ final class AppState: ObservableObject {
 
         for propertyID in uniquePropertyIDs {
             guard !Task.isCancelled else { return }
-            // A stale occupied row is hidden by the status badge, but the
-            // read-only entry probe may still block it until its lock is
-            // explicitly resolved. Probe that case as well as missing rows.
+            // An expired occupied lease is presented as available, matching
+            // Android. Capture still uses the guarded recovery check at start.
+            // Probe stale rows and missing rows for active coordination locks.
             if let record = propertyStatusByPropertyID[propertyID],
                !isStalePropertyStatusOccupied(record) {
                 continue
@@ -39574,7 +39567,9 @@ final class AppState: ObservableObject {
                   ) else {
                 continue
             }
-            if sessionEntryBlock(for: status) != nil {
+            if status.entryState == .staleClaimable {
+                locallyLockedPropertyIDs.remove(propertyID)
+            } else if sessionEntryBlock(for: status) != nil {
                 cacheLockPresentation(from: status, reason: "\(reason)_lightweight_probe")
             } else {
                 locallyLockedPropertyIDs.remove(propertyID)
@@ -42559,6 +42554,50 @@ final class AppState: ObservableObject {
         guard originalUploadProgress(propertyID: propertyID)?.sessionID == sessionID else { return }
         originalUploadProgressStore.remove(for: propertyID)
         fastRuntimeOriginalUploadProgressByPropertyID.removeValue(forKey: propertyID)
+    }
+
+    @MainActor
+    func reconcileDeliveredOriginalUploadProgress(
+        propertyIDs: [UUID],
+        deliveryLookup: ((UUID, UUID, UUID) async throws -> Date?)? = nil
+    ) async {
+        guard let organizationID = activeOrganizationID,
+              let userID = authenticatedSupabaseUser?.id else { return }
+        for propertyID in propertyIDs {
+            guard !Task.isCancelled,
+                  activeOrganizationID == organizationID,
+                  authenticatedSupabaseUser?.id == userID else { return }
+            guard let progress = originalUploadProgress(propertyID: propertyID) else { continue }
+
+            // A newer report can replace last_exported_session_id while this
+            // phone still stores progress for an older, already delivered one.
+            let latestExportMatches = propertyStatusByPropertyID[propertyID]?.lastExportedSessionID == progress.sessionID
+            if latestExportMatches {
+                clearOriginalUploadProgress(propertyID: propertyID, sessionID: progress.sessionID)
+                continue
+            }
+
+            do {
+                let deliveredAt: Date?
+                if let deliveryLookup {
+                    deliveredAt = try await deliveryLookup(progress.sessionID, propertyID, organizationID)
+                } else if let sessionReadRepository {
+                    deliveredAt = try await sessionReadRepository.lifecycle(
+                        sessionID: progress.sessionID,
+                        propertyID: propertyID,
+                        organizationID: organizationID
+                    )?.firstDeliveredAt
+                } else {
+                    continue
+                }
+                guard activeOrganizationID == organizationID,
+                      authenticatedSupabaseUser?.id == userID,
+                      deliveredAt != nil else { continue }
+                clearOriginalUploadProgress(propertyID: propertyID, sessionID: progress.sessionID)
+            } catch {
+                // Preserve saved progress if delivery cannot be verified.
+            }
+        }
     }
 
     @MainActor
@@ -47512,7 +47551,7 @@ final class AppState: ObservableObject {
         }
         if locallyLockedPropertyIDs.contains(propertyID),
            record.status == .draft ||
-            record.status == .occupied {
+            (record.status == .occupied && !isStalePropertyStatusOccupied(record)) {
             return PropertyStatusCompareAnswer(
                 visibleBadgeState: .locked,
                 draftCountIncluded: false,

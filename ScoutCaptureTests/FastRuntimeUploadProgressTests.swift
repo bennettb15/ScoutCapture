@@ -71,6 +71,63 @@ final class FastRuntimeUploadProgressTests: XCTestCase {
         store.save(processing)
         XCTAssertTrue(app.hasReportProcessingOnThisDevice())
     }
+
+    func testReportProcessingClearsForItsDeliveredSessionAfterNewerExport() async throws {
+        let orgID = UUID()
+        let userID = UUID()
+        let propertyID = UUID()
+        let olderSessionID = UUID()
+        let newerSessionID = UUID()
+        let store = FakeOriginalUploadProgressStore()
+        let suite = "DeliveredOriginalUploadProgress-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(
+            localStore: LocalStore(testStorageRootURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(suite)),
+            userDefaults: defaults,
+            originalUploadProgressStore: store,
+            environment: [:],
+            disableCloudBackupForTests: true
+        )
+        defer { app.shutdown() }
+        app._debugSetOfflineReplayEnvironmentForTests(
+            activeOrganizationID: orgID, clientConfigured: false,
+            authenticatedUserID: userID
+        )
+        app._debugReplacePropertyStatusCacheWithoutReconcileForTests([
+            AppState.PropertyStatusRecord(
+                propertyID: propertyID, orgID: orgID, status: .exported,
+                activeSessionID: nil, draftSessionID: nil, pendingExportSessionID: nil,
+                lastExportedSessionID: newerSessionID, ownerUserID: userID,
+                ownerDeviceID: nil, heartbeatAt: nil, updatedAt: Date(),
+                updatedBy: userID, statusReason: "test_newer_export", revision: 1
+            )
+        ])
+        store.save(AppState.FastRuntimeOriginalUploadProgress(
+            organizationID: orgID, ownerUserID: userID,
+            propertyID: propertyID, sessionID: olderSessionID,
+            totalCount: 2, confirmedShotIDs: [], phase: .processingReports
+        ))
+
+        await app.reconcileDeliveredOriginalUploadProgress(propertyIDs: [UUID(), propertyID]) { sessionID, checkedPropertyID, checkedOrgID in
+            XCTAssertEqual(sessionID, olderSessionID)
+            XCTAssertEqual(checkedPropertyID, propertyID)
+            XCTAssertEqual(checkedOrgID, orgID)
+            return nil
+        }
+        XCTAssertEqual(app.propertyRowOriginalUploadProgressLabel(propertyID: propertyID), "Report processing")
+
+        await app.reconcileDeliveredOriginalUploadProgress(propertyIDs: [propertyID]) { _, _, _ in
+            throw NSError(domain: "test", code: 1)
+        }
+        XCTAssertNotNil(store.progress(for: propertyID))
+
+        await app.reconcileDeliveredOriginalUploadProgress(propertyIDs: [propertyID]) { _, _, _ in Date() }
+        XCTAssertNil(store.progress(for: propertyID))
+        XCTAssertNil(app.propertyRowOriginalUploadProgressLabel(propertyID: propertyID))
+    }
+
     func testSavedProgressKeepsPhotoCountAcrossRelaunch() throws {
         let confirmed = Set((0..<15).map { _ in UUID() })
         let progress = AppState.FastRuntimeOriginalUploadProgress(
