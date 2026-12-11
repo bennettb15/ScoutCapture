@@ -4425,6 +4425,12 @@ final class AppState: ObservableObject {
         }
     }
     @Published private(set) var isLoadingPropertiesForOrgSwitch: Bool = false
+    enum InitialPropertyListLoadState: Equatable {
+        case waiting
+        case loaded
+        case failed
+    }
+    @Published private(set) var initialPropertyListLoadState: InitialPropertyListLoadState = .waiting
     @Published private(set) var authenticatedSupabaseUser: AuthenticatedSupabaseUser? {
         didSet {
             refreshPropertyRowDraftBadgeCache()
@@ -6893,6 +6899,7 @@ final class AppState: ObservableObject {
         }
         if self.activeOrganizationID != activeOrganizationID {
             self.activeOrganizationID = activeOrganizationID
+            initialPropertyListLoadState = .waiting
             if persistActiveSelection {
                 persistActiveOrganizationID()
             }
@@ -7232,6 +7239,7 @@ final class AppState: ObservableObject {
         lastBackgroundRemoteFingerprint = nil
         lastBackgroundRemoteAttemptCompletedAt = nil
         lastForegroundRemotePropertyRefreshCompletedAt = nil
+        initialPropertyListLoadState = .waiting
         lastLiveSyncRefreshAt = nil
         lastBackgroundRefreshStartedAt = nil
         propertyRefreshAuthorityManager.reset()
@@ -8495,6 +8503,7 @@ final class AppState: ObservableObject {
         guard activeOrganizationID != id else { return }
 
         beginPropertyListLoadingForOrgSwitch(organizationID: id)
+        initialPropertyListLoadState = .waiting
         activeOrganizationID = id
         persistActiveOrganizationID()
         applyTenantScopedState()
@@ -37971,6 +37980,9 @@ final class AppState: ObservableObject {
     func refreshProperties() {
         backupManager?.refreshStatus()
         setLoadingState(true)
+        if properties.isEmpty && isRemotePropertyRefreshEnabled {
+            initialPropertyListLoadState = .waiting
+        }
         guard isRemotePropertyRefreshEnabled else {
             performLocalPropertyRefreshFallback(
                 orgID: activeOrganizationID,
@@ -38001,6 +38013,9 @@ final class AppState: ObservableObject {
             return
         }
 
+        if properties.isEmpty {
+            initialPropertyListLoadState = .waiting
+        }
         _ = await performForegroundRemotePropertyRefresh()
     }
 
@@ -48440,6 +48455,9 @@ final class AppState: ObservableObject {
     ) async -> Bool {
         defer { lastForegroundRemotePropertyRefreshCompletedAt = Date() }
 
+        if properties.isEmpty && isRemotePropertyRefreshEnabled {
+            initialPropertyListLoadState = .waiting
+        }
         guard let requestedOrganizationID = activeOrganizationID else {
             performLocalPropertyRefreshFallback(
                 orgID: nil,
@@ -48520,6 +48538,7 @@ final class AppState: ObservableObject {
                 authority: authority,
                 replacingOrganizationID: requestedOrganizationID
             )
+            initialPropertyListLoadState = .loaded
             let visiblePropertyIDs = mergedPayload.properties.filter { $0.deletedAt == nil }.map(\.id)
             await refreshPropertyStatusCacheForInitialDisplay(
                 propertyIDs: visiblePropertyIDs,
@@ -48559,6 +48578,10 @@ final class AppState: ObservableObject {
                 error: error
             ) {
                 return false
+            }
+            if activeOrganizationID == requestedOrganizationID &&
+                properties.isEmpty && initialPropertyListLoadState != .loaded {
+                initialPropertyListLoadState = .failed
             }
             logRemotePropertyFetchResult(
                 outcome: "foreground_fallback_local",
@@ -48645,10 +48668,12 @@ final class AppState: ObservableObject {
             )
             let visiblePropertyIDs = mergedPayload.properties.filter { $0.deletedAt == nil }.map(\.id)
             if lastBackgroundRemoteFingerprint == mergedPayload.fingerprint {
+                initialPropertyListLoadState = .loaded
                 lastBackgroundRemoteAttemptCompletedAt = Date()
                 return
             }
             guard wouldApplyRefreshPayloadChangeBackingState(mergedPayload) else {
+                initialPropertyListLoadState = .loaded
                 lastBackgroundRemoteFingerprint = mergedPayload.fingerprint
                 lastBackgroundRemoteAttemptCompletedAt = Date()
                 return
@@ -48666,6 +48691,7 @@ final class AppState: ObservableObject {
                 authority: authority,
                 replacingOrganizationID: requestedOrganizationID
             )
+            initialPropertyListLoadState = .loaded
             queuePropertyStatusDiagnosticsRefresh(
                 trigger: "background_refresh",
                 orgID: requestedOrganizationID,
@@ -48687,6 +48713,10 @@ final class AppState: ObservableObject {
                 error: error
             ) {
                 return
+            }
+            if activeOrganizationID == requestedOrganizationID &&
+                properties.isEmpty && initialPropertyListLoadState != .loaded && !isLoading {
+                initialPropertyListLoadState = .failed
             }
             logRemotePropertyFetchResult(
                 outcome: "background_rejected",

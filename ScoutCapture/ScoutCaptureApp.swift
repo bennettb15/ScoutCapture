@@ -1077,6 +1077,8 @@ struct SessionHubView: View {
                     let showArchivedSection = showArchivedProperties
                     let hasNoMatches = !isLoadingInitialProperties && filteredActiveProperties.isEmpty && (!showArchivedSection || filteredArchivedProperties.isEmpty)
                     let hasNoPropertiesAtAll = !isLoadingInitialProperties && activeProperties.isEmpty && (!showArchivedSection || archivedProperties.isEmpty)
+                    let needsFirstRemotePropertyList = appState.requiresAuthentication &&
+                        appState.activeOrganizationID != nil && appState.properties.isEmpty
                     if !appState.isNetworkAvailable {
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
@@ -1098,7 +1100,20 @@ struct SessionHubView: View {
                                 Task { await appState.signOut() }
                             }
                         }
-                    } else if isLoadingInitialProperties {
+                    } else if needsFirstRemotePropertyList &&
+                                appState.initialPropertyListLoadState == .failed &&
+                                !isLoadingInitialProperties &&
+                                !appState.isLoading && !appState.isLoadingPropertiesForOrgSwitch {
+                        ContentUnavailableView {
+                            Label("Properties Could Not Be Loaded", systemImage: "house")
+                        } description: {
+                            Text("Check your connection and try again.")
+                        } actions: {
+                            Button("Try Again") { appState.refreshProperties() }
+                        }
+                    } else if isLoadingInitialProperties ||
+                                (needsFirstRemotePropertyList &&
+                                 appState.initialPropertyListLoadState == .waiting) {
                         ContentUnavailableView {
                             Label("Loading Properties", systemImage: "house")
                         } description: {
