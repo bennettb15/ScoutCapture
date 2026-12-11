@@ -7,6 +7,24 @@ private struct UnfilteredPropertyListRepository: PropertyListRepository {
 }
 
 @MainActor
+private final class SequencedPropertyListRepository: PropertyListRepository {
+    let responses: [[PropertyListRecord]]
+    private var callCount = 0
+
+    init(responses: [[PropertyListRecord]]) {
+        self.responses = responses
+    }
+
+    func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord] {
+        let index = min(callCount, responses.count - 1)
+        callCount += 1
+        return responses[index]
+    }
+
+    func numberOfFetches() -> Int { callCount }
+}
+
+@MainActor
 final class PropertyListUseCaseTests: XCTestCase {
     private func record(organizationID: UUID, id: UUID = UUID()) -> PropertyListRecord {
         PropertyListRecord(
@@ -27,6 +45,41 @@ final class PropertyListUseCaseTests: XCTestCase {
             organizationID: orgID, localCacheCount: 0, propertyScoped: false
         )
         XCTAssertEqual(loaded.map(\.id), [property.id])
+    }
+
+    func testInitialDisplayWaitsThroughTransientEmptyResponse() async throws {
+        let orgID = UUID()
+        let property = record(organizationID: orgID)
+        let repository = SequencedPropertyListRepository(responses: [[], [property]])
+        let useCase = PropertyListUseCase(repository: repository)
+
+        let loaded = try await useCase.loadForInitialDisplay(
+            organizationID: orgID,
+            localCacheCount: 0,
+            propertyScoped: false,
+            emptyRetryDelaysNanoseconds: [0, 0, 0]
+        )
+
+        XCTAssertEqual(loaded.map(\.id), [property.id])
+        let fetchCount = repository.numberOfFetches()
+        XCTAssertEqual(fetchCount, 2)
+    }
+
+    func testInitialDisplayCanConfirmGenuinelyEmptyOrganization() async throws {
+        let orgID = UUID()
+        let repository = SequencedPropertyListRepository(responses: [[], [], []])
+        let useCase = PropertyListUseCase(repository: repository)
+
+        let loaded = try await useCase.loadForInitialDisplay(
+            organizationID: orgID,
+            localCacheCount: 0,
+            propertyScoped: false,
+            emptyRetryDelaysNanoseconds: [0, 0]
+        )
+
+        XCTAssertTrue(loaded.isEmpty)
+        let fetchCount = repository.numberOfFetches()
+        XCTAssertEqual(fetchCount, 3)
     }
 
     func testRejectsEmptyResponseThatWouldEraseExistingOrgList() async throws {

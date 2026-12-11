@@ -37588,7 +37588,15 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID,
         localCacheCount: Int
     ) async throws -> [PropertyListRecord] {
-        try await propertyListUseCase().load(
+        let useCase = try propertyListUseCase()
+        if localCacheCount == 0 && initialPropertyListLoadState != .loaded {
+            return try await useCase.loadForInitialDisplay(
+                organizationID: activeOrganizationID,
+                localCacheCount: localCacheCount,
+                propertyScoped: isPropertyScopedOrganization(activeOrganizationID)
+            )
+        }
+        return try await useCase.load(
             organizationID: activeOrganizationID,
             localCacheCount: localCacheCount,
             propertyScoped: isPropertyScopedOrganization(activeOrganizationID)
@@ -37980,7 +37988,7 @@ final class AppState: ObservableObject {
     func refreshProperties() {
         backupManager?.refreshStatus()
         setLoadingState(true)
-        if properties.isEmpty && isRemotePropertyRefreshEnabled {
+        if properties.isEmpty && isRemotePropertyRefreshEnabled && initialPropertyListLoadState != .loaded {
             initialPropertyListLoadState = .waiting
         }
         guard isRemotePropertyRefreshEnabled else {
@@ -38013,7 +38021,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        if properties.isEmpty {
+        if properties.isEmpty && initialPropertyListLoadState != .loaded {
             initialPropertyListLoadState = .waiting
         }
         _ = await performForegroundRemotePropertyRefresh()
@@ -48455,7 +48463,7 @@ final class AppState: ObservableObject {
     ) async -> Bool {
         defer { lastForegroundRemotePropertyRefreshCompletedAt = Date() }
 
-        if properties.isEmpty && isRemotePropertyRefreshEnabled {
+        if properties.isEmpty && isRemotePropertyRefreshEnabled && initialPropertyListLoadState != .loaded {
             initialPropertyListLoadState = .waiting
         }
         guard let requestedOrganizationID = activeOrganizationID else {
@@ -48533,11 +48541,11 @@ final class AppState: ObservableObject {
             } catch {
                 print("[PropertiesRefresh] local cache replacement failed after remote authorization: \(error.localizedDescription)")
             }
-            applyRefreshPayload(
+            guard applyRefreshPayload(
                 mergedPayload,
                 authority: authority,
                 replacingOrganizationID: requestedOrganizationID
-            )
+            ) else { return false }
             initialPropertyListLoadState = .loaded
             let visiblePropertyIDs = mergedPayload.properties.filter { $0.deletedAt == nil }.map(\.id)
             await refreshPropertyStatusCacheForInitialDisplay(
@@ -48668,12 +48676,10 @@ final class AppState: ObservableObject {
             )
             let visiblePropertyIDs = mergedPayload.properties.filter { $0.deletedAt == nil }.map(\.id)
             if lastBackgroundRemoteFingerprint == mergedPayload.fingerprint {
-                initialPropertyListLoadState = .loaded
                 lastBackgroundRemoteAttemptCompletedAt = Date()
                 return
             }
             guard wouldApplyRefreshPayloadChangeBackingState(mergedPayload) else {
-                initialPropertyListLoadState = .loaded
                 lastBackgroundRemoteFingerprint = mergedPayload.fingerprint
                 lastBackgroundRemoteAttemptCompletedAt = Date()
                 return
@@ -48686,12 +48692,11 @@ final class AppState: ObservableObject {
             } catch {
                 print("[PropertiesRefresh] local cache replacement failed after background remote authorization: \(error.localizedDescription)")
             }
-            applyRefreshPayload(
+            guard applyRefreshPayload(
                 mergedPayload,
                 authority: authority,
                 replacingOrganizationID: requestedOrganizationID
-            )
-            initialPropertyListLoadState = .loaded
+            ) else { return }
             queuePropertyStatusDiagnosticsRefresh(
                 trigger: "background_refresh",
                 orgID: requestedOrganizationID,
@@ -48802,17 +48807,18 @@ final class AppState: ObservableObject {
         )
     }
 
+    @discardableResult
     private func applyRefreshPayload(
         _ payload: PropertyRefreshPayload,
         authority: PropertyRefreshAuthority? = nil,
         replacingOrganizationID: UUID? = nil
-    ) {
+    ) -> Bool {
         guard shouldApplyRefreshPayload(
             payload,
             authority: authority,
             replacingOrganizationID: replacingOrganizationID
         ) else {
-            return
+            return false
         }
         let payloadToApply: PropertyRefreshPayload
         if let replacingOrganizationID {
@@ -48829,6 +48835,7 @@ final class AppState: ObservableObject {
             caches: payloadToApply.caches
         )
         lastLiveSyncFingerprint = payloadToApply.fingerprint
+        return true
     }
 
     private func wouldApplyRefreshPayloadChangeBackingState(_ payload: PropertyRefreshPayload) -> Bool {
