@@ -25,4 +25,5 @@ struct PropertyListRecord: Sendable {
 
 protocol PropertyListRepository {
     func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord]
+    func countVisibleProperties(organizationID: UUID) async throws -> Int
 }

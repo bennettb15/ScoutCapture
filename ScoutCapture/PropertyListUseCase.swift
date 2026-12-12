@@ -4,6 +4,8 @@ enum RemotePropertyFetchError: LocalizedError {
     case missingRepository
     case missingActiveOrganization
     case timedOut
+    case missingPropertyCount
+    case inconsistentEmptyResponse(visibleCount: Int)
     case emptyResponseRejected(localCacheCount: Int)
     case orgScopeMismatch(expected: UUID, actual: UUID, propertyID: UUID)
     case duplicatePropertyID(UUID)
@@ -20,6 +22,10 @@ enum RemotePropertyFetchError: LocalizedError {
             return "An active organization is required for remote property fetch."
         case .timedOut:
             return "Remote property fetch timed out after 3 seconds."
+        case .missingPropertyCount:
+            return "Property count was unavailable for an empty list response."
+        case let .inconsistentEmptyResponse(visibleCount):
+            return "Property list was empty while the server reported \(visibleCount) visible properties."
         case let .emptyResponseRejected(localCacheCount):
             return "Rejected empty remote property response because local cache contains \(localCacheCount) records."
         case let .orgScopeMismatch(expected, actual, propertyID):
@@ -64,12 +70,19 @@ struct PropertyListUseCase {
         propertyScoped: Bool
     ) async throws -> [PropertyListRecord] {
         let records = try await fetch(organizationID: organizationID)
-        return try validate(
+        let validated = try validate(
             records: records,
             localCacheCount: localCacheCount,
             activeOrganizationID: organizationID,
             propertyScoped: propertyScoped
         )
+        if validated.isEmpty && localCacheCount == 0 {
+            let visibleCount = try await repository.countVisibleProperties(organizationID: organizationID)
+            guard visibleCount == 0 else {
+                throw RemotePropertyFetchError.inconsistentEmptyResponse(visibleCount: visibleCount)
+            }
+        }
+        return validated
     }
 
     func validate(

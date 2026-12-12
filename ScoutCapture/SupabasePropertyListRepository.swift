@@ -35,6 +35,19 @@ struct SupabasePropertyListRepository: PropertyListRepository {
             .value
         return rows.map(\.propertyListRecord)
     }
+
+    func countVisibleProperties(organizationID: UUID) async throws -> Int {
+        let response = try await client
+            .from("properties")
+            .select("id", head: true, count: .exact)
+            .eq("org_id", value: organizationID.uuidString.lowercased())
+            .is("deleted_at", value: nil)
+            .execute()
+        guard let count = response.count else {
+            throw RemotePropertyFetchError.missingPropertyCount
+        }
+        return count
+    }
 }
 
 /// Supabase's column names and decoding stay inside this adapter.
