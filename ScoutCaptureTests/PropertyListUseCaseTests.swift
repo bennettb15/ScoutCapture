@@ -4,6 +4,34 @@ import XCTest
 private struct UnfilteredPropertyListRepository: PropertyListRepository {
     let records: [PropertyListRecord]
     func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord] { records }
+    func countVisibleProperties(organizationID: UUID) async throws -> Int {
+        records.filter { $0.orgID == organizationID && $0.deletedAt == nil }.count
+    }
+}
+
+@MainActor
+private final class SequencedPropertyListRepository: PropertyListRepository {
+    let responses: [[PropertyListRecord]]
+    let visibleCount: Int?
+    private var callCount = 0
+
+    init(responses: [[PropertyListRecord]], visibleCount: Int? = nil) {
+        self.responses = responses
+        self.visibleCount = visibleCount
+    }
+
+    func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord] {
+        let index = min(callCount, responses.count - 1)
+        callCount += 1
+        return responses[index]
+    }
+
+    func numberOfFetches() -> Int { callCount }
+
+    func countVisibleProperties(organizationID: UUID) async throws -> Int {
+        visibleCount ?? responses[min(max(callCount - 1, 0), responses.count - 1)]
+            .filter { $0.orgID == organizationID && $0.deletedAt == nil }.count
+    }
 }
 
 @MainActor
@@ -27,6 +55,52 @@ final class PropertyListUseCaseTests: XCTestCase {
             organizationID: orgID, localCacheCount: 0, propertyScoped: false
         )
         XCTAssertEqual(loaded.map(\.id), [property.id])
+    }
+
+    func testInitialDisplayUsesCompletedPropertyLookup() async throws {
+        let orgID = UUID()
+        let property = record(organizationID: orgID)
+        let repository = SequencedPropertyListRepository(responses: [[property]])
+        let useCase = PropertyListUseCase(repository: repository)
+
+        let loaded = try await useCase.load(
+            organizationID: orgID,
+            localCacheCount: 0,
+            propertyScoped: false
+        )
+
+        XCTAssertEqual(loaded.map(\.id), [property.id])
+        XCTAssertEqual(repository.numberOfFetches(), 1)
+    }
+
+    func testInitialDisplayUsesCompletedEmptyLookup() async throws {
+        let orgID = UUID()
+        let repository = SequencedPropertyListRepository(responses: [[]])
+        let useCase = PropertyListUseCase(repository: repository)
+
+        let loaded = try await useCase.load(
+            organizationID: orgID,
+            localCacheCount: 0,
+            propertyScoped: false
+        )
+
+        XCTAssertTrue(loaded.isEmpty)
+        XCTAssertEqual(repository.numberOfFetches(), 1)
+    }
+
+    func testEmptyListWithPositiveServerCountIsNotAccepted() async throws {
+        let orgID = UUID()
+        let repository = SequencedPropertyListRepository(responses: [[]], visibleCount: 1)
+        let useCase = PropertyListUseCase(repository: repository)
+
+        do {
+            _ = try await useCase.load(
+                organizationID: orgID, localCacheCount: 0, propertyScoped: false
+            )
+            XCTFail("Expected the inconsistent empty response to be rejected")
+        } catch RemotePropertyFetchError.inconsistentEmptyResponse(let count) {
+            XCTAssertEqual(count, 1)
+        }
     }
 
     func testRejectsEmptyResponseThatWouldEraseExistingOrgList() async throws {

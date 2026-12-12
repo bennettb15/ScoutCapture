@@ -203,6 +203,9 @@ struct ScoutCaptureApp: App {
                 .ignoresSafeArea()
                 .onChange(of: scenePhase) { _, newValue in
                     if newValue == .background {
+                        // The property list may change while the app is away. Reuse the
+                        // launch screen instead of a stale UI snapshot on the next launch.
+                        UIApplication.shared.ignoreSnapshotOnNextApplicationLaunch()
                         appState.setLiveSyncMonitoringActive(false)
                         appState.handleSceneDidEnterBackground()
                     } else if newValue == .inactive {
@@ -1028,6 +1031,10 @@ struct SessionHubView: View {
         return false
     }
 
+    private func logPropertyListUIPhase(_ phase: String) {
+        print("[PropertyListUI] phase=\(phase) visibleCount=\(activeProperties.count) backingCount=\(appState.properties.count) loadState=\(appState.initialPropertyListLoadState)")
+    }
+
     private var initialPropertyListUpdatingBanner: some View {
         HStack(spacing: 10) {
             ProgressView()
@@ -1125,6 +1132,9 @@ struct SessionHubView: View {
                                     .accessibilityLabel("Loading properties")
                             }
                         }
+                        .onAppear {
+                            logPropertyListUIPhase("loading")
+                        }
                     } else if isRefreshingAfterReconnect {
                         ContentUnavailableView {
                             Label("Refreshing Properties", systemImage: "house")
@@ -1168,7 +1178,9 @@ struct SessionHubView: View {
                             }
                         }
                         .listStyle(.plain)
-                    } else if hasNoPropertiesAtAll {
+                    } else if hasNoPropertiesAtAll &&
+                                (!appState.requiresAuthentication ||
+                                 appState.initialPropertyListLoadState == .loaded) {
                         ContentUnavailableView {
                             Label("No Properties", systemImage: "house")
                         } description: {
@@ -1179,6 +1191,9 @@ struct SessionHubView: View {
                                     await appState.refreshPropertiesAwaitingForegroundRefresh()
                                 }
                             }
+                        }
+                        .onAppear {
+                            logPropertyListUIPhase("no_properties")
                         }
                     } else if hasNoMatches {
                         List {
@@ -1231,6 +1246,9 @@ struct SessionHubView: View {
                             }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onAppear {
+                            logPropertyListUIPhase("list")
+                        }
                     }
                 }
             }
