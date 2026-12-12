@@ -1028,6 +1028,12 @@ struct SessionHubView: View {
         return false
     }
 
+    private func logPropertyListUIPhase(_ phase: String) {
+        #if DEBUG
+        print("[PropertyListUI] phase=\(phase) visibleCount=\(activeProperties.count) backingCount=\(appState.properties.count) loadState=\(appState.initialPropertyListLoadState)")
+        #endif
+    }
+
     private var initialPropertyListUpdatingBanner: some View {
         HStack(spacing: 10) {
             ProgressView()
@@ -1125,6 +1131,9 @@ struct SessionHubView: View {
                                     .accessibilityLabel("Loading properties")
                             }
                         }
+                        .onAppear {
+                            logPropertyListUIPhase("loading")
+                        }
                     } else if isRefreshingAfterReconnect {
                         ContentUnavailableView {
                             Label("Refreshing Properties", systemImage: "house")
@@ -1179,6 +1188,9 @@ struct SessionHubView: View {
                                     await appState.refreshPropertiesAwaitingForegroundRefresh()
                                 }
                             }
+                        }
+                        .onAppear {
+                            logPropertyListUIPhase("no_properties")
                         }
                     } else if hasNoMatches {
                         List {
