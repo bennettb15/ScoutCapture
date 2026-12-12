@@ -58296,6 +58296,11 @@ final class AppState: ObservableObject {
     }
 
     @MainActor
+    func _debugRunBackgroundRemotePropertyRefreshForTests() async {
+        await performBackgroundRemotePropertyRefresh()
+    }
+
+    @MainActor
     func _debugMakeRemotePropertyRefreshPayloadForTests(
         records: [DebugRemotePropertyRecordInput],
         orgID: UUID
