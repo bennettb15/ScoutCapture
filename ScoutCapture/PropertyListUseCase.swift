@@ -78,6 +78,7 @@ struct PropertyListUseCase {
         )
         if validated.isEmpty && localCacheCount == 0 {
             let visibleCount = try await repository.countVisibleProperties(organizationID: organizationID)
+            print("[PropertyListEmptyVerification] visibleCount=\(visibleCount)")
             guard visibleCount == 0 else {
                 throw RemotePropertyFetchError.inconsistentEmptyResponse(visibleCount: visibleCount)
             }

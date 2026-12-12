@@ -203,6 +203,9 @@ struct ScoutCaptureApp: App {
                 .ignoresSafeArea()
                 .onChange(of: scenePhase) { _, newValue in
                     if newValue == .background {
+                        // The property list may change while the app is away. Reuse the
+                        // launch screen instead of a stale UI snapshot on the next launch.
+                        UIApplication.shared.ignoreSnapshotOnNextApplicationLaunch()
                         appState.setLiveSyncMonitoringActive(false)
                         appState.handleSceneDidEnterBackground()
                     } else if newValue == .inactive {
@@ -1029,9 +1032,7 @@ struct SessionHubView: View {
     }
 
     private func logPropertyListUIPhase(_ phase: String) {
-        #if DEBUG
         print("[PropertyListUI] phase=\(phase) visibleCount=\(activeProperties.count) backingCount=\(appState.properties.count) loadState=\(appState.initialPropertyListLoadState)")
-        #endif
     }
 
     private var initialPropertyListUpdatingBanner: some View {
@@ -1245,6 +1246,9 @@ struct SessionHubView: View {
                             }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onAppear {
+                            logPropertyListUIPhase("list")
+                        }
                     }
                 }
             }
