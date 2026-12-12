@@ -47,39 +47,35 @@ final class PropertyListUseCaseTests: XCTestCase {
         XCTAssertEqual(loaded.map(\.id), [property.id])
     }
 
-    func testInitialDisplayWaitsThroughTransientEmptyResponse() async throws {
+    func testInitialDisplayUsesCompletedPropertyLookup() async throws {
         let orgID = UUID()
         let property = record(organizationID: orgID)
-        let repository = SequencedPropertyListRepository(responses: [[], [property]])
+        let repository = SequencedPropertyListRepository(responses: [[property]])
         let useCase = PropertyListUseCase(repository: repository)
 
-        let loaded = try await useCase.loadForInitialDisplay(
+        let loaded = try await useCase.load(
             organizationID: orgID,
             localCacheCount: 0,
-            propertyScoped: false,
-            emptyRetryDelaysNanoseconds: [0, 0, 0]
+            propertyScoped: false
         )
 
         XCTAssertEqual(loaded.map(\.id), [property.id])
-        let fetchCount = repository.numberOfFetches()
-        XCTAssertEqual(fetchCount, 2)
+        XCTAssertEqual(repository.numberOfFetches(), 1)
     }
 
-    func testInitialDisplayCanConfirmGenuinelyEmptyOrganization() async throws {
+    func testInitialDisplayUsesCompletedEmptyLookup() async throws {
         let orgID = UUID()
-        let repository = SequencedPropertyListRepository(responses: [[], [], []])
+        let repository = SequencedPropertyListRepository(responses: [[]])
         let useCase = PropertyListUseCase(repository: repository)
 
-        let loaded = try await useCase.loadForInitialDisplay(
+        let loaded = try await useCase.load(
             organizationID: orgID,
             localCacheCount: 0,
-            propertyScoped: false,
-            emptyRetryDelaysNanoseconds: [0, 0]
+            propertyScoped: false
         )
 
         XCTAssertTrue(loaded.isEmpty)
-        let fetchCount = repository.numberOfFetches()
-        XCTAssertEqual(fetchCount, 3)
+        XCTAssertEqual(repository.numberOfFetches(), 1)
     }
 
     func testRejectsEmptyResponseThatWouldEraseExistingOrgList() async throws {

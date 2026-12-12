@@ -1177,7 +1177,9 @@ struct SessionHubView: View {
                             }
                         }
                         .listStyle(.plain)
-                    } else if hasNoPropertiesAtAll {
+                    } else if hasNoPropertiesAtAll &&
+                                (!appState.requiresAuthentication ||
+                                 appState.initialPropertyListLoadState == .loaded) {
                         ContentUnavailableView {
                             Label("No Properties", systemImage: "house")
                         } description: {

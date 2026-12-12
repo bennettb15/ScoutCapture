@@ -72,34 +72,6 @@ struct PropertyListUseCase {
         )
     }
 
-    func loadForInitialDisplay(
-        organizationID: UUID,
-        localCacheCount: Int,
-        propertyScoped: Bool,
-        emptyRetryDelaysNanoseconds: [UInt64] = [500_000_000, 1_000_000_000, 1_500_000_000]
-    ) async throws -> [PropertyListRecord] {
-        var records = try await load(
-            organizationID: organizationID,
-            localCacheCount: localCacheCount,
-            propertyScoped: propertyScoped
-        )
-        guard localCacheCount == 0, records.isEmpty else { return records }
-
-        // A newly authenticated installation can briefly receive an empty list
-        // before its organization access settles. Keep the loading state until
-        // that result is confirmed instead of showing a false empty home screen.
-        for delay in emptyRetryDelaysNanoseconds {
-            try await Task.sleep(nanoseconds: delay)
-            records = try await load(
-                organizationID: organizationID,
-                localCacheCount: localCacheCount,
-                propertyScoped: propertyScoped
-            )
-            if !records.isEmpty { return records }
-        }
-        return records
-    }
-
     func validate(
         records: [PropertyListRecord],
         localCacheCount: Int,

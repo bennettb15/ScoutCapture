@@ -37588,15 +37588,7 @@ final class AppState: ObservableObject {
         activeOrganizationID: UUID,
         localCacheCount: Int
     ) async throws -> [PropertyListRecord] {
-        let useCase = try propertyListUseCase()
-        if localCacheCount == 0 && initialPropertyListLoadState != .loaded {
-            return try await useCase.loadForInitialDisplay(
-                organizationID: activeOrganizationID,
-                localCacheCount: localCacheCount,
-                propertyScoped: isPropertyScopedOrganization(activeOrganizationID)
-            )
-        }
-        return try await useCase.load(
+        return try await propertyListUseCase().load(
             organizationID: activeOrganizationID,
             localCacheCount: localCacheCount,
             propertyScoped: isPropertyScopedOrganization(activeOrganizationID)

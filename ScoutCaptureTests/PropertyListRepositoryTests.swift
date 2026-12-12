@@ -9,7 +9,7 @@ private final class EmptyPropertyListTestBundle: Bundle {
 private final class PausedInitialPropertyListRepository: PropertyListRepository {
     let property: PropertyListRecord
     private(set) var fetchCount = 0
-    private var resumeSecondFetch: CheckedContinuation<Void, Never>?
+    private var resumeFirstFetch: CheckedContinuation<Void, Never>?
 
     init(property: PropertyListRecord) {
         self.property = property
@@ -17,16 +17,15 @@ private final class PausedInitialPropertyListRepository: PropertyListRepository 
 
     func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord] {
         fetchCount += 1
-        if fetchCount == 1 { return [] }
-        if fetchCount == 2 {
-            await withCheckedContinuation { resumeSecondFetch = $0 }
+        if fetchCount == 1 {
+            await withCheckedContinuation { resumeFirstFetch = $0 }
         }
         return [property]
     }
 
-    func releaseSecondFetch() {
-        resumeSecondFetch?.resume()
-        resumeSecondFetch = nil
+    func releaseFirstFetch() {
+        resumeFirstFetch?.resume()
+        resumeFirstFetch = nil
     }
 }
 
@@ -41,7 +40,7 @@ private final class EmptyThenPopulatedPropertyListRepository: PropertyListReposi
 
     func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord] {
         fetchCount += 1
-        return fetchCount <= 4 ? [] : [property]
+        return fetchCount == 1 ? [] : [property]
     }
 }
 
@@ -174,7 +173,7 @@ final class PropertyListRepositoryTests: XCTestCase {
     }
 
     @MainActor
-    func testForegroundInitialLoadStaysWaitingThroughEmptyFirstFetch() async throws {
+    func testForegroundInitialLoadStaysWaitingUntilLookupCompletes() async throws {
         let organizationID = UUID()
         let propertyID = UUID()
         let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
@@ -211,14 +210,14 @@ final class PropertyListRepositoryTests: XCTestCase {
         )
 
         let refresh = Task { await appState.refreshPropertiesAwaitingForegroundRefresh() }
-        for _ in 0..<100 where repository.fetchCount < 2 {
+        for _ in 0..<100 where repository.fetchCount < 1 {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTAssertEqual(repository.fetchCount, 2)
+        XCTAssertEqual(repository.fetchCount, 1)
         XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
 
-        repository.releaseSecondFetch()
+        repository.releaseFirstFetch()
         await refresh.value
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertEqual(appState.activeProperties().map(\.id), [propertyID])
@@ -262,12 +261,12 @@ final class PropertyListRepositoryTests: XCTestCase {
         )
 
         await appState._debugRunBackgroundRemotePropertyRefreshForTests()
-        XCTAssertEqual(repository.fetchCount, 4)
+        XCTAssertEqual(repository.fetchCount, 1)
         XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
 
         await appState.refreshPropertiesAwaitingForegroundRefresh()
-        XCTAssertEqual(repository.fetchCount, 5)
+        XCTAssertEqual(repository.fetchCount, 2)
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertEqual(appState.activeProperties().map(\.id), [propertyID])
     }
