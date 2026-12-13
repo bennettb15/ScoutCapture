@@ -1061,6 +1061,8 @@ struct SessionHubView: View {
             reconnectFailed: reconnectRefreshFailed,
             propertyLoadState: appState.initialPropertyListLoadState,
             hasProperties: !appState.properties.isEmpty,
+            hasDisplayedPropertiesForActiveOrganization: displayedPropertyListOrganizationID != nil &&
+                displayedPropertyListOrganizationID == appState.activeOrganizationID,
             propertyLoading: appState.isLoading,
             organizationSwitchLoading: appState.isLoadingPropertiesForOrgSwitch,
             confirmedInitialEmpty: initialEmptyPresentation.allowsEmpty(initialEmptyCandidate),
@@ -1110,6 +1112,33 @@ struct SessionHubView: View {
         .accessibilityLabel("Still updating property details")
     }
 
+    private func cachedPropertyStatusBanner(_ status: SessionHubDisplayState.CachedStatus) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: status == .offline ? "wifi.slash" : "arrow.clockwise")
+                .foregroundColor(.secondary)
+            Text({
+                switch status {
+                case .offline: return "Offline · Showing last loaded properties"
+                case .reconnecting: return "Refreshing · Showing last loaded properties"
+                case .reconnectFailed: return "Couldn’t refresh · Showing last loaded properties"
+                }
+            }())
+            .font(.system(size: 14, weight: .medium))
+            .foregroundColor(headerPrimaryLabel)
+            Spacer(minLength: 0)
+            if status == .reconnecting {
+                ProgressView().progressViewStyle(.circular)
+            } else if status == .reconnectFailed {
+                Button("Retry", action: onRetryReconnect)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(colorScheme == .light ? Color(.secondarySystemBackground) : Color(.tertiarySystemBackground))
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
+    }
+
     private var isCompactSearchMode: Bool {
         (isSearchExpanded && isSearchFieldFocused) || !normalizedSearchQuery.isEmpty
     }
@@ -1127,6 +1156,10 @@ struct SessionHubView: View {
 
                 if initialPropertyListTimedOut && !diagnosticMinimalHomeRows {
                     initialPropertyListUpdatingBanner
+                }
+
+                if case .ready(.cachedProperties(let status)) = propertyDisplayState {
+                    cachedPropertyStatusBanner(status)
                 }
 
                 Group {
@@ -1243,7 +1276,7 @@ struct SessionHubView: View {
                             }
                         }
                         .listStyle(.plain)
-                    case .ready(.properties):
+                    case .ready(.properties), .ready(.cachedProperties):
                         PropertyListTableView(
                             sections: propertyTableSections(showArchivedSection: showArchivedSection),
                             onTap: { property in

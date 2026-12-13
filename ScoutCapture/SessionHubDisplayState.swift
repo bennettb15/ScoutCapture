@@ -15,6 +15,13 @@ enum SessionHubDisplayState: Equatable {
         case empty
         case noMatches
         case properties
+        case cachedProperties(CachedStatus)
+    }
+
+    enum CachedStatus: Equatable {
+        case offline
+        case reconnecting
+        case reconnectFailed
     }
 
     enum Failure: Equatable {
@@ -40,6 +47,7 @@ struct SessionHubDisplayInput {
     let reconnectFailed: Bool
     let propertyLoadState: AppState.InitialPropertyListLoadState
     let hasProperties: Bool
+    let hasDisplayedPropertiesForActiveOrganization: Bool
     let propertyLoading: Bool
     let organizationSwitchLoading: Bool
     let confirmedInitialEmpty: Bool
@@ -48,12 +56,23 @@ struct SessionHubDisplayInput {
     let hasNoMatches: Bool
 
     func resolve() -> SessionHubDisplayState {
+        let canKeepDisplayedProperties = hasActiveOrganization && hasProperties &&
+            hasDisplayedPropertiesForActiveOrganization
+        if !networkAvailable && canKeepDisplayedProperties {
+            return .ready(.cachedProperties(.offline))
+        }
         if !networkAvailable { return .error(.offline) }
 
         // Once an offline session regains a connection, keep one refresh message
         // visible while authentication, organization, and properties settle.
-        if reconnecting { return .loading(.reconnecting) }
-        if reconnectFailed { return .error(.reconnect) }
+        if reconnecting {
+            return canKeepDisplayedProperties
+                ? .ready(.cachedProperties(.reconnecting)) : .loading(.reconnecting)
+        }
+        if reconnectFailed {
+            return canKeepDisplayedProperties
+                ? .ready(.cachedProperties(.reconnectFailed)) : .error(.reconnect)
+        }
 
         if requiresAuthentication && !organizationReady {
             return organizationLoadFailed ? .error(.organization) : .loading(.initial)

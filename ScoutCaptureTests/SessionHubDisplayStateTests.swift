@@ -12,6 +12,7 @@ final class SessionHubDisplayStateTests: XCTestCase {
         reconnectFailed: Bool = false,
         propertyLoadState: AppState.InitialPropertyListLoadState = .waiting,
         hasProperties: Bool = false,
+        hasDisplayedPropertiesForActiveOrganization: Bool = false,
         propertyLoading: Bool = false,
         confirmedInitialEmpty: Bool = false,
         showStartupPlaceholders: Bool = false,
@@ -29,6 +30,7 @@ final class SessionHubDisplayStateTests: XCTestCase {
             reconnectFailed: reconnectFailed,
             propertyLoadState: propertyLoadState,
             hasProperties: hasProperties,
+            hasDisplayedPropertiesForActiveOrganization: hasDisplayedPropertiesForActiveOrganization,
             propertyLoading: propertyLoading,
             organizationSwitchLoading: false,
             confirmedInitialEmpty: confirmedInitialEmpty,
@@ -103,6 +105,48 @@ final class SessionHubDisplayStateTests: XCTestCase {
         XCTAssertEqual(
             input(hasActiveOrganization: false).resolve(),
             .ready(.noOrganization)
+        )
+    }
+
+    func testDisplayedPropertiesStayVisibleThroughConnectionLossAndRecovery() {
+        let displayed = input(
+            propertyLoadState: .loaded,
+            hasProperties: true,
+            hasDisplayedPropertiesForActiveOrganization: true,
+            hasNoPropertiesInView: false,
+            hasNoMatches: false
+        )
+        XCTAssertEqual(displayed.resolve(), .ready(.properties))
+        XCTAssertEqual(
+            input(networkAvailable: false, propertyLoadState: .loaded,
+                  hasProperties: true, hasDisplayedPropertiesForActiveOrganization: true,
+                  hasNoPropertiesInView: false, hasNoMatches: false).resolve(),
+            .ready(.cachedProperties(.offline))
+        )
+        XCTAssertEqual(
+            input(reconnecting: true, propertyLoadState: .loaded,
+                  hasProperties: true, hasDisplayedPropertiesForActiveOrganization: true,
+                  hasNoPropertiesInView: false, hasNoMatches: false).resolve(),
+            .ready(.cachedProperties(.reconnecting))
+        )
+        XCTAssertEqual(
+            input(reconnectFailed: true, propertyLoadState: .loaded,
+                  hasProperties: true, hasDisplayedPropertiesForActiveOrganization: true,
+                  hasNoPropertiesInView: false, hasNoMatches: false).resolve(),
+            .ready(.cachedProperties(.reconnectFailed))
+        )
+        XCTAssertEqual(
+            input(networkAvailable: false, propertyLoadState: .loaded,
+                  hasProperties: true, hasDisplayedPropertiesForActiveOrganization: false,
+                  hasNoPropertiesInView: false, hasNoMatches: false).resolve(),
+            .error(.offline)
+        )
+        XCTAssertEqual(
+            input(networkAvailable: false, hasActiveOrganization: false,
+                  propertyLoadState: .loaded, hasProperties: true,
+                  hasDisplayedPropertiesForActiveOrganization: true,
+                  hasNoPropertiesInView: false, hasNoMatches: false).resolve(),
+            .error(.offline)
         )
     }
 }
