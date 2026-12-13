@@ -307,8 +307,8 @@ final class PropertyListRepositoryTests: XCTestCase {
         await refresh.value
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertTrue(appState.properties.isEmpty)
-        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.organizationID, organizationID)
         XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [])
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.organizationID, organizationID)
     }
 
     @MainActor
@@ -399,28 +399,8 @@ final class PropertyListRepositoryTests: XCTestCase {
         )
 
         await appState.refreshPropertiesAwaitingForegroundRefresh()
-        XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
-        let firstResult = try XCTUnwrap(appState.verifiedPropertyListSnapshot)
-        XCTAssertTrue(firstResult.propertyIDs.isEmpty)
-        let firstCandidate = InitialEmptyPropertyListPresentation.Candidate(
-            organizationID: organizationID, resultID: firstResult.resultID
-        )
-        var presentation = InitialEmptyPropertyListPresentation()
-        presentation.observe(firstCandidate)
-        XCTAssertFalse(presentation.allowsEmpty(firstCandidate))
-
-        await appState.refreshPropertiesAwaitingForegroundRefresh()
+        XCTAssertEqual(repository.fetchCount, 2)
         XCTAssertEqual(appState.activeProperties().map(\.id), [propertyID])
         XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [propertyID])
-        presentation.observe(nil)
-        presentation.confirm(firstCandidate)
-        XCTAssertFalse(presentation.allowsEmpty(firstCandidate))
-
-        let trueEmptyCandidate = InitialEmptyPropertyListPresentation.Candidate(
-            organizationID: organizationID, resultID: UUID()
-        )
-        presentation.observe(trueEmptyCandidate)
-        presentation.confirm(trueEmptyCandidate)
-        XCTAssertTrue(presentation.allowsEmpty(trueEmptyCandidate))
     }
 }

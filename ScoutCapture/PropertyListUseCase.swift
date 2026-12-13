@@ -82,6 +82,18 @@ struct PropertyListUseCase {
             guard visibleCount == 0 else {
                 throw RemotePropertyFetchError.inconsistentEmptyResponse(visibleCount: visibleCount)
             }
+
+            // An initial empty list and count can both precede the signed-in
+            // organization's populated response. Confirm the list once more
+            // before publishing a real empty state to Session View.
+            let confirmation = try validate(
+                records: try await fetch(organizationID: organizationID),
+                localCacheCount: localCacheCount,
+                activeOrganizationID: organizationID,
+                propertyScoped: propertyScoped
+            )
+            print("[PropertyListEmptyVerification] confirmationCount=\(confirmation.count)")
+            return confirmation
         }
         return validated
     }
