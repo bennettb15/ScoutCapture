@@ -1074,6 +1074,11 @@ struct SessionHubView: View {
         ).resolve()
     }
 
+    private var cachedPropertyStatus: SessionHubDisplayState.CachedStatus? {
+        guard case .ready(.cachedProperties(let status)) = propertyDisplayState else { return nil }
+        return status
+    }
+
     private func logPropertyListUIPhase(_ phase: String) {
         print(
             "[PropertyListUI] phase=\(phase) " +
@@ -1112,33 +1117,6 @@ struct SessionHubView: View {
         .accessibilityLabel("Still updating property details")
     }
 
-    private func cachedPropertyStatusBanner(_ status: SessionHubDisplayState.CachedStatus) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: status == .offline ? "wifi.slash" : "arrow.clockwise")
-                .foregroundColor(.secondary)
-            Text({
-                switch status {
-                case .offline: return "Offline · Showing last loaded properties"
-                case .reconnecting: return "Refreshing · Showing last loaded properties"
-                case .reconnectFailed: return "Couldn’t refresh · Showing last loaded properties"
-                }
-            }())
-            .font(.system(size: 14, weight: .medium))
-            .foregroundColor(headerPrimaryLabel)
-            Spacer(minLength: 0)
-            if status == .reconnecting {
-                ProgressView().progressViewStyle(.circular)
-            } else if status == .reconnectFailed {
-                Button("Retry", action: onRetryReconnect)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(colorScheme == .light ? Color(.secondarySystemBackground) : Color(.tertiarySystemBackground))
-        .overlay(alignment: .bottom) { Divider() }
-        .accessibilityElement(children: .combine)
-    }
-
     private var isCompactSearchMode: Bool {
         (isSearchExpanded && isSearchFieldFocused) || !normalizedSearchQuery.isEmpty
     }
@@ -1156,10 +1134,6 @@ struct SessionHubView: View {
 
                 if initialPropertyListTimedOut && !diagnosticMinimalHomeRows {
                     initialPropertyListUpdatingBanner
-                }
-
-                if case .ready(.cachedProperties(let status)) = propertyDisplayState {
-                    cachedPropertyStatusBanner(status)
                 }
 
                 Group {
@@ -2401,7 +2375,11 @@ struct SessionHubView: View {
 
                     HStack(spacing: 8) {
                         Button {
-                            runManualPropertyRefresh()
+                            if cachedPropertyStatus == .reconnectFailed {
+                                onRetryReconnect()
+                            } else {
+                                runManualPropertyRefresh()
+                            }
                         } label: {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 20, weight: .medium))
@@ -2416,8 +2394,12 @@ struct SessionHubView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .disabled(manualRefreshInFlight || isLoadingInitialProperties)
-                        .accessibilityLabel(manualRefreshInFlight ? "Refreshing properties" : "Refresh properties")
+                        .disabled(manualRefreshInFlight || isLoadingInitialProperties ||
+                            cachedPropertyStatus == .reconnecting || !appState.isNetworkAvailable)
+                        .accessibilityLabel(cachedPropertyStatus == .reconnectFailed
+                            ? "Retry refreshing properties"
+                            : manualRefreshInFlight || cachedPropertyStatus == .reconnecting
+                                ? "Refreshing properties" : "Refresh properties")
 
                         Button {
                             showSettingsSheet = true
@@ -2541,6 +2523,18 @@ struct SessionHubView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.secondary)
 
+                if cachedPropertyStatus == .reconnecting {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityLabel("Refreshing properties")
+                } else if cachedPropertyStatus == .reconnectFailed {
+                    Text("Refresh failed")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.orange)
+                    Button("Retry", action: onRetryReconnect)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+
                 Spacer(minLength: 0)
             }
 
@@ -2579,6 +2573,15 @@ struct SessionHubView: View {
                         .stroke(Color.primary.opacity(0.14), lineWidth: 1)
                 )
                 .transition(.move(edge: .trailing).combined(with: .opacity))
+
+                if cachedPropertyStatus == .reconnecting {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityLabel("Refreshing properties")
+                } else if cachedPropertyStatus == .reconnectFailed {
+                    Button("Retry", action: onRetryReconnect)
+                        .font(.system(size: 12, weight: .semibold))
+                }
 
                 Button("Cancel") {
                     collapseSearch()
