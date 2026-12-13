@@ -1,0 +1,121 @@
+import SwiftUI
+import UIKit
+import Vision
+import XCTest
+@testable import ScoutCapture
+
+private final class SessionHubPresentationTestBundle: Bundle {
+    override func object(forInfoDictionaryKey key: String) -> Any? { nil }
+}
+
+@MainActor
+private final class EmptyThenPropertyScreenRepository: PropertyListRepository {
+    let property: PropertyListRecord
+    private(set) var fetchCount = 0
+
+    init(property: PropertyListRecord) {
+        self.property = property
+    }
+
+    func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord] {
+        fetchCount += 1
+        return fetchCount == 1 ? [] : [property]
+    }
+
+    func countVisibleProperties(organizationID: UUID) async throws -> Int { 0 }
+}
+
+@MainActor
+final class SessionHubInitialEmptyPresentationTests: XCTestCase {
+    func testSessionViewShowsLoadingThenPropertyAfterTransientVerifiedEmpty() async throws {
+        let organizationID = UUID()
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+        let repository = EmptyThenPropertyScreenRepository(property: PropertyListRecord(
+            id: UUID(), orgID: organizationID, folderID: nil, captureProfile: nil,
+            clientName: nil, clientEmail: nil, clientPhone: nil,
+            name: "Screen Test Property", addressLine1: "123 Main St", city: "Columbus",
+            state: "OH", postalCode: "43215", baselineSessionID: nil,
+            isArchived: false, deletedAt: nil, createdAt: timestamp,
+            updatedAt: timestamp, updatedBy: nil, revision: 1
+        ))
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SessionHubInitialEmptyPresentationTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "SessionHubInitialEmptyPresentationTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "supabase_enabled")
+        defaults.set(true, forKey: "supabase_property_read_enabled")
+        defaults.set(false, forKey: "scoutcapture.showArchivedProperties")
+        let appState = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: defaults,
+            environment: [:],
+            bundle: SessionHubPresentationTestBundle(),
+            propertyListRepository: repository,
+            authenticationRepository: FakeAuthenticationRepository(),
+            disableCloudBackupForTests: true
+        )
+        defer { appState.shutdown() }
+        appState._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(
+                id: organizationID, name: "Screen Test Org", role: "owner"
+            )],
+            activeOrganizationID: organizationID,
+            ready: true
+        )
+        XCTAssertTrue(appState.requiresAuthentication)
+
+        await appState.refreshPropertiesAwaitingForegroundRefresh()
+        XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
+        XCTAssertTrue(appState.properties.isEmpty)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.screen.bounds
+        let host = UIHostingController(rootView: SessionHubView(
+            initialPropertyListTimedOut: false,
+            isLoadingInitialProperties: false,
+            isRefreshingAfterReconnect: false,
+            reconnectRefreshFailed: false,
+            onRetryReconnect: {}
+        ).environmentObject(appState))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        let firstTexts = try await waitForText("Loading Properties", in: window)
+        XCTAssertFalse(firstTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") })
+
+        await appState.refreshPropertiesAwaitingForegroundRefresh()
+        let finalTexts = try await waitForText("Screen Test Property", in: window)
+        XCTAssertFalse(finalTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") })
+    }
+
+    private func waitForText(_ expected: String, in window: UIWindow) async throws -> [String] {
+        var latest: [String] = []
+        for _ in 0..<20 {
+            await Task.yield()
+            latest = try recognizedTexts(in: window)
+            if latest.contains(where: { $0.localizedCaseInsensitiveContains(expected) }) {
+                return latest
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Did not find \(expected) in Session View. OCR: \(latest)")
+        return latest
+    }
+
+    private func recognizedTexts(in window: UIWindow) throws -> [String] {
+        let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let cgImage = try XCTUnwrap(image.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        try VNImageRequestHandler(cgImage: cgImage).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
+}
