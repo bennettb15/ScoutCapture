@@ -10,6 +10,9 @@ final class FakeOrganizationAccessRepository: OrganizationAccessRepository {
     private(set) var membershipReadCount = 0
     var membershipError: Error?
     var membershipOverride: [ActiveOrganizationMembership]?
+    var pauseFirstMembership = false
+    private(set) var firstMembershipWaiting = false
+    private var resumeFirstMembership: CheckedContinuation<Void, Never>?
     private(set) var grantReadCount = 0
     private(set) var acceptedInvitationID: UUID?
     private(set) var scopeSet: String?
@@ -26,11 +29,21 @@ final class FakeOrganizationAccessRepository: OrganizationAccessRepository {
 
     func memberships(for userID: UUID) async throws -> [ActiveOrganizationMembership] {
         membershipReadCount += 1
+        if pauseFirstMembership && membershipReadCount == 1 {
+            firstMembershipWaiting = true
+            await withCheckedContinuation { resumeFirstMembership = $0 }
+            try Task.checkCancellation()
+        }
         if let membershipError { throw membershipError }
         if let membershipOverride { return membershipOverride }
         guard userID == ownerID else { return [] }
         return [ActiveOrganizationMembership(id: orgID, name: "Test Organization",
             role: "owner", accessScope: "property")]
+    }
+
+    func releaseFirstMembership() {
+        resumeFirstMembership?.resume()
+        resumeFirstMembership = nil
     }
 
     func pendingInvitations() async throws -> [PendingOrganizationInvitation] { [] }
@@ -82,6 +95,33 @@ final class OrganizationAccessRepositoryTests: XCTestCase {
             organizationAccessRepository: access,
             disableCloudBackupForTests: true
         )
+    }
+
+    func testCancelledStartupLookupDoesNotShowOrganizationError() async throws {
+        let userID = UUID()
+        let orgID = UUID()
+        let auth = FakeAuthenticationRepository(user: AuthenticatedUser(id: userID, email: "owner@example.com"))
+        let access = FakeOrganizationAccessRepository(ownerID: userID, orgID: orgID, propertyID: UUID())
+        access.pauseFirstMembership = true
+        let app = makeStartupApp(auth: auth, access: access)
+        defer { app.shutdown() }
+
+        let restore = Task { await app.restoreAuthenticatedStartupAfterNetworkReconnect() }
+        for _ in 0..<100 where !access.firstMembershipWaiting {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(access.firstMembershipWaiting)
+        restore.cancel()
+        access.releaseFirstMembership()
+        _ = await restore.value
+
+        XCTAssertFalse(app.isOrganizationContextReady)
+        XCTAssertFalse(app.organizationAccessLoadFailed)
+
+        await app.retryOrganizationAccess()
+        XCTAssertTrue(app.isOrganizationContextReady)
+        XCTAssertFalse(app.organizationAccessLoadFailed)
+        XCTAssertEqual(app.activeOrganizationID, orgID)
     }
 
     func testTransientStartupFailureKeepsAccessUnresolvedUntilRetrySucceeds() async {

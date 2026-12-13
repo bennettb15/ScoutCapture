@@ -7149,6 +7149,12 @@ final class AppState: ObservableObject {
 
     @MainActor
     private func handleOrganizationRefreshFailure(error: Error? = nil) {
+        // Authentication can replace an in-flight access rebuild during startup.
+        // Cancellation of that old request is not an organization lookup failure.
+        if Task.isCancelled || error is CancellationError ||
+            (error as? URLError)?.code == .cancelled {
+            return
+        }
         if let error, Self.isAccountDeletionInProgressError(error) {
             authenticationErrorMessage = Self.accountDeletionPendingMessage
             resetOrganizationAccessState(ready: true, persistActiveSelection: false)
