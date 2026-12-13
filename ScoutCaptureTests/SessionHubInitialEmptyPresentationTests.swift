@@ -12,6 +12,8 @@ private final class SessionHubPresentationTestBundle: Bundle {
 private final class EmptyThenPropertyScreenRepository: PropertyListRepository {
     let property: PropertyListRecord
     private(set) var fetchCount = 0
+    private var confirmation: CheckedContinuation<Void, Never>?
+    private(set) var confirmationRequested = false
 
     init(property: PropertyListRecord) {
         self.property = property
@@ -19,10 +21,20 @@ private final class EmptyThenPropertyScreenRepository: PropertyListRepository {
 
     func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord] {
         fetchCount += 1
-        return fetchCount == 1 ? [] : [property]
+        if fetchCount == 1 { return [] }
+        if fetchCount == 2 {
+            confirmationRequested = true
+            await withCheckedContinuation { confirmation = $0 }
+        }
+        return [property]
     }
 
     func countVisibleProperties(organizationID: UUID) async throws -> Int { 0 }
+
+    func releaseConfirmation() {
+        confirmation?.resume()
+        confirmation = nil
+    }
 }
 
 @MainActor
@@ -67,8 +79,13 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
         )
         XCTAssertTrue(appState.requiresAuthentication)
 
-        await appState.refreshPropertiesAwaitingForegroundRefresh()
-        XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
+        let refresh = Task { await appState.refreshPropertiesAwaitingForegroundRefresh() }
+        for _ in 0..<100 where !repository.confirmationRequested {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        defer { repository.releaseConfirmation() }
+        XCTAssertTrue(repository.confirmationRequested)
+        XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
@@ -86,10 +103,18 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
 
-        let firstTexts = try await waitForText("Loading Properties", in: window)
-        XCTAssertFalse(firstTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") })
+        let releaseConfirmation = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            repository.releaseConfirmation()
+        }
+        let settledTexts = try recognizedTexts(in: window)
+        XCTAssertFalse(
+            settledTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") },
+            "An unconfirmed empty response must not become No Properties. OCR: \(settledTexts)"
+        )
 
-        await appState.refreshPropertiesAwaitingForegroundRefresh()
+        await releaseConfirmation.value
+        await refresh.value
         let finalTexts = try await waitForText("Screen Test Property", in: window)
         XCTAssertFalse(finalTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") })
     }
