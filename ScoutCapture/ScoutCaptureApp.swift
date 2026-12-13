@@ -929,12 +929,15 @@ struct SessionHubView: View {
     @State private var dismissedPendingInvitationIDs: Set<UUID> = []
     @State private var isPendingInviteActionInFlight: Bool = false
     @State private var pendingInvitePromptErrorMessage: String? = nil
+    @State private var initialEmptyPresentation = InitialEmptyPropertyListPresentation()
+    @State private var displayedPropertyListOrganizationID: UUID? = nil
 
     private let selectionHaptic = UIImpactFeedbackGenerator(style: .light)
     #if DEBUG
     private let hiddenDebugTapWindow: TimeInterval = 1.5
     #endif
     private let startupPlaceholderHoldSeconds: TimeInterval = 8.0
+    private let initialEmptySettleSeconds: TimeInterval = 1.0
     private let diagnosticMinimalHomeRows: Bool = true
 
     private enum HubRoute: Hashable {
@@ -1031,8 +1034,30 @@ struct SessionHubView: View {
         return false
     }
 
+    private var initialEmptyCandidate: InitialEmptyPropertyListPresentation.Candidate? {
+        guard !isLoadingInitialProperties,
+              !appState.isLoading,
+              !appState.isLoadingPropertiesForOrgSwitch,
+              appState.initialPropertyListLoadState == .loaded,
+              appState.properties.isEmpty,
+              let organizationID = appState.activeOrganizationID,
+              let snapshot = appState.verifiedPropertyListSnapshot,
+              snapshot.organizationID == organizationID,
+              (snapshot.propertyIDs.isEmpty ||
+               displayedPropertyListOrganizationID == organizationID) else { return nil }
+        return .init(organizationID: organizationID, resultID: snapshot.resultID)
+    }
+
     private func logPropertyListUIPhase(_ phase: String) {
-        print("[PropertyListUI] phase=\(phase) visibleCount=\(activeProperties.count) backingCount=\(appState.properties.count) loadState=\(appState.initialPropertyListLoadState)")
+        print(
+            "[PropertyListUI] phase=\(phase) " +
+            "orgID=\(appState.activeOrganizationID?.uuidString ?? "nil") " +
+            "visibleCount=\(activeProperties.count) backingCount=\(appState.properties.count) " +
+            "loadState=\(appState.initialPropertyListLoadState) " +
+            "resultID=\(appState.verifiedPropertyListSnapshot?.resultID.uuidString ?? "nil") " +
+            "isLoading=\(appState.isLoading) orgSwitch=\(appState.isLoadingPropertiesForOrgSwitch) " +
+            "placeholderHoldActive=\(placeholderHoldUntil.map { Date() < $0 } ?? false)"
+        )
     }
 
     private var initialPropertyListUpdatingBanner: some View {
@@ -1086,6 +1111,7 @@ struct SessionHubView: View {
                     let hasNoPropertiesAtAll = !isLoadingInitialProperties && activeProperties.isEmpty && (!showArchivedSection || archivedProperties.isEmpty)
                     let needsFirstRemotePropertyList = appState.requiresAuthentication &&
                         appState.activeOrganizationID != nil && appState.properties.isEmpty
+                    let canShowInitialEmpty = initialEmptyPresentation.allowsEmpty(initialEmptyCandidate)
                     if !appState.isNetworkAvailable {
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
@@ -1119,8 +1145,7 @@ struct SessionHubView: View {
                             Button("Try Again") { appState.refreshProperties() }
                         }
                     } else if isLoadingInitialProperties ||
-                                (needsFirstRemotePropertyList &&
-                                 appState.initialPropertyListLoadState == .waiting) {
+                                (needsFirstRemotePropertyList && !canShowInitialEmpty) {
                         ContentUnavailableView {
                             Label("Loading Properties", systemImage: "house")
                         } description: {
@@ -1180,7 +1205,8 @@ struct SessionHubView: View {
                         .listStyle(.plain)
                     } else if hasNoPropertiesAtAll &&
                                 (!appState.requiresAuthentication ||
-                                 appState.initialPropertyListLoadState == .loaded) {
+                                 (appState.initialPropertyListLoadState == .loaded &&
+                                  (!appState.properties.isEmpty || canShowInitialEmpty))) {
                         ContentUnavailableView {
                             Label("No Properties", systemImage: "house")
                         } description: {
@@ -1247,6 +1273,7 @@ struct SessionHubView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .onAppear {
+                            displayedPropertyListOrganizationID = appState.activeOrganizationID
                             logPropertyListUIPhase("list")
                         }
                     }
@@ -1389,6 +1416,18 @@ struct SessionHubView: View {
             ))
             .onAppear {
                 prepareVisibleHomeIfReady()
+            }
+            .task(id: initialEmptyCandidate) {
+                let candidate = initialEmptyCandidate
+                initialEmptyPresentation.observe(candidate)
+                guard let candidate else { return }
+                do {
+                    try await Task.sleep(for: .seconds(initialEmptySettleSeconds))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                initialEmptyPresentation.confirm(candidate)
             }
             .onChange(of: isLoadingInitialProperties) { _, isLoading in
                 if !isLoading {

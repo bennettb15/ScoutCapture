@@ -49,6 +49,23 @@ private final class EmptyThenPopulatedPropertyListRepository: PropertyListReposi
 }
 
 @MainActor
+private final class ConfirmedEmptyThenPopulatedPropertyListRepository: PropertyListRepository {
+    let property: PropertyListRecord
+    private(set) var fetchCount = 0
+
+    init(property: PropertyListRecord) {
+        self.property = property
+    }
+
+    func fetchProperties(organizationID: UUID) async throws -> [PropertyListRecord] {
+        fetchCount += 1
+        return fetchCount == 1 ? [] : [property]
+    }
+
+    func countVisibleProperties(organizationID: UUID) async throws -> Int { 0 }
+}
+
+@MainActor
 private final class PausedEmptyCountPropertyListRepository: PropertyListRepository {
     private(set) var countRequested = false
     private var resumeCount: CheckedContinuation<Void, Never>?
@@ -239,11 +256,14 @@ final class PropertyListRepositoryTests: XCTestCase {
         XCTAssertEqual(repository.fetchCount, 1)
         XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
+        XCTAssertNil(appState.verifiedPropertyListSnapshot)
 
         repository.releaseFirstFetch()
         await refresh.value
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertEqual(appState.activeProperties().map(\.id), [propertyID])
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.organizationID, organizationID)
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [propertyID])
     }
 
     @MainActor
@@ -281,11 +301,14 @@ final class PropertyListRepositoryTests: XCTestCase {
         XCTAssertTrue(repository.countRequested)
         XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
+        XCTAssertNil(appState.verifiedPropertyListSnapshot)
 
         repository.releaseCount()
         await refresh.value
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertTrue(appState.properties.isEmpty)
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.organizationID, organizationID)
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [])
     }
 
     @MainActor
@@ -329,10 +352,75 @@ final class PropertyListRepositoryTests: XCTestCase {
         XCTAssertEqual(repository.fetchCount, 1)
         XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
+        XCTAssertNil(appState.verifiedPropertyListSnapshot)
 
         await appState.refreshPropertiesAwaitingForegroundRefresh()
         XCTAssertEqual(repository.fetchCount, 2)
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertEqual(appState.activeProperties().map(\.id), [propertyID])
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [propertyID])
+    }
+
+    @MainActor
+    func testConfirmedEmptyThenPopulatedStartupDoesNotConfirmTransientEmptyScreen() async throws {
+        let organizationID = UUID()
+        let propertyID = UUID()
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+        let repository = ConfirmedEmptyThenPopulatedPropertyListRepository(property: PropertyListRecord(
+            id: propertyID, orgID: organizationID, folderID: nil, captureProfile: nil,
+            clientName: nil, clientEmail: nil, clientPhone: nil,
+            name: "Test property", addressLine1: "123 Main St", city: "Columbus",
+            state: "OH", postalCode: "43215", baselineSessionID: nil,
+            isArchived: false, deletedAt: nil, createdAt: timestamp,
+            updatedAt: timestamp, updatedBy: nil, revision: 1
+        ))
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PropertyListTransientEmptyTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "PropertyListTransientEmptyTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "supabase_enabled")
+        defaults.set(true, forKey: "supabase_property_read_enabled")
+        let appState = AppState(
+            localStore: LocalStore(testStorageRootURL: root),
+            userDefaults: defaults,
+            environment: [:], bundle: EmptyPropertyListTestBundle(),
+            propertyListRepository: repository,
+            disableCloudBackupForTests: true
+        )
+        defer { appState.shutdown() }
+        appState._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(
+                id: organizationID, name: "Test Org", role: "owner"
+            )],
+            activeOrganizationID: organizationID, ready: true
+        )
+
+        await appState.refreshPropertiesAwaitingForegroundRefresh()
+        XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
+        let firstResult = try XCTUnwrap(appState.verifiedPropertyListSnapshot)
+        XCTAssertTrue(firstResult.propertyIDs.isEmpty)
+        let firstCandidate = InitialEmptyPropertyListPresentation.Candidate(
+            organizationID: organizationID, resultID: firstResult.resultID
+        )
+        var presentation = InitialEmptyPropertyListPresentation()
+        presentation.observe(firstCandidate)
+        XCTAssertFalse(presentation.allowsEmpty(firstCandidate))
+
+        await appState.refreshPropertiesAwaitingForegroundRefresh()
+        XCTAssertEqual(appState.activeProperties().map(\.id), [propertyID])
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [propertyID])
+        presentation.observe(nil)
+        presentation.confirm(firstCandidate)
+        XCTAssertFalse(presentation.allowsEmpty(firstCandidate))
+
+        let trueEmptyCandidate = InitialEmptyPropertyListPresentation.Candidate(
+            organizationID: organizationID, resultID: UUID()
+        )
+        presentation.observe(trueEmptyCandidate)
+        presentation.confirm(trueEmptyCandidate)
+        XCTAssertTrue(presentation.allowsEmpty(trueEmptyCandidate))
     }
 }
