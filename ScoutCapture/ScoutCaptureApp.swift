@@ -1048,6 +1048,30 @@ struct SessionHubView: View {
         return .init(organizationID: organizationID, resultID: snapshot.resultID)
     }
 
+    private var propertyDisplayState: SessionHubDisplayState {
+        let showArchived = showArchivedProperties
+        return SessionHubDisplayInput(
+            networkAvailable: appState.isNetworkAvailable,
+            requiresAuthentication: appState.requiresAuthentication,
+            organizationReady: appState.isOrganizationContextReady,
+            organizationLoadFailed: appState.organizationAccessLoadFailed,
+            hasActiveOrganization: appState.activeOrganizationID != nil,
+            initialLoading: isLoadingInitialProperties,
+            reconnecting: isRefreshingAfterReconnect,
+            reconnectFailed: reconnectRefreshFailed,
+            propertyLoadState: appState.initialPropertyListLoadState,
+            hasProperties: !appState.properties.isEmpty,
+            propertyLoading: appState.isLoading,
+            organizationSwitchLoading: appState.isLoadingPropertiesForOrgSwitch,
+            confirmedInitialEmpty: initialEmptyPresentation.allowsEmpty(initialEmptyCandidate),
+            showStartupPlaceholders: shouldShowStartupPlaceholders,
+            hasNoPropertiesInView: activeProperties.isEmpty &&
+                (!showArchived || archivedProperties.isEmpty),
+            hasNoMatches: filteredActiveProperties.isEmpty &&
+                (!showArchived || filteredArchivedProperties.isEmpty)
+        ).resolve()
+    }
+
     private func logPropertyListUIPhase(_ phase: String) {
         print(
             "[PropertyListUI] phase=\(phase) " +
@@ -1107,20 +1131,14 @@ struct SessionHubView: View {
 
                 Group {
                     let showArchivedSection = showArchivedProperties
-                    let hasNoMatches = !isLoadingInitialProperties && filteredActiveProperties.isEmpty && (!showArchivedSection || filteredArchivedProperties.isEmpty)
-                    let hasNoPropertiesAtAll = !isLoadingInitialProperties && activeProperties.isEmpty && (!showArchivedSection || archivedProperties.isEmpty)
-                    let needsFirstRemotePropertyList = appState.requiresAuthentication &&
-                        appState.activeOrganizationID != nil && appState.properties.isEmpty
-                    let canShowInitialEmpty = initialEmptyPresentation.allowsEmpty(initialEmptyCandidate)
-                    if !appState.isNetworkAvailable {
+                    switch propertyDisplayState {
+                    case .error(.offline):
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
                         } description: {
                             Text("Connect to Wi-Fi or cellular to load your properties.")
                         }
-                    } else if appState.requiresAuthentication &&
-                                appState.organizationAccessLoadFailed &&
-                                !appState.isOrganizationContextReady {
+                    case .error(.organization):
                         ContentUnavailableView {
                             Label("Couldn't Load Organization", systemImage: "building.2.crop.circle")
                         } description: {
@@ -1133,10 +1151,7 @@ struct SessionHubView: View {
                                 Task { await appState.signOut() }
                             }
                         }
-                    } else if needsFirstRemotePropertyList &&
-                                appState.initialPropertyListLoadState == .failed &&
-                                !isLoadingInitialProperties &&
-                                !appState.isLoading && !appState.isLoadingPropertiesForOrgSwitch {
+                    case .error(.properties):
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
                         } description: {
@@ -1144,8 +1159,7 @@ struct SessionHubView: View {
                         } actions: {
                             Button("Try Again") { appState.refreshProperties() }
                         }
-                    } else if isLoadingInitialProperties ||
-                                (needsFirstRemotePropertyList && !canShowInitialEmpty) {
+                    case .loading(.initial):
                         ContentUnavailableView {
                             Label("Loading Properties", systemImage: "house")
                         } description: {
@@ -1160,7 +1174,7 @@ struct SessionHubView: View {
                         .onAppear {
                             logPropertyListUIPhase("loading")
                         }
-                    } else if isRefreshingAfterReconnect {
+                    case .loading(.reconnecting):
                         ContentUnavailableView {
                             Label("Refreshing Properties", systemImage: "house")
                         } description: {
@@ -1172,7 +1186,7 @@ struct SessionHubView: View {
                                     .accessibilityLabel("Refreshing properties")
                             }
                         }
-                    } else if reconnectRefreshFailed {
+                    case .error(.reconnect):
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
                         } description: {
@@ -1180,7 +1194,7 @@ struct SessionHubView: View {
                         } actions: {
                             Button("Try Again", action: onRetryReconnect)
                         }
-                    } else if appState.requiresAuthentication && appState.activeOrganizationID == nil {
+                    case .ready(.noOrganization):
                         ContentUnavailableView {
                             Label("No Organization Access", systemImage: "building.2.crop.circle")
                         } description: {
@@ -1190,7 +1204,7 @@ struct SessionHubView: View {
                                 Task { await appState.signOut() }
                             }
                         }
-                    } else if shouldShowStartupPlaceholders {
+                    case .loading(.syncing):
                         List {
                             Section {
                                 ForEach(0..<4, id: \.self) { index in
@@ -1203,10 +1217,7 @@ struct SessionHubView: View {
                             }
                         }
                         .listStyle(.plain)
-                    } else if hasNoPropertiesAtAll &&
-                                (!appState.requiresAuthentication ||
-                                 (appState.initialPropertyListLoadState == .loaded &&
-                                  (!appState.properties.isEmpty || canShowInitialEmpty))) {
+                    case .ready(.empty):
                         ContentUnavailableView {
                             Label("No Properties", systemImage: "house")
                         } description: {
@@ -1221,7 +1232,7 @@ struct SessionHubView: View {
                         .onAppear {
                             logPropertyListUIPhase("no_properties")
                         }
-                    } else if hasNoMatches {
+                    case .ready(.noMatches):
                         List {
                             Section {
                                 Text("No matching properties")
@@ -1232,7 +1243,7 @@ struct SessionHubView: View {
                             }
                         }
                         .listStyle(.plain)
-                    } else {
+                    case .ready(.properties):
                         PropertyListTableView(
                             sections: propertyTableSections(showArchivedSection: showArchivedSection),
                             onTap: { property in

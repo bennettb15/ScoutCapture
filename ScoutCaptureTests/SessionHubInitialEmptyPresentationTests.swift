@@ -103,18 +103,16 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
 
-        let releaseConfirmation = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1))
-            repository.releaseConfirmation()
-        }
-        let settledTexts = try recognizedTexts(in: window)
+        // Capture the pending frame before releasing the request. Vision OCR can
+        // block the main actor longer than the remote fetch timeout on CI.
+        let pendingFrame = snapshot(in: window)
+        repository.releaseConfirmation()
+        await refresh.value
+        let settledTexts = try recognizedTexts(in: pendingFrame)
         XCTAssertFalse(
             settledTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") },
             "An unconfirmed empty response must not become No Properties. OCR: \(settledTexts)"
         )
-
-        await releaseConfirmation.value
-        await refresh.value
         let finalTexts = try await waitForText("Screen Test Property", in: window)
         XCTAssertFalse(finalTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") })
     }
@@ -134,9 +132,16 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
     }
 
     private func recognizedTexts(in window: UIWindow) throws -> [String] {
-        let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
+        try recognizedTexts(in: snapshot(in: window))
+    }
+
+    private func snapshot(in window: UIWindow) -> UIImage {
+        UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+    }
+
+    private func recognizedTexts(in image: UIImage) throws -> [String] {
         let cgImage = try XCTUnwrap(image.cgImage)
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
