@@ -1048,6 +1048,37 @@ struct SessionHubView: View {
         return .init(organizationID: organizationID, resultID: snapshot.resultID)
     }
 
+    private var propertyDisplayState: SessionHubDisplayState {
+        let showArchived = showArchivedProperties
+        return SessionHubDisplayInput(
+            networkAvailable: appState.isNetworkAvailable,
+            requiresAuthentication: appState.requiresAuthentication,
+            organizationReady: appState.isOrganizationContextReady,
+            organizationLoadFailed: appState.organizationAccessLoadFailed,
+            hasActiveOrganization: appState.activeOrganizationID != nil,
+            initialLoading: isLoadingInitialProperties,
+            reconnecting: isRefreshingAfterReconnect,
+            reconnectFailed: reconnectRefreshFailed,
+            propertyLoadState: appState.initialPropertyListLoadState,
+            hasProperties: !appState.properties.isEmpty,
+            hasDisplayedPropertiesForActiveOrganization: displayedPropertyListOrganizationID != nil &&
+                displayedPropertyListOrganizationID == appState.activeOrganizationID,
+            propertyLoading: appState.isLoading,
+            organizationSwitchLoading: appState.isLoadingPropertiesForOrgSwitch,
+            confirmedInitialEmpty: initialEmptyPresentation.allowsEmpty(initialEmptyCandidate),
+            showStartupPlaceholders: shouldShowStartupPlaceholders,
+            hasNoPropertiesInView: activeProperties.isEmpty &&
+                (!showArchived || archivedProperties.isEmpty),
+            hasNoMatches: filteredActiveProperties.isEmpty &&
+                (!showArchived || filteredArchivedProperties.isEmpty)
+        ).resolve()
+    }
+
+    private var cachedPropertyStatus: SessionHubDisplayState.CachedStatus? {
+        guard case .ready(.cachedProperties(let status)) = propertyDisplayState else { return nil }
+        return status
+    }
+
     private func logPropertyListUIPhase(_ phase: String) {
         print(
             "[PropertyListUI] phase=\(phase) " +
@@ -1107,20 +1138,14 @@ struct SessionHubView: View {
 
                 Group {
                     let showArchivedSection = showArchivedProperties
-                    let hasNoMatches = !isLoadingInitialProperties && filteredActiveProperties.isEmpty && (!showArchivedSection || filteredArchivedProperties.isEmpty)
-                    let hasNoPropertiesAtAll = !isLoadingInitialProperties && activeProperties.isEmpty && (!showArchivedSection || archivedProperties.isEmpty)
-                    let needsFirstRemotePropertyList = appState.requiresAuthentication &&
-                        appState.activeOrganizationID != nil && appState.properties.isEmpty
-                    let canShowInitialEmpty = initialEmptyPresentation.allowsEmpty(initialEmptyCandidate)
-                    if !appState.isNetworkAvailable {
+                    switch propertyDisplayState {
+                    case .error(.offline):
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
                         } description: {
                             Text("Connect to Wi-Fi or cellular to load your properties.")
                         }
-                    } else if appState.requiresAuthentication &&
-                                appState.organizationAccessLoadFailed &&
-                                !appState.isOrganizationContextReady {
+                    case .error(.organization):
                         ContentUnavailableView {
                             Label("Couldn't Load Organization", systemImage: "building.2.crop.circle")
                         } description: {
@@ -1133,10 +1158,7 @@ struct SessionHubView: View {
                                 Task { await appState.signOut() }
                             }
                         }
-                    } else if needsFirstRemotePropertyList &&
-                                appState.initialPropertyListLoadState == .failed &&
-                                !isLoadingInitialProperties &&
-                                !appState.isLoading && !appState.isLoadingPropertiesForOrgSwitch {
+                    case .error(.properties):
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
                         } description: {
@@ -1144,8 +1166,7 @@ struct SessionHubView: View {
                         } actions: {
                             Button("Try Again") { appState.refreshProperties() }
                         }
-                    } else if isLoadingInitialProperties ||
-                                (needsFirstRemotePropertyList && !canShowInitialEmpty) {
+                    case .loading(.initial):
                         ContentUnavailableView {
                             Label("Loading Properties", systemImage: "house")
                         } description: {
@@ -1160,7 +1181,7 @@ struct SessionHubView: View {
                         .onAppear {
                             logPropertyListUIPhase("loading")
                         }
-                    } else if isRefreshingAfterReconnect {
+                    case .loading(.reconnecting):
                         ContentUnavailableView {
                             Label("Refreshing Properties", systemImage: "house")
                         } description: {
@@ -1172,7 +1193,7 @@ struct SessionHubView: View {
                                     .accessibilityLabel("Refreshing properties")
                             }
                         }
-                    } else if reconnectRefreshFailed {
+                    case .error(.reconnect):
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
                         } description: {
@@ -1180,7 +1201,7 @@ struct SessionHubView: View {
                         } actions: {
                             Button("Try Again", action: onRetryReconnect)
                         }
-                    } else if appState.requiresAuthentication && appState.activeOrganizationID == nil {
+                    case .ready(.noOrganization):
                         ContentUnavailableView {
                             Label("No Organization Access", systemImage: "building.2.crop.circle")
                         } description: {
@@ -1190,7 +1211,7 @@ struct SessionHubView: View {
                                 Task { await appState.signOut() }
                             }
                         }
-                    } else if shouldShowStartupPlaceholders {
+                    case .loading(.syncing):
                         List {
                             Section {
                                 ForEach(0..<4, id: \.self) { index in
@@ -1203,10 +1224,7 @@ struct SessionHubView: View {
                             }
                         }
                         .listStyle(.plain)
-                    } else if hasNoPropertiesAtAll &&
-                                (!appState.requiresAuthentication ||
-                                 (appState.initialPropertyListLoadState == .loaded &&
-                                  (!appState.properties.isEmpty || canShowInitialEmpty))) {
+                    case .ready(.empty):
                         ContentUnavailableView {
                             Label("No Properties", systemImage: "house")
                         } description: {
@@ -1221,7 +1239,7 @@ struct SessionHubView: View {
                         .onAppear {
                             logPropertyListUIPhase("no_properties")
                         }
-                    } else if hasNoMatches {
+                    case .ready(.noMatches):
                         List {
                             Section {
                                 Text("No matching properties")
@@ -1232,7 +1250,7 @@ struct SessionHubView: View {
                             }
                         }
                         .listStyle(.plain)
-                    } else {
+                    case .ready(.properties), .ready(.cachedProperties):
                         PropertyListTableView(
                             sections: propertyTableSections(showArchivedSection: showArchivedSection),
                             onTap: { property in
@@ -2357,7 +2375,11 @@ struct SessionHubView: View {
 
                     HStack(spacing: 8) {
                         Button {
-                            runManualPropertyRefresh()
+                            if cachedPropertyStatus == .reconnectFailed {
+                                onRetryReconnect()
+                            } else {
+                                runManualPropertyRefresh()
+                            }
                         } label: {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 20, weight: .medium))
@@ -2372,8 +2394,12 @@ struct SessionHubView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .disabled(manualRefreshInFlight || isLoadingInitialProperties)
-                        .accessibilityLabel(manualRefreshInFlight ? "Refreshing properties" : "Refresh properties")
+                        .disabled(manualRefreshInFlight || isLoadingInitialProperties ||
+                            cachedPropertyStatus == .reconnecting || !appState.isNetworkAvailable)
+                        .accessibilityLabel(cachedPropertyStatus == .reconnectFailed
+                            ? "Retry refreshing properties"
+                            : manualRefreshInFlight || cachedPropertyStatus == .reconnecting
+                                ? "Refreshing properties" : "Refresh properties")
 
                         Button {
                             showSettingsSheet = true
@@ -2497,6 +2523,18 @@ struct SessionHubView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.secondary)
 
+                if cachedPropertyStatus == .reconnecting {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityLabel("Refreshing properties")
+                } else if cachedPropertyStatus == .reconnectFailed {
+                    Text("Refresh failed")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.orange)
+                    Button("Retry", action: onRetryReconnect)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+
                 Spacer(minLength: 0)
             }
 
@@ -2535,6 +2573,15 @@ struct SessionHubView: View {
                         .stroke(Color.primary.opacity(0.14), lineWidth: 1)
                 )
                 .transition(.move(edge: .trailing).combined(with: .opacity))
+
+                if cachedPropertyStatus == .reconnecting {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityLabel("Refreshing properties")
+                } else if cachedPropertyStatus == .reconnectFailed {
+                    Button("Retry", action: onRetryReconnect)
+                        .font(.system(size: 12, weight: .semibold))
+                }
 
                 Button("Cancel") {
                     collapseSearch()

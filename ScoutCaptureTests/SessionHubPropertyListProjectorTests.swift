@@ -10,7 +10,7 @@ final class SessionHubPropertyListProjectorTests: XCTestCase {
             addressLine: "234 Buckeye Cir, Columbus, OH", hasDraft: false, hasPendingExport: false
         )
         XCTAssertTrue(projector.includes(item, query: " MEDIA ", filter: .all))
-        XCTAssertTrue(projector.includes(item, query: "scout dev", filter: .all))
+        XCTAssertTrue(projector.includes(item, query: "scout demo", filter: .all))
         XCTAssertTrue(projector.includes(item, query: "BUCKEYE", filter: .all))
         XCTAssertFalse(projector.includes(item, query: "Lancaster", filter: .all))
     }
