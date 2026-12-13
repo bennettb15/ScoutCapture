@@ -50,6 +50,11 @@ struct SessionHubDisplayInput {
     func resolve() -> SessionHubDisplayState {
         if !networkAvailable { return .error(.offline) }
 
+        // Once an offline session regains a connection, keep one refresh message
+        // visible while authentication, organization, and properties settle.
+        if reconnecting { return .loading(.reconnecting) }
+        if reconnectFailed { return .error(.reconnect) }
+
         if requiresAuthentication && !organizationReady {
             return organizationLoadFailed ? .error(.organization) : .loading(.initial)
         }
@@ -62,8 +67,6 @@ struct SessionHubDisplayInput {
         if initialLoading || (needsFirstRemoteList && !confirmedInitialEmpty) {
             return .loading(.initial)
         }
-        if reconnecting { return .loading(.reconnecting) }
-        if reconnectFailed { return .error(.reconnect) }
         if requiresAuthentication && !hasActiveOrganization {
             return .ready(.noOrganization)
         }

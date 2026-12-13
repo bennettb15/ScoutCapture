@@ -3,6 +3,7 @@ import XCTest
 
 final class SessionHubDisplayStateTests: XCTestCase {
     private func input(
+        networkAvailable: Bool = true,
         organizationReady: Bool = true,
         organizationLoadFailed: Bool = false,
         hasActiveOrganization: Bool = true,
@@ -18,7 +19,7 @@ final class SessionHubDisplayStateTests: XCTestCase {
         hasNoMatches: Bool = true
     ) -> SessionHubDisplayInput {
         SessionHubDisplayInput(
-            networkAvailable: true,
+            networkAvailable: networkAvailable,
             requiresAuthentication: true,
             organizationReady: organizationReady,
             organizationLoadFailed: organizationLoadFailed,
@@ -77,13 +78,27 @@ final class SessionHubDisplayStateTests: XCTestCase {
     }
 
     func testReconnectAndNoOrganizationHaveExplicitResults() {
+        XCTAssertEqual(input(networkAvailable: false).resolve(), .error(.offline))
         XCTAssertEqual(
-            input(reconnecting: true, propertyLoadState: .loaded, hasProperties: true).resolve(),
+            input(organizationReady: false, initialLoading: true, reconnecting: true,
+                  propertyLoadState: .waiting).resolve(),
             .loading(.reconnecting)
         )
         XCTAssertEqual(
-            input(reconnectFailed: true, propertyLoadState: .loaded, hasProperties: true).resolve(),
+            input(initialLoading: true, reconnecting: true, propertyLoadState: .loaded,
+                  hasProperties: true, hasNoPropertiesInView: false,
+                  hasNoMatches: false).resolve(),
+            .loading(.reconnecting)
+        )
+        XCTAssertEqual(
+            input(organizationReady: false, initialLoading: true, reconnectFailed: true,
+                  propertyLoadState: .waiting).resolve(),
             .error(.reconnect)
+        )
+        XCTAssertEqual(
+            input(propertyLoadState: .loaded, hasProperties: true,
+                  hasNoPropertiesInView: false, hasNoMatches: false).resolve(),
+            .ready(.properties)
         )
         XCTAssertEqual(
             input(hasActiveOrganization: false).resolve(),
