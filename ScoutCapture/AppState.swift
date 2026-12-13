@@ -4431,6 +4431,11 @@ final class AppState: ObservableObject {
         case failed
     }
     @Published private(set) var initialPropertyListLoadState: InitialPropertyListLoadState = .waiting
+    struct VerifiedPropertyListSnapshot: Equatable {
+        let organizationID: UUID
+        let propertyIDs: Set<UUID>
+    }
+    @Published private(set) var verifiedPropertyListSnapshot: VerifiedPropertyListSnapshot?
     @Published private(set) var authenticatedSupabaseUser: AuthenticatedSupabaseUser? {
         didSet {
             refreshPropertyRowDraftBadgeCache()
@@ -6900,6 +6905,7 @@ final class AppState: ObservableObject {
         if self.activeOrganizationID != activeOrganizationID {
             self.activeOrganizationID = activeOrganizationID
             initialPropertyListLoadState = .waiting
+            verifiedPropertyListSnapshot = nil
             if persistActiveSelection {
                 persistActiveOrganizationID()
             }
@@ -7240,6 +7246,7 @@ final class AppState: ObservableObject {
         lastBackgroundRemoteAttemptCompletedAt = nil
         lastForegroundRemotePropertyRefreshCompletedAt = nil
         initialPropertyListLoadState = .waiting
+        verifiedPropertyListSnapshot = nil
         lastLiveSyncRefreshAt = nil
         lastBackgroundRefreshStartedAt = nil
         propertyRefreshAuthorityManager.reset()
@@ -8504,6 +8511,7 @@ final class AppState: ObservableObject {
 
         beginPropertyListLoadingForOrgSwitch(organizationID: id)
         initialPropertyListLoadState = .waiting
+        verifiedPropertyListSnapshot = nil
         activeOrganizationID = id
         persistActiveOrganizationID()
         applyTenantScopedState()
@@ -48538,6 +48546,10 @@ final class AppState: ObservableObject {
                 authority: authority,
                 replacingOrganizationID: requestedOrganizationID
             ) else { return false }
+            verifiedPropertyListSnapshot = VerifiedPropertyListSnapshot(
+                organizationID: requestedOrganizationID,
+                propertyIDs: Set(payload.properties.filter { $0.deletedAt == nil }.map(\.id))
+            )
             initialPropertyListLoadState = .loaded
             let visiblePropertyIDs = mergedPayload.properties.filter { $0.deletedAt == nil }.map(\.id)
             await refreshPropertyStatusCacheForInitialDisplay(

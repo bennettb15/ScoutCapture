@@ -239,11 +239,14 @@ final class PropertyListRepositoryTests: XCTestCase {
         XCTAssertEqual(repository.fetchCount, 1)
         XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
+        XCTAssertNil(appState.verifiedPropertyListSnapshot)
 
         repository.releaseFirstFetch()
         await refresh.value
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertEqual(appState.activeProperties().map(\.id), [propertyID])
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.organizationID, organizationID)
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [propertyID])
     }
 
     @MainActor
@@ -281,11 +284,14 @@ final class PropertyListRepositoryTests: XCTestCase {
         XCTAssertTrue(repository.countRequested)
         XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
+        XCTAssertNil(appState.verifiedPropertyListSnapshot)
 
         repository.releaseCount()
         await refresh.value
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertTrue(appState.properties.isEmpty)
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.organizationID, organizationID)
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [])
     }
 
     @MainActor
@@ -329,10 +335,12 @@ final class PropertyListRepositoryTests: XCTestCase {
         XCTAssertEqual(repository.fetchCount, 1)
         XCTAssertEqual(appState.initialPropertyListLoadState, .waiting)
         XCTAssertTrue(appState.properties.isEmpty)
+        XCTAssertNil(appState.verifiedPropertyListSnapshot)
 
         await appState.refreshPropertiesAwaitingForegroundRefresh()
         XCTAssertEqual(repository.fetchCount, 2)
         XCTAssertEqual(appState.initialPropertyListLoadState, .loaded)
         XCTAssertEqual(appState.activeProperties().map(\.id), [propertyID])
+        XCTAssertEqual(appState.verifiedPropertyListSnapshot?.propertyIDs, [propertyID])
     }
 }

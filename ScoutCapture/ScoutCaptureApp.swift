@@ -929,6 +929,7 @@ struct SessionHubView: View {
     @State private var dismissedPendingInvitationIDs: Set<UUID> = []
     @State private var isPendingInviteActionInFlight: Bool = false
     @State private var pendingInvitePromptErrorMessage: String? = nil
+    @State private var displayedPropertyListOrganizationID: UUID? = nil
 
     private let selectionHaptic = UIImpactFeedbackGenerator(style: .light)
     #if DEBUG
@@ -1086,6 +1087,11 @@ struct SessionHubView: View {
                     let hasNoPropertiesAtAll = !isLoadingInitialProperties && activeProperties.isEmpty && (!showArchivedSection || archivedProperties.isEmpty)
                     let needsFirstRemotePropertyList = appState.requiresAuthentication &&
                         appState.activeOrganizationID != nil && appState.properties.isEmpty
+                    let needsInitialEmptyVerification = needsFirstRemotePropertyList &&
+                        displayedPropertyListOrganizationID != appState.activeOrganizationID
+                    let hasVerifiedEmptyPropertyList = appState.verifiedPropertyListSnapshot.map {
+                        $0.organizationID == appState.activeOrganizationID && $0.propertyIDs.isEmpty
+                    } ?? false
                     if !appState.isNetworkAvailable {
                         ContentUnavailableView {
                             Label("Properties Could Not Be Loaded", systemImage: "house")
@@ -1120,7 +1126,8 @@ struct SessionHubView: View {
                         }
                     } else if isLoadingInitialProperties ||
                                 (needsFirstRemotePropertyList &&
-                                 appState.initialPropertyListLoadState == .waiting) {
+                                 appState.initialPropertyListLoadState == .waiting) ||
+                                (needsInitialEmptyVerification && !hasVerifiedEmptyPropertyList) {
                         ContentUnavailableView {
                             Label("Loading Properties", systemImage: "house")
                         } description: {
@@ -1180,7 +1187,10 @@ struct SessionHubView: View {
                         .listStyle(.plain)
                     } else if hasNoPropertiesAtAll &&
                                 (!appState.requiresAuthentication ||
-                                 appState.initialPropertyListLoadState == .loaded) {
+                                 (!needsInitialEmptyVerification &&
+                                  appState.initialPropertyListLoadState == .loaded) ||
+                                 (appState.initialPropertyListLoadState == .loaded &&
+                                  hasVerifiedEmptyPropertyList)) {
                         ContentUnavailableView {
                             Label("No Properties", systemImage: "house")
                         } description: {
@@ -1193,6 +1203,7 @@ struct SessionHubView: View {
                             }
                         }
                         .onAppear {
+                            displayedPropertyListOrganizationID = appState.activeOrganizationID
                             logPropertyListUIPhase("no_properties")
                         }
                     } else if hasNoMatches {
@@ -1247,6 +1258,7 @@ struct SessionHubView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .onAppear {
+                            displayedPropertyListOrganizationID = appState.activeOrganizationID
                             logPropertyListUIPhase("list")
                         }
                     }
