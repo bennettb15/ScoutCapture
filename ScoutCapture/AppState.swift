@@ -4434,6 +4434,7 @@ final class AppState: ObservableObject {
     struct VerifiedPropertyListSnapshot: Equatable {
         let organizationID: UUID
         let propertyIDs: Set<UUID>
+        let resultID: UUID
     }
     @Published private(set) var verifiedPropertyListSnapshot: VerifiedPropertyListSnapshot?
     @Published private(set) var authenticatedSupabaseUser: AuthenticatedSupabaseUser? {
@@ -6903,6 +6904,11 @@ final class AppState: ObservableObject {
             accessibleOrganizations = memberships
         }
         if self.activeOrganizationID != activeOrganizationID {
+            print(
+                "[PropertyListContext] source=membership_refresh " +
+                "previousOrgID=\(self.activeOrganizationID?.uuidString ?? "nil") " +
+                "nextOrgID=\(activeOrganizationID?.uuidString ?? "nil")"
+            )
             self.activeOrganizationID = activeOrganizationID
             initialPropertyListLoadState = .waiting
             verifiedPropertyListSnapshot = nil
@@ -8509,6 +8515,11 @@ final class AppState: ObservableObject {
 
         guard activeOrganizationID != id else { return }
 
+        print(
+            "[PropertyListContext] source=user_selection " +
+            "previousOrgID=\(activeOrganizationID?.uuidString ?? "nil") " +
+            "nextOrgID=\(id.uuidString)"
+        )
         beginPropertyListLoadingForOrgSwitch(organizationID: id)
         initialPropertyListLoadState = .waiting
         verifiedPropertyListSnapshot = nil
@@ -37673,6 +37684,7 @@ final class AppState: ObservableObject {
         print(
             "[RemotePropertyFetch] " +
             "outcome=\(outcome) " +
+            "activeOrgID=\(activeOrganizationID?.uuidString ?? "nil") " +
             "recordCount=\(countText) " +
             "fingerprint=\(fingerprintText) " +
             "error=\(errorText)"
@@ -48548,7 +48560,8 @@ final class AppState: ObservableObject {
             ) else { return false }
             verifiedPropertyListSnapshot = VerifiedPropertyListSnapshot(
                 organizationID: requestedOrganizationID,
-                propertyIDs: Set(payload.properties.filter { $0.deletedAt == nil }.map(\.id))
+                propertyIDs: Set(payload.properties.filter { $0.deletedAt == nil }.map(\.id)),
+                resultID: UUID()
             )
             initialPropertyListLoadState = .loaded
             let visiblePropertyIDs = mergedPayload.properties.filter { $0.deletedAt == nil }.map(\.id)
