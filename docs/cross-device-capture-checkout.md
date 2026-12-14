@@ -13,7 +13,9 @@ This branch stages one camera checkout per signed-in user across iOS and Android
 
 ## Rollout limit
 
-The migration is **not deployed**. This branch is not ready to merge or ship: it fences lease renewals and shutters in the new clients, but does not yet fence direct shot-row or storage writes on the server. The published iOS and Android builds do not call these RPCs. Deploying only the migration does not stop those older clients from taking photos, and shipping a new client before the migration would pause capture because the RPCs would be missing. A strict server write fence for shot inserts and media uploads also needs a version cutoff, because background uploads of already-saved photos must still finish after Save Draft & Exit.
+The migration is **not deployed**. This branch is not ready to merge or ship. The published iOS and Android builds do not call these RPCs. Deploying only the migration does not stop those older clients from taking photos, and shipping a new client before the migration would pause capture because the RPCs would be missing.
+
+The updated clients save each captured photo to the local draft and start an asynchronous upload. That upload may finish after Save Draft & Exit or Move Draft releases the camera slot. The one-camera workflow therefore gates **new capture** at Session View and shutter, while allowing previously saved draft photos to finish uploading. It does not require a per-photo capture ticket. A stronger server rule that rejects shot-row or storage writes from older or untrusted clients would require capture-time authorization evidence and a minimum-version cutoff; that is separate from this camera checkout.
 
 Coordinate a minimum supported version and both store releases before enabling this gate in production. Do not treat successful compilation as proof of cross-device behavior.
 
