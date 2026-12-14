@@ -5,7 +5,7 @@ This branch stages one camera checkout per signed-in user across iOS and Android
 ## Contract
 
 - `claim_user_capture_lease` verifies the actor may write the target property. It returns the current owner label if another device holds the checkout.
-- One row per user is serialized with a row lock. The checkout lasts 60 seconds and a foreground camera renews every 20 seconds.
+- One row per user is serialized with a row lock. The checkout expires two minutes after the last successful renewal; an open picker or foreground camera renews every 20 seconds. A force-closed or crashed app stops renewing, so another device may claim after two minutes.
 - Each successful claim and release advances the generation. An expired lease needs a new claim. A stale device with an older generation cannot renew or release the newer checkout.
 - Session View claims the camera slot before showing the session picker or opening a local draft. The picker renews while visible and returns the slot on Cancel. Every shutter in the new clients performs an online renewal. If renewal fails, new capture pauses. A device that loses connectivity cannot take new photos under the strict one-device rule.
 - Save Draft & Exit releases the account checkout after saving the local draft. Existing Move Draft verification still checks the cloud checkpoint and originals. The receiving device claims the account checkout before changing property draft ownership.

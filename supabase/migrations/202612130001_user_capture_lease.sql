@@ -50,7 +50,7 @@ begin
         device_label = normalized_label,
         property_id = target_property_id,
         generation = lease.generation + 1,
-        expires_at = checked_at + interval '60 seconds',
+        expires_at = checked_at + interval '2 minutes',
         updated_at = checked_at
     where user_id = actor_id returning * into lease;
     return jsonb_build_object('granted', true, 'generation', lease.generation,
@@ -70,7 +70,7 @@ declare
 begin
     if auth.uid() is null or target_generation is null then return false; end if;
     update public.user_capture_leases set
-        expires_at = checked_at + interval '60 seconds', updated_at = checked_at
+        expires_at = checked_at + interval '2 minutes', updated_at = checked_at
     where user_id = auth.uid()
       and device_id = nullif(btrim(target_device_id), '')
       and generation = target_generation
