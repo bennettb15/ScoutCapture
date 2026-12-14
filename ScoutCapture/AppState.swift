@@ -8986,6 +8986,11 @@ final class AppState: ObservableObject {
             }
         }
         do {
+            // A different device may have moved this draft since it was queued.
+            // Never publish this device's old metadata over the new owner's work.
+            guard try await ownsDraftCheckpointOnServer(
+                propertyID: propertyID, orgID: orgID, sessionID: sessionID
+            ) else { return }
             try DraftCheckpointPropertyOrgRepairUseCase(
                 propertyCacheStore: propertyCacheStore,
                 propertyCatalogWriter: propertyCatalogWriter
@@ -9018,6 +9023,9 @@ final class AppState: ObservableObject {
                 propertyID: propertyID, sessionID: sessionID,
                 metadata: metadata, orgID: orgID
             )
+            guard try await ownsDraftCheckpointOnServer(
+                propertyID: propertyID, orgID: orgID, sessionID: sessionID
+            ) else { return }
             let result = await uploadSessionSnapshotShadowWrite(
                 propertyID: propertyID, sessionID: sessionID,
                 kind: .draft, trigger: "auto_draft_checkpoint",
@@ -9040,6 +9048,21 @@ final class AppState: ObservableObject {
                 scheduleDraftCheckpoint(propertyID: propertyID, sessionID: sessionID, delay: delay)
             }
         }
+    }
+
+    @MainActor
+    private func ownsDraftCheckpointOnServer(
+        propertyID: UUID, orgID: UUID, sessionID: UUID
+    ) async throws -> Bool {
+        guard let actorID = authenticatedSupabaseUser?.id,
+              let record = try await fetchPropertyStatusRecords(
+                orgID: orgID, propertyIDs: [propertyID]
+              ).first else { return false }
+        return record.orgID == orgID &&
+            (record.ownerUserID ?? record.updatedBy) == actorID &&
+            normalizedSupabaseText(record.ownerDeviceID) == currentDeviceIdentifier() &&
+            ((record.status == .draft && record.draftSessionID == sessionID) ||
+             (record.status == .occupied && record.activeSessionID == sessionID))
     }
 
     private func queuePendingSupabaseMediaBackfillIfNeeded(reason: String) {
@@ -15568,20 +15591,41 @@ final class AppState: ObservableObject {
 
         do {
             let rows = try await fetchSessionSnapshotRows(
-                snapshotID: nil, propertyID: propertyID, sessionID: sessionID
+                snapshotID: nil, propertyID: propertyID, sessionID: sessionID, limit: 50
             )
+            guard let shotReadRepository else { return false }
+            let remoteShots = try await shotReadRepository.metadata(
+                organizationID: organizationID, propertyID: propertyID, sessionID: sessionID
+            )
+            let currentCloudShotIDs = Set(remoteShots.filter {
+                $0.sessionID == sessionID && $0.propertyID == propertyID &&
+                    $0.deletedAt == nil && $0.uploadState == "uploaded" &&
+                    $0.storageBucket == supabaseOperationalMediaBucket &&
+                    $0.storagePath?.isEmpty == false && $0.checksumSHA256?.count == 64
+            }.map(\.id))
             guard let checkpoint = verifiedDraftCheckpointSelector.select(
-                from: rows, organizationID: organizationID, propertyID: propertyID,
+                from: rows.filter {
+                    $0.shotCount == currentCloudShotIDs.count &&
+                        Set($0.manifest.media.map(\.id)) == currentCloudShotIDs
+                },
+                organizationID: organizationID, propertyID: propertyID,
                 sessionID: sessionID, actorID: actorID
-            ) else { return false }
+            ) else {
+                print("[DraftRecovery] propertyID=\(propertyID) no_checkpoint_for_cloud_shots=\(currentCloudShotIDs.count)")
+                return false
+            }
 
             let restore = await hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
                 propertyID: propertyID, activeOrganizationID: organizationID,
-                targetSessionID: sessionID
+                targetSessionID: sessionID, forDraftMove: true,
+                targetSnapshotID: checkpoint.id
             )
             guard restore.allowed, restore.sessionID == sessionID,
                   restore.sourceSnapshotID == checkpoint.id,
-                  restore.hydratedShotCount + restore.missingOriginalShotCount == checkpoint.shotCount else { return false }
+                  restore.hydratedShotCount + restore.missingOriginalShotCount == checkpoint.shotCount else {
+                print("[DraftRecovery] propertyID=\(propertyID) hydration=\(restore.blockedReason ?? "count_or_identity_mismatch") snapshotID=\(checkpoint.id)")
+                return false
+            }
 
             let outcome = try await draftCheckpointRepository.claimRecoveredDraft(
                 propertyID: propertyID, sessionID: sessionID,
@@ -15605,7 +15649,9 @@ final class AppState: ObservableObject {
         propertyID: UUID,
         activeOrganizationID: UUID,
         targetSessionID: UUID? = nil,
-        checkedAt: Date = Date()
+        checkedAt: Date = Date(),
+        forDraftMove: Bool = false,
+        targetSnapshotID: UUID? = nil
     ) async -> SessionSnapshotHydrationResult {
         guard backendFeatureFlags.supabaseEnabled,
               supabaseConfiguration.isConfigured,
@@ -15629,12 +15675,15 @@ final class AppState: ObservableObject {
 
         do {
             let rows = try await fetchSessionSnapshotRows(
-                snapshotID: nil,
+                snapshotID: targetSnapshotID,
                 propertyID: propertyID,
                 sessionID: targetSessionID
             )
             let sortedRows = rows
-                .filter { $0.propertyID == propertyID && $0.orgID == activeOrganizationID }
+                .filter {
+                    $0.propertyID == propertyID && $0.orgID == activeOrganizationID &&
+                        (targetSnapshotID == nil || $0.id == targetSnapshotID)
+                }
                 .sorted(by: Self.sessionSnapshotUploadRowSort)
             guard !sortedRows.isEmpty else {
                 return SessionSnapshotHydrationResult(
@@ -15675,6 +15724,16 @@ final class AppState: ObservableObject {
                     sessionID: candidate.row.sessionID,
                     hasPendingLocalContentWork: hasPendingLocalContentWork
                 )
+                let replaceLocalDraftForMove = forDraftMove && !hasPendingLocalContentWork &&
+                    (comparison.knownStateAt.map { $0 <= candidate.payload.generatedAt } ?? true) &&
+                    (try? sessionMetadataReader.loadSessionMetadata(
+                        propertyID: propertyID, sessionID: candidate.row.sessionID
+                    )).map {
+                        DraftCheckpointPolicy.canReplaceLocalDraftForMove(
+                            local: $0, snapshot: candidate.metadata,
+                            expectedBucket: supabaseOperationalMediaBucket
+                        )
+                    } == true
                 let readback = Self.makeSessionSnapshotReadbackResult(
                     row: candidate.row,
                     payloadData: candidate.payloadData,
@@ -15687,7 +15746,7 @@ final class AppState: ObservableObject {
                     readback: readback,
                     localComparison: comparison,
                     hasPendingLocalContentWork: hasPendingLocalContentWork,
-                    replaceOlderFinalizedLocalMetadata: replaceOlderFinalizedLocalMetadata
+                    replaceOlderFinalizedLocalMetadata: replaceOlderFinalizedLocalMetadata || replaceLocalDraftForMove
                 )
                 guard outcome.outcome == .restorableMetadataCandidate else {
                     return SessionSnapshotHydrationResult(
@@ -15710,7 +15769,7 @@ final class AppState: ObservableObject {
                     candidate: draftRecovery.candidate,
                     propertyID: propertyID,
                     checkedAt: checkedAt,
-                    replaceOlderFinalizedLocalMetadata: replaceOlderFinalizedLocalMetadata
+                    replaceOlderFinalizedLocalMetadata: replaceOlderFinalizedLocalMetadata || replaceLocalDraftForMove
                 )
                 result.missingOriginalShotCount = draftRecovery.missingShotIDs.count
                 try await reconcileSnapshotSessionModesThroughCurrentBaseline(

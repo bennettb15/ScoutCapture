@@ -38,7 +38,7 @@ final class DraftCheckpointPolicyTests: XCTestCase {
     func testVerifiedCloudPhotoAndItsGuidedCaptureRemainInCheckpoint() {
         let shotID = UUID()
         let uploaded = shot(
-            id: shotID, bucket: "test-media", path: "org/session/photo.jpg",
+            id: shotID, bucket: "test-media", path: "sessions/\(sessionID.uuidString.lowercased())/shots/photo.jpg",
             checksum: String(repeating: "a", count: 64), state: "uploaded"
         )
         let guided = GuidedShot(title: "Angle 1", shot: Shot(id: shotID), isCompleted: true)
@@ -48,6 +48,55 @@ final class DraftCheckpointPolicyTests: XCTestCase {
         XCTAssertEqual(result.shots.map(\.shotID), [shotID])
         XCTAssertEqual(result.guidedShots.first?.shot?.id, shotID)
         XCTAssertEqual(result.guidedShots.first?.isCompleted, true)
+    }
+
+    func testPreviousVisitReferenceIsNotCountedAsCurrentDraftPhoto() {
+        let currentID = UUID()
+        let oldID = UUID()
+        let current = shot(
+            id: currentID, bucket: "test-media",
+            path: "sessions/\(sessionID.uuidString.lowercased())/shots/current.jpg",
+            checksum: String(repeating: "a", count: 64), state: "uploaded"
+        )
+        let old = shot(
+            id: oldID, bucket: "test-media",
+            path: "sessions/\(UUID().uuidString.lowercased())/shots/old.jpg",
+            checksum: String(repeating: "b", count: 64), state: "uploaded"
+        )
+        let rows = [current, old].map {
+            GuidedShot(title: "Angle", shot: Shot(id: $0.shotID), isCompleted: true)
+        }
+        let result = DraftCheckpointPolicy.cloudRecoverableMetadata(
+            metadata(shots: [current, old], guidedShots: rows), expectedBucket: "test-media"
+        )
+        XCTAssertEqual(result.shots.map(\.shotID), [currentID])
+        XCTAssertEqual(result.guidedShots.first?.shot?.id, currentID)
+        XCTAssertNil(result.guidedShots.last?.shot)
+    }
+
+    func testDraftMoveMayReplaceOnlyUploadedPriorVisitReferences() {
+        let current = shot(
+            id: UUID(), bucket: "test-media",
+            path: "sessions/\(sessionID.uuidString.lowercased())/shots/current.jpg",
+            checksum: String(repeating: "a", count: 64), state: "uploaded"
+        )
+        let old = shot(
+            id: UUID(), bucket: "test-media",
+            path: "sessions/\(UUID().uuidString.lowercased())/shots/old.jpg",
+            checksum: String(repeating: "b", count: 64), state: "uploaded"
+        )
+        let currentGuided = GuidedShot(title: "Current", shot: Shot(id: current.shotID), isCompleted: true)
+        let oldGuided = GuidedShot(title: "Earlier visit", shot: Shot(id: old.shotID), isCompleted: true)
+        let cloud = metadata(shots: [current], guidedShots: [currentGuided])
+        XCTAssertTrue(DraftCheckpointPolicy.canReplaceLocalDraftForMove(
+            local: metadata(shots: [current, old], guidedShots: [currentGuided, oldGuided]),
+            snapshot: cloud, expectedBucket: "test-media"
+        ))
+        let unsent = shot(id: UUID(), bucket: nil, path: nil, checksum: nil, state: "pending")
+        XCTAssertFalse(DraftCheckpointPolicy.canReplaceLocalDraftForMove(
+            local: metadata(shots: [current, unsent], guidedShots: [currentGuided]),
+            snapshot: cloud, expectedBucket: "test-media"
+        ))
     }
 
     func testLocalOrUnverifiedPhotosReturnGuidedTasksToPending() {
