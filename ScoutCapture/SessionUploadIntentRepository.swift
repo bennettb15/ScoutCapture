@@ -7,6 +7,7 @@ struct SessionUploadIntent {
     let sessionType: SessionType
     let reportMode: String
     let expectedShotCount: Int
+    let currentShotIDs: [UUID]
 }
 
 protocol SessionUploadIntentRepository {

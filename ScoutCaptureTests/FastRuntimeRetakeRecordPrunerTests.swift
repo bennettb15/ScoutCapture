@@ -115,4 +115,54 @@ final class FastRuntimeRetakeRecordPrunerTests: XCTestCase {
         let saved = try decoder.decode([FastRuntimeShotRecord].self, from: Data(contentsOf: metadataURL))
         XCTAssertEqual(saved.map(\.id), [replacement.id, anotherAngle.id, flagged.id])
     }
+
+    func testGuidedRetakeDeletesRejectedOriginalButKeepsReplacement() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GuidedRetakeFiles-\(UUID().uuidString)", isDirectory: true)
+        let originals = root.appendingPathComponent("Originals", isDirectory: true)
+        let metadata = root.appendingPathComponent("Metadata", isDirectory: true)
+        let durable = root.appendingPathComponent("Durable/Originals", isDirectory: true)
+        try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: durable, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let propertyID = UUID()
+        let sessionID = UUID()
+        let oldID = UUID()
+        let newID = UUID()
+        func shot(_ id: UUID) -> FastRuntimeShotRecord {
+            FastRuntimeShotRecord(
+                id: id, sessionID: sessionID, propertyID: propertyID, orgID: UUID(),
+                sessionType: .fullDocumentation, capturedAt: Date(timeIntervalSince1970: 100),
+                localFilePath: originals.appendingPathComponent("\(id).jpg").path,
+                originalRelativePath: "Originals/\(id).jpg",
+                captureKind: "guided", firstCaptureKind: "guided", captureLocationMode: "Exterior",
+                metadataContext: FastRuntimeCaptureMetadata(
+                    locationMode: "Exterior", building: "B1", elevation: "North",
+                    detailType: "Overview", angleIndex: 1, isGuided: true
+                )
+            )
+        }
+        let metadataURL = metadata.appendingPathComponent("fast-lane-shots.json")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode([shot(oldID), shot(newID)]).write(to: metadataURL)
+        try Data([1]).write(to: originals.appendingPathComponent("\(oldID).jpg"))
+        try Data([2]).write(to: originals.appendingPathComponent("\(newID).jpg"))
+        try Data([1]).write(to: durable.appendingPathComponent("\(oldID).jpg"))
+        try Data([2]).write(to: durable.appendingPathComponent("\(newID).jpg"))
+
+        XCTAssertTrue(LocalFastRuntimeRetakeRecordPruner().pruneGuided(
+            FastRuntimeGuidedRetakePruneRequest(
+                metadataURL: metadataURL, propertyID: propertyID, sessionID: sessionID,
+                keepingShotID: newID, building: "B1", elevation: "North",
+                detailType: "Overview", angleIndex: 1,
+                durableOriginalsDirectory: durable
+            )
+        ))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: originals.appendingPathComponent("\(oldID).jpg").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: originals.appendingPathComponent("\(newID).jpg").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: durable.appendingPathComponent("\(oldID).jpg").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: durable.appendingPathComponent("\(newID).jpg").path))
+    }
 }

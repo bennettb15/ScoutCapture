@@ -103,4 +103,21 @@ handoff = report.compose_punchlist_history(
     [handoff_baseline, handoff_android, handoff_iphone], report.StorageProbe(None, None))
 handoff_photo_ids = [entry["shot_id"] for entry in handoff["entries"] if entry["kind"] == "photo"]
 assert handoff_photo_ids == [entry_id, window_id], handoff_photo_ids
+
+# A rejected retake in the current visit is absent from the newer report, while
+# the older completed visit still keeps its own photo in its historical report.
+prior_id = "40000000-0000-0000-0000-000000000001"
+discarded_id = "40000000-0000-0000-0000-000000000002"
+kept_id = "40000000-0000-0000-0000-000000000003"
+prior = source(sessions[0], "complete_capture", guided(prior_id, sessions[0], "North", "Overview"))
+discarded = guided(discarded_id, sessions[1], "North", "Overview", prior_id)
+discarded["lifecycleState"] = "superseded"
+kept = guided(kept_id, sessions[1], "North", "Overview", prior_id)
+follow = source(sessions[1], "follow_up", discarded)
+follow["metadata"]["shots"].append(kept)
+old_report = report.compose_punchlist_history([prior], report.StorageProbe(None, None))
+new_report = report.compose_punchlist_history([prior, follow], report.StorageProbe(None, None))
+assert [item["shot_id"] for item in old_report["entries"] if item["kind"] == "photo"] == [prior_id]
+assert [item["shot_id"] for item in new_report["entries"] if item["kind"] == "photo"] == [kept_id]
+assert discarded_id not in [shot["shot_id"] for shot in new_report["shots"]]
 print("guided replacement chain collapses to the newest photo")

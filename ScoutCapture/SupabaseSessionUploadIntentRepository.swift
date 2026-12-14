@@ -11,9 +11,10 @@ struct SupabaseSessionUploadIntentRepository: SessionUploadIntentRepository {
             sessionID: intent.sessionID.uuidString.lowercased(),
             sessionType: intent.sessionType.rawValue,
             reportMode: intent.reportMode,
-            expectedShotCount: intent.expectedShotCount
+            expectedShotCount: intent.expectedShotCount,
+            currentShotIDs: intent.currentShotIDs.map { $0.uuidString.lowercased() }
         )
-        _ = try await (try client.rpc("register_session_upload_intent", params: payload)).execute()
+        _ = try await (try client.rpc("register_session_upload_intent_v2", params: payload)).execute()
     }
 
     func completedSnapshotID(sessionID: UUID) async throws -> UUID? {
@@ -34,6 +35,7 @@ private struct SupabaseSessionUploadIntentPayload: Encodable {
     let sessionType: String
     let reportMode: String
     let expectedShotCount: Int
+    let currentShotIDs: [String]
 
     enum CodingKeys: String, CodingKey {
         case orgID = "p_org_id"
@@ -42,6 +44,7 @@ private struct SupabaseSessionUploadIntentPayload: Encodable {
         case sessionType = "p_session_type"
         case reportMode = "p_report_mode"
         case expectedShotCount = "p_expected_shot_count"
+        case currentShotIDs = "p_current_shot_ids"
     }
 }
 

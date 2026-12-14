@@ -131,4 +131,44 @@ final class FastLanePreviousGalleryReaderTests: XCTestCase {
         XCTAssertEqual(result.items.map { $0.shot.shotID }, [firstID, secondID])
         XCTAssertEqual(Set(result.hydrationRequests.map(\.shotID)), [firstID, secondID])
     }
+
+    func testPreviousGalleryOmitsSameSessionRejectedRetakeButKeepsEarlierSessionHistory() throws {
+        let (root, store, base) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let context = ActiveCaptureContext(
+            sessionID: base.sessionID, propertyID: base.propertyID, orgID: base.orgID,
+            sessionType: .fullDocumentation, fullDocumentationMode: .followUp,
+            ownerUserID: base.ownerUserID, ownerEmail: nil,
+            ownerDeviceID: "test-device", createdAt: Date(), status: .draft, statusReason: nil
+        )
+        let session = try store.upsertSession(Session(
+            propertyID: context.propertyID, sessionType: .fullDocumentation,
+            fullDocumentationMode: .followUp, status: .completed, isSealed: true
+        ))
+        try store.ensureSessionMetadata(for: session)
+        let discardedID = UUID()
+        let keptID = UUID()
+        let historicalID = UUID()
+        var discarded = shot(id: discardedID, context: context, session: session,
+            date: Date(timeIntervalSinceReferenceDate: 10), filename: "discarded.jpg", guided: true)
+        discarded.lifecycleState = .superseded
+        discarded.hiddenFromGallery = false
+        discarded.supersededByShotID = keptID
+        let kept = shot(id: keptID, context: context, session: session,
+            date: Date(timeIntervalSinceReferenceDate: 20), filename: "kept.jpg", guided: true)
+        var historical = shot(id: historicalID, context: context, session: session,
+            date: Date(timeIntervalSinceReferenceDate: 30), filename: "historical.jpg",
+            angle: 2, guided: true)
+        historical.supersededByShotID = UUID() // replacement belongs to a later session
+        var metadata = try store.loadSessionMetadata(propertyID: context.propertyID, sessionID: session.id)
+        metadata.shots = [discarded, kept, historical]
+        try store.saveSessionMetadataAtomically(
+            propertyID: context.propertyID, sessionID: session.id, metadata: metadata
+        )
+
+        let result = LocalFastLanePreviousGalleryReader(localStore: store).load(
+            context: context, session: session, observations: [], activeGuidedShotIDs: []
+        )
+        XCTAssertEqual(result.items.map { $0.shot.shotID }, [keptID, historicalID])
+    }
 }

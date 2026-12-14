@@ -42258,7 +42258,8 @@ final class AppState: ObservableObject {
                     sessionID: context.sessionID,
                     sessionType: context.sessionType,
                     reportMode: context.sessionType == .punchlistVisit ? "punchlist" : "all",
-                    expectedShotCount: preparedUploads.count
+                    expectedShotCount: preparedUploads.count,
+                    currentShotIDs: preparedUploads.map(\.shotID)
                 )
                 diagnostics.append("stage=upload_intent_register")
                 try await retryTransientUploadOperation {

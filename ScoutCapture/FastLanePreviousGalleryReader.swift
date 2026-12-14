@@ -85,9 +85,16 @@ struct LocalFastLanePreviousGalleryReader: FastLanePreviousGalleryReading {
             result[issue.issueID] = Observation.Status.status(from: issue.issueStatus)
         }
         let sessionRoot = localStore.sessionFolderURL(propertyID: context.propertyID, sessionID: session.id)
+        let sameSessionShotIDs = Set(metadata.shots.filter { $0.sessionID == session.id }.map(\.shotID))
         var requests = Set<FastLanePreviousGalleryHydrationRequest>()
         let items = metadata.shots
             .filter { $0.shouldAppearInDefaultGallery && $0.sessionID == session.id }
+            .filter { shot in
+                // Older drafts may have left this session's rejected retakes
+                // visible. A replacement in another completed session remains
+                // part of this session's history.
+                shot.supersededByShotID.map(sameSessionShotIDs.contains) != true
+            }
             .filter { context.sessionType != .punchlistVisit || $0.isFlagged || $0.issueID != nil }
             .filter {
                 isRelevant(

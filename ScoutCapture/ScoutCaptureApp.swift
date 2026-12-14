@@ -15513,8 +15513,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         recordFastLaneReadyEvent("end_summary_replacements_ready")
         let retakenPhotoCount = followUpShots.filter {
             guard let metadata = $0.metadataContext else { return false }
-            return metadata.captureIntentSource?.lowercased() == "retake" ||
-                guidedReplacementShotIDs.contains($0.id) ||
+            return guidedReplacementShotIDs.contains($0.id) ||
                 appState.fastRuntimeCaptureUpdatesPriorGuidedPhoto(
                     metadata,
                     priorGuidedShotKeys: priorPhotoIdentities.guidedShotKeys
@@ -18779,7 +18778,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             propertyID: context.propertyID,
             sessionID: context.sessionID,
             issueID: issueID,
-            keepingShotID: keepingShotID
+            keepingShotID: keepingShotID,
+            durableOriginalsDirectory: appState.cameraOriginalsFolderURL(
+                propertyID: context.propertyID, sessionID: context.sessionID
+            )
         )
         let pruner = appState.makeFastRuntimeRetakeRecordPruner()
         _ = await Task.detached(priority: .utility) {
@@ -18804,7 +18806,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             building: metadata.building,
             elevation: metadata.elevation,
             detailType: metadata.detailType,
-            angleIndex: metadata.angleIndex
+            angleIndex: metadata.angleIndex,
+            durableOriginalsDirectory: appState.cameraOriginalsFolderURL(
+                propertyID: context.propertyID, sessionID: context.sessionID
+            )
         )
         let pruner = appState.makeFastRuntimeRetakeRecordPruner()
         _ = await Task.detached(priority: .utility) {
