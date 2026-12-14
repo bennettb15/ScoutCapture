@@ -2502,7 +2502,7 @@ struct SessionHubView: View {
         HStack(alignment: .center, spacing: 8) {
             Image(systemName: "wifi.slash")
                 .font(.system(size: 13, weight: .semibold))
-            Text("No network connection. Connect to open a property. Already-open sessions can keep capturing offline.")
+            Text("No network connection. Connect to open a property or take a new photo. Saved drafts remain on this device.")
                 .font(.system(size: 11, weight: .semibold))
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2517,7 +2517,7 @@ struct SessionHubView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Color.orange.opacity(0.35), lineWidth: 1)
         )
-        .accessibilityLabel("No network connection. Connect to open a property. Already-open sessions can keep capturing offline.")
+        .accessibilityLabel("No network connection. Connect to open a property or take a new photo. Saved drafts remain on this device.")
     }
 
     private var propertiesSearchRow: some View {
