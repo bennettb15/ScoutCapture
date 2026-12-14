@@ -82,6 +82,45 @@ struct SupabasePropertyStatusRepository: PropertyStatusRepository {
         }
     }
 
+    private struct CaptureLeaseClaimPayload: Encodable {
+        let targetPropertyID: UUID
+        let targetDeviceID: String
+        let targetDeviceLabel: String
+        enum CodingKeys: String, CodingKey {
+            case targetPropertyID = "target_property_id"
+            case targetDeviceID = "target_device_id"
+            case targetDeviceLabel = "target_device_label"
+        }
+    }
+
+    private struct CaptureLeaseTokenPayload: Encodable {
+        let targetDeviceID: String
+        let targetGeneration: Int64
+        enum CodingKeys: String, CodingKey {
+            case targetDeviceID = "target_device_id"
+            case targetGeneration = "target_generation"
+        }
+    }
+
+    func claimCaptureLease(propertyID: UUID, deviceID: String, deviceLabel: String) async throws -> CaptureLeaseSnapshot {
+        let payload = CaptureLeaseClaimPayload(targetPropertyID: propertyID,
+            targetDeviceID: deviceID, targetDeviceLabel: deviceLabel)
+        return try await (try client.rpc("claim_user_capture_lease", params: payload))
+            .execute().value as CaptureLeaseSnapshot
+    }
+
+    func renewCaptureLease(deviceID: String, generation: Int64) async throws -> Bool {
+        let payload = CaptureLeaseTokenPayload(targetDeviceID: deviceID, targetGeneration: generation)
+        return try await (try client.rpc("renew_user_capture_lease", params: payload))
+            .execute().value as Bool
+    }
+
+    func releaseCaptureLease(deviceID: String, generation: Int64) async throws -> Bool {
+        let payload = CaptureLeaseTokenPayload(targetDeviceID: deviceID, targetGeneration: generation)
+        return try await (try client.rpc("release_user_capture_lease", params: payload))
+            .execute().value as Bool
+    }
+
     func rebuild(propertyID: UUID, reason: String) async throws -> PropertyStatusSnapshot {
         let params = PropertyStatusRebuildRPCPayload(targetPropertyID: propertyID,
             targetStatusReason: reason)

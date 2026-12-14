@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Combine
 import CryptoKit
 #if canImport(UniformTypeIdentifiers)
@@ -39638,6 +39639,27 @@ final class AppState: ObservableObject {
             return draft.id
         }
         return UUID()
+    }
+
+    func claimUserCaptureLease(propertyID: UUID) async throws -> CaptureLeaseSnapshot {
+        guard let repository = propertyStatusRepository,
+              authenticatedSupabaseUser != nil else { throw CaptureLeaseError.unavailable }
+        return try await repository.claimCaptureLease(propertyID: propertyID,
+            deviceID: currentDeviceIdentifier(), deviceLabel: UIDevice.current.name)
+    }
+
+    func renewUserCaptureLease(generation: Int64) async throws -> Bool {
+        guard let repository = propertyStatusRepository,
+              authenticatedSupabaseUser != nil else { throw CaptureLeaseError.unavailable }
+        return try await repository.renewCaptureLease(
+            deviceID: currentDeviceIdentifier(), generation: generation)
+    }
+
+    func releaseUserCaptureLease(generation: Int64) async {
+        guard let repository = propertyStatusRepository,
+              authenticatedSupabaseUser != nil else { return }
+        _ = try? await repository.releaseCaptureLease(
+            deviceID: currentDeviceIdentifier(), generation: generation)
     }
 
     func evaluateLightweightPropertyEntryStatus(

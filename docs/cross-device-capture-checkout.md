@@ -1,0 +1,26 @@
+# Cross-device capture checkout (staged)
+
+This branch stages one camera checkout per signed-in user across iOS and Android. It does not change sign-in, property locks, or release versions.
+
+## Contract
+
+- `claim_user_capture_lease` verifies the actor may write the target property. It returns the current owner label if another device holds the checkout.
+- One row per user is serialized with a row lock. The checkout lasts 60 seconds and a foreground camera renews every 20 seconds.
+- Release and expiry advance a generation. A stale device with an older generation cannot renew or release the newer checkout.
+- Every shutter in the new clients performs an online renewal. If renewal fails, new capture pauses. A device that loses connectivity cannot take new photos under the strict one-device rule.
+- Save Draft & Exit releases the account checkout after saving the local draft. Existing Move Draft verification still checks the cloud checkpoint and originals. The receiving device claims the account checkout before changing property draft ownership.
+- The server lease never copies local-only photos. The existing verified draft handoff remains the condition for transfer.
+
+## Rollout limit
+
+The migration is **not deployed**. This branch is not ready to merge or ship: it fences lease renewals and shutters in the new clients, but does not yet fence direct shot-row or storage writes on the server. The published iOS and Android builds do not call these RPCs. Deploying only the migration does not stop those older clients from taking photos, and shipping a new client before the migration would pause capture because the RPCs would be missing. A strict server write fence for shot inserts and media uploads also needs a version cutoff, because background uploads of already-saved photos must still finish after Save Draft & Exit.
+
+Coordinate a minimum supported version and both store releases before enabling this gate in production. Do not treat successful compilation as proof of cross-device behavior.
+
+## Required device test
+
+1. On iPhone A, open a test property camera. On Android B with the same account, open a different test property. Android must show the owner device and refuse capture. Repeat in reverse.
+2. Save Draft & Exit on the source, confirm its photo uploads are cloud-backed, then Move Draft on the target. Verify the source becomes read-only and the target captures.
+3. Interrupt network on the holder before shutter and during heartbeat. The shutter must pause; saved local photos must remain. Restore network and verify the holder can renew if the lease was not taken.
+4. Force-close the holder. After lease expiry, the other device can claim. Relaunch the old device and verify it cannot continue capture or release the new generation.
+5. Exercise Android's external camera fallback, rapid shutter taps, report completion, and draft photo upload around handoff. Check server rows and storage for duplicate or stale writes.

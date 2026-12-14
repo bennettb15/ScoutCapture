@@ -3,6 +3,9 @@ import Foundation
 /// Server-backed status and occupancy for property entry, drafts, and export.
 /// Presentation, authorization, and local cache decisions stay with callers.
 protocol PropertyStatusRepository {
+    func claimCaptureLease(propertyID: UUID, deviceID: String, deviceLabel: String) async throws -> CaptureLeaseSnapshot
+    func renewCaptureLease(deviceID: String, generation: Int64) async throws -> Bool
+    func releaseCaptureLease(deviceID: String, generation: Int64) async throws -> Bool
     func rebuild(propertyID: UUID, reason: String) async throws -> PropertyStatusSnapshot
     func statuses(orgID: UUID, propertyIDs: [UUID]) async throws -> [PropertyStatusSnapshot]
     func status(propertyID: UUID) async throws -> PropertyStatusSnapshot?
@@ -15,6 +18,38 @@ protocol PropertyStatusRepository {
     func releaseLocalDraft(propertyID: UUID, sessionID: UUID, deviceID: String) async throws -> PropertyStatusSnapshot
     func transition(_ operation: PropertyStatusTransition, propertyID: UUID,
         sessionID: UUID?, deviceID: String, reason: String) async throws -> PropertyStatusSnapshot?
+}
+
+struct CaptureLeaseSnapshot: Decodable, Equatable {
+    let granted: Bool
+    let generation: Int64
+    let ownerDeviceID: String?
+    let ownerDeviceLabel: String?
+    let expiresAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case granted, generation
+        case ownerDeviceID = "owner_device_id"
+        case ownerDeviceLabel = "owner_device_label"
+        case expiresAt = "expires_at"
+    }
+}
+
+enum CaptureLeaseError: LocalizedError {
+    case unavailable
+    var errorDescription: String? { "Capture checkout is unavailable. Connect and try again." }
+}
+
+extension PropertyStatusRepository {
+    func claimCaptureLease(propertyID: UUID, deviceID: String, deviceLabel: String) async throws -> CaptureLeaseSnapshot {
+        throw CaptureLeaseError.unavailable
+    }
+    func renewCaptureLease(deviceID: String, generation: Int64) async throws -> Bool {
+        throw CaptureLeaseError.unavailable
+    }
+    func releaseCaptureLease(deviceID: String, generation: Int64) async throws -> Bool {
+        throw CaptureLeaseError.unavailable
+    }
 }
 
 enum PropertyStatusPhase: String, Codable, CaseIterable, Equatable {
