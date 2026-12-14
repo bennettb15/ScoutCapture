@@ -13,7 +13,7 @@ This branch stages one camera checkout per signed-in user across iOS and Android
 
 ## Rollout limit
 
-The migration is **not deployed**. This branch is not ready to merge or ship. The published iOS and Android builds do not call these RPCs. Deploying only the migration does not stop those older clients from taking photos, and shipping a new client before the migration would pause capture because the RPCs would be missing.
+The migration is deployed to the live Supabase project (`chlvazmtucoszicehtnm`) for device testing. The production push dry run listed only `202612130001_user_capture_lease.sql`; the applied migration record, table, RLS, three functions, two-minute claim/renew expiry, and authenticated/anonymous permissions were verified afterward. The lease table had zero rows at verification. This branch is not ready to merge or ship until both updated clients pass device testing. The published iOS and Android builds do not call these RPCs, so they retain their previous capture behavior.
 
 The updated clients save each captured photo to the local draft and start an asynchronous upload. That upload may finish after Save Draft & Exit or Move Draft releases the camera slot. The one-camera workflow therefore gates **new capture** at Session View and shutter, while allowing previously saved draft photos to finish uploading. It does not require a per-photo capture ticket. A stronger server rule that rejects shot-row or storage writes from older or untrusted clients would require capture-time authorization evidence and a minimum-version cutoff; that is separate from this camera checkout.
 
