@@ -848,7 +848,7 @@ private struct CameraSlotAlertModifier: ViewModifier {
         )) {
             Button("OK") { message = nil }
         } message: {
-            Text(message ?? "This account's camera is active on another device.")
+            Text(message ?? "This account’s camera is in use on another device.")
         }
     }
 }
@@ -4697,10 +4697,8 @@ struct SessionHubView: View {
         }
     }
 
-    private func cameraSlotBlockedMessage(_ lease: CaptureLeaseSnapshot) -> String {
-        let owner = lease.ownerDeviceLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ownerName = owner.flatMap { $0.isEmpty ? nil : $0 } ?? "another device"
-        return "Camera in use on \(ownerName). Save Draft & Exit there before moving it."
+    private func cameraSlotBlockedMessage(_: CaptureLeaseSnapshot) -> String {
+        "This account’s camera is in use on another device."
     }
 
     private func beginFastLaneDraftResume(
@@ -4940,9 +4938,7 @@ struct SessionHubView: View {
             }
             guard lease.granted else {
                 isMovingDraft = false
-                let owner = lease.ownerDeviceLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let ownerName = owner.flatMap { $0.isEmpty ? nil : $0 } ?? "another device"
-                stalePropertyLockMessage = "Camera in use on \(ownerName). Save Draft & Exit there before moving it."
+                stalePropertyLockMessage = "This account’s camera is in use on another device."
                 return
             }
             let moved = await appState.tryRecoverVerifiedDraftForPropertyTap(propertyID: prompt.propertyID)
@@ -16666,14 +16662,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 }
                 captureLeaseGeneration = lease.generation
                 if captureErrorMessage?.hasPrefix("Capture paused") == true ||
-                   captureErrorMessage?.hasPrefix("Camera in use") == true ||
+                   captureErrorMessage?.hasPrefix("This account’s camera is in use") == true ||
                    captureErrorMessage == "Checking camera access…" {
                     captureErrorMessage = nil
                 }
             } else {
-                let owner = lease.ownerDeviceLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let ownerName = owner.flatMap { $0.isEmpty ? nil : $0 } ?? "another device"
-                captureErrorMessage = "Camera in use on \(ownerName). Save Draft & Exit there before moving it."
+                captureErrorMessage = "This account’s camera is in use on another device."
             }
         } catch {
             captureErrorMessage = "Capture paused. Connect to check camera access."
