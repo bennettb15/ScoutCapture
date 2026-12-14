@@ -4700,7 +4700,7 @@ struct SessionHubView: View {
     private func cameraSlotBlockedMessage(_ lease: CaptureLeaseSnapshot) -> String {
         let owner = lease.ownerDeviceLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
         let ownerName = owner.flatMap { $0.isEmpty ? nil : $0 } ?? "another device"
-        return "Camera is open on \(ownerName). End that session to use it here."
+        return "Camera in use on \(ownerName). Save Draft & Exit there before moving it."
     }
 
     private func beginFastLaneDraftResume(
