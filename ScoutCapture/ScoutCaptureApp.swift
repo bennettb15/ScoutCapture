@@ -4707,7 +4707,6 @@ struct SessionHubView: View {
         summary: FastRuntimeSavedDraftSummary,
         storageRoot: URL
     ) {
-        fastLaneOpeningProperty = property
         isOpeningProperty = true
         Task { @MainActor in
             let lease: CaptureLeaseSnapshot
@@ -4725,6 +4724,11 @@ struct SessionHubView: View {
                 cameraSlotBlockedNotice = cameraSlotBlockedMessage(lease)
                 return
             }
+            guard isOpeningProperty else {
+                await appState.releaseUserCaptureLease(generation: lease.generation)
+                return
+            }
+            fastLaneOpeningProperty = property
             let claimed = await appState.claimOpenFastRuntimeDraftCapture(context: context)
             guard fastLaneOpeningProperty?.id == property.id else {
                 await appState.releaseUserCaptureLease(generation: lease.generation)
