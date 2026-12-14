@@ -16,7 +16,7 @@ alter table public.user_capture_leases enable row level security;
 revoke all on public.user_capture_leases from public, anon, authenticated;
 
 -- All mutations lock the one row for auth.uid(). Generation advances on
--- takeover or explicit release, so a delayed response from the old device
+-- every claim or explicit release, so a delayed response from the old device
 -- cannot renew after handoff. Database time, not phone time, controls expiry.
 create or replace function public.claim_user_capture_lease(
     target_property_id uuid,
@@ -49,8 +49,7 @@ begin
         device_id = normalized_device,
         device_label = normalized_label,
         property_id = target_property_id,
-        generation = case when lease.device_id = normalized_device
-            and lease.expires_at > checked_at then lease.generation else lease.generation + 1 end,
+        generation = lease.generation + 1,
         expires_at = checked_at + interval '60 seconds',
         updated_at = checked_at
     where user_id = actor_id returning * into lease;

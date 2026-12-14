@@ -878,6 +878,7 @@ struct SessionHubView: View {
     @State private var pendingExportRecoveryMessage: String? = nil
     @State private var isPendingExportRecovering = false
     @State private var initialSessionTypePickerProperty: Property? = nil
+    @State private var sessionViewCaptureLease: (propertyID: UUID, generation: Int64)?
     @State private var showFullDocumentationModeChoices = false
     @State private var shouldRecommendInitialOverview = false
     @State private var showInitialPunchlistConfirmation = false
@@ -1577,6 +1578,9 @@ struct SessionHubView: View {
             .overlay {
                 if let property = initialSessionTypePickerProperty {
                     initialSessionTypePickerOverlay(for: property)
+                        .task(id: property.id) {
+                            await maintainSessionViewCaptureLeaseWhilePickerOpen(propertyID: property.id)
+                        }
                 }
             }
             .overlay {
@@ -4592,20 +4596,42 @@ struct SessionHubView: View {
             return
         }
         if route == .chooseSessionType {
-            isOpeningProperty = false
-            fastLaneOpeningProperty = nil
-            // A property exported on another device can have no local sessions yet.
-            // Use the shared status before presenting first-property guidance.
-            shouldRecommendInitialOverview = appState.sessions(for: property.id).isEmpty &&
-                !appState.propertyHasBaseline(property.id) &&
-                appState.propertyStatusByPropertyID[property.id]?.lastExportedSessionID == nil &&
-                !badgeModel.finalizedOrExported
-            showInitialPunchlistConfirmation = false
-            showFullDocumentationModeChoices = false
-            initialSessionTypePickerProperty = property
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
-                guard tapToken == propertyTapToken else { return }
-                if pressedPropertyID == property.id { pressedPropertyID = nil }
+            Task { @MainActor in
+                do {
+                    let lease = try await appState.claimUserCaptureLease(propertyID: property.id)
+                    guard tapToken == propertyTapToken else {
+                        if lease.granted {
+                            await appState.releaseUserCaptureLease(generation: lease.generation)
+                        }
+                        return
+                    }
+                    guard lease.granted else {
+                        isOpeningProperty = false
+                        fastLaneOpeningProperty = nil
+                        pressedPropertyID = nil
+                        appState.showHubTransientStatusMessage(cameraSlotBlockedMessage(lease))
+                        return
+                    }
+                    sessionViewCaptureLease = (property.id, lease.generation)
+                    isOpeningProperty = false
+                    fastLaneOpeningProperty = nil
+                    // A property exported on another device can have no local sessions yet.
+                    // Use the shared status before presenting first-property guidance.
+                    shouldRecommendInitialOverview = appState.sessions(for: property.id).isEmpty &&
+                        !appState.propertyHasBaseline(property.id) &&
+                        appState.propertyStatusByPropertyID[property.id]?.lastExportedSessionID == nil &&
+                        !badgeModel.finalizedOrExported
+                    showInitialPunchlistConfirmation = false
+                    showFullDocumentationModeChoices = false
+                    initialSessionTypePickerProperty = property
+                    pressedPropertyID = nil
+                } catch {
+                    guard tapToken == propertyTapToken else { return }
+                    isOpeningProperty = false
+                    fastLaneOpeningProperty = nil
+                    pressedPropertyID = nil
+                    appState.showHubTransientStatusMessage("Connect to check camera availability, then select the property again.")
+                }
             }
             return
         }
@@ -4625,6 +4651,41 @@ struct SessionHubView: View {
         }
     }
 
+    private func maintainSessionViewCaptureLeaseWhilePickerOpen(propertyID: UUID) async {
+        while !Task.isCancelled && initialSessionTypePickerProperty?.id == propertyID {
+            do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            guard !Task.isCancelled,
+                  initialSessionTypePickerProperty?.id == propertyID,
+                  let lease = sessionViewCaptureLease,
+                  lease.propertyID == propertyID else { return }
+            do {
+                let renewed = try await appState.renewUserCaptureLease(generation: lease.generation)
+                guard !Task.isCancelled,
+                      initialSessionTypePickerProperty?.id == propertyID,
+                      sessionViewCaptureLease?.generation == lease.generation else { return }
+                guard renewed else {
+                    initialSessionTypePickerProperty = nil
+                    sessionViewCaptureLease = nil
+                    appState.showHubTransientStatusMessage("The camera slot changed. Select the property again.")
+                    return
+                }
+            } catch {
+                guard !Task.isCancelled,
+                      initialSessionTypePickerProperty?.id == propertyID else { return }
+                initialSessionTypePickerProperty = nil
+                sessionViewCaptureLease = nil
+                appState.showHubTransientStatusMessage("Connect to check camera availability, then select the property again.")
+                return
+            }
+        }
+    }
+
+    private func cameraSlotBlockedMessage(_ lease: CaptureLeaseSnapshot) -> String {
+        let owner = lease.ownerDeviceLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ownerName = owner.flatMap { $0.isEmpty ? nil : $0 } ?? "another device"
+        return "This account's camera is active on \(ownerName). Save Draft & Exit there before opening another property."
+    }
+
     private func beginFastLaneDraftResume(
         property: Property,
         context: ActiveCaptureContext,
@@ -4634,9 +4695,28 @@ struct SessionHubView: View {
         fastLaneOpeningProperty = property
         isOpeningProperty = true
         Task { @MainActor in
+            let lease: CaptureLeaseSnapshot
+            do {
+                lease = try await appState.claimUserCaptureLease(propertyID: property.id)
+            } catch {
+                isOpeningProperty = false
+                fastLaneOpeningProperty = nil
+                appState.showHubTransientStatusMessage("Connect to check camera availability, then select the property again.")
+                return
+            }
+            guard lease.granted else {
+                isOpeningProperty = false
+                fastLaneOpeningProperty = nil
+                appState.showHubTransientStatusMessage(cameraSlotBlockedMessage(lease))
+                return
+            }
             let claimed = await appState.claimOpenFastRuntimeDraftCapture(context: context)
-            guard fastLaneOpeningProperty?.id == property.id else { return }
+            guard fastLaneOpeningProperty?.id == property.id else {
+                await appState.releaseUserCaptureLease(generation: lease.generation)
+                return
+            }
             guard claimed else {
+                await appState.releaseUserCaptureLease(generation: lease.generation)
                 isOpeningProperty = false
                 fastLaneOpeningProperty = nil
                 appState.showHubTransientStatusMessage(
@@ -4874,6 +4954,7 @@ struct SessionHubView: View {
                         storageRoot: storageRoot
                     )
                 } else {
+                    await appState.releaseUserCaptureLease(generation: lease.generation)
                     appState.showHubTransientStatusMessage(
                         "Draft moved, but its capture view is not ready. Your photos are saved. Please refresh and try again."
                     )
@@ -4920,11 +5001,19 @@ struct SessionHubView: View {
         showFullDocumentationModeChoices = false
         shouldRecommendInitialOverview = false
         showInitialPunchlistConfirmation = false
-        isOpeningProperty = false
+        let lease = sessionViewCaptureLease
+        sessionViewCaptureLease = nil
+        isOpeningProperty = lease?.propertyID == property.id
         if pressedPropertyID == property.id {
             pressedPropertyID = nil
         }
         selectionHaptic.prepare()
+        if let lease, lease.propertyID == property.id {
+            Task { @MainActor in
+                await appState.releaseUserCaptureLease(generation: lease.generation)
+                isOpeningProperty = false
+            }
+        }
     }
 
     private func beginInitialFullDocumentationEntry(
@@ -4984,6 +5073,27 @@ struct SessionHubView: View {
         fastLaneCloseResult = nil
         fastLaneOpeningProperty = property
         Task {
+            let pickerLease = await MainActor.run { sessionViewCaptureLease }
+            guard let pickerLease, pickerLease.propertyID == property.id else {
+                await MainActor.run {
+                    fastLaneOpeningProperty = nil
+                    isOpeningProperty = false
+                    appState.showHubTransientStatusMessage("Select the property again to check camera availability.")
+                }
+                return
+            }
+            let stillOwned = (try? await appState.renewUserCaptureLease(
+                generation: pickerLease.generation
+            )) == true
+            guard stillOwned else {
+                await MainActor.run {
+                    sessionViewCaptureLease = nil
+                    fastLaneOpeningProperty = nil
+                    isOpeningProperty = false
+                    appState.showHubTransientStatusMessage("The camera slot changed or could not be confirmed. Select the property again.")
+                }
+                return
+            }
             var result = await appState.runFastRuntimePrototype(
                 propertyID: property.id,
                 sessionType: sessionType,
@@ -5009,6 +5119,7 @@ struct SessionHubView: View {
                         if pressedPropertyID == property.id {
                             pressedPropertyID = nil
                         }
+                        sessionViewCaptureLease = nil
                         beginFastLaneDraftResume(
                             property: property,
                             context: context,
@@ -5041,10 +5152,15 @@ struct SessionHubView: View {
                 }
             }
 
+            if !fastLaneInitialEntryIsOpenable(result, property: property, sessionType: sessionType) ||
+                result.context == nil {
+                await appState.releaseUserCaptureLease(generation: pickerLease.generation)
+            }
             await MainActor.run {
                 guard fastLaneOpeningProperty?.id == property.id else { return }
                 guard fastLaneInitialEntryIsOpenable(result, property: property, sessionType: sessionType),
                       let context = result.context else {
+                    sessionViewCaptureLease = nil
                     fastLaneOpeningProperty = nil
                     isOpeningProperty = false
                     if pressedPropertyID == property.id {
@@ -5062,6 +5178,7 @@ struct SessionHubView: View {
                     return
                 }
 
+                sessionViewCaptureLease = nil
                 fastLanePreviewRequest = FastRuntimeCameraPreviewRequest(
                     context: context,
                     propertyName: result.propertyName,

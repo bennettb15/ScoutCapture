@@ -6,8 +6,8 @@ This branch stages one camera checkout per signed-in user across iOS and Android
 
 - `claim_user_capture_lease` verifies the actor may write the target property. It returns the current owner label if another device holds the checkout.
 - One row per user is serialized with a row lock. The checkout lasts 60 seconds and a foreground camera renews every 20 seconds.
-- Release and expiry advance a generation. A stale device with an older generation cannot renew or release the newer checkout.
-- Every shutter in the new clients performs an online renewal. If renewal fails, new capture pauses. A device that loses connectivity cannot take new photos under the strict one-device rule.
+- Each successful claim and release advances the generation. An expired lease needs a new claim. A stale device with an older generation cannot renew or release the newer checkout.
+- Session View claims the camera slot before showing the session picker or opening a local draft. The picker renews while visible and returns the slot on Cancel. Every shutter in the new clients performs an online renewal. If renewal fails, new capture pauses. A device that loses connectivity cannot take new photos under the strict one-device rule.
 - Save Draft & Exit releases the account checkout after saving the local draft. Existing Move Draft verification still checks the cloud checkpoint and originals. The receiving device claims the account checkout before changing property draft ownership.
 - The server lease never copies local-only photos. The existing verified draft handoff remains the condition for transfer.
 
@@ -19,7 +19,7 @@ Coordinate a minimum supported version and both store releases before enabling t
 
 ## Required device test
 
-1. On iPhone A, open a test property camera. On Android B with the same account, open a different test property. Android must show the owner device and refuse capture. Repeat in reverse.
+1. On iPhone A, open a test property's session picker. On Android B with the same account, tap a different test property. Android must show the owner device on Session View without opening its picker or camera. Repeat in reverse. Cancel the first picker and verify the other device can then enter.
 2. Save Draft & Exit on the source, confirm its photo uploads are cloud-backed, then Move Draft on the target. Verify the source becomes read-only and the target captures.
 3. Interrupt network on the holder before shutter and during heartbeat. The shutter must pause; saved local photos must remain. Restore network and verify the holder can renew if the lease was not taken.
 4. Force-close the holder. After lease expiry, the other device can claim. Relaunch the old device and verify it cannot continue capture or release the new generation.
