@@ -838,6 +838,21 @@ private struct ClaimTransferAlertModifier: ViewModifier {
     }
 }
 
+private struct CameraSlotAlertModifier: ViewModifier {
+    @Binding var message: String?
+
+    func body(content: Content) -> some View {
+        content.alert("Camera in use", isPresented: Binding(
+            get: { message != nil },
+            set: { if !$0 { message = nil } }
+        )) {
+            Button("OK", role: .cancel) { message = nil }
+        } message: {
+            Text(message ?? "This account's camera is active on another device.")
+        }
+    }
+}
+
 private struct PropertyTapRoutePlannerEnvironmentKey: EnvironmentKey {
     static let defaultValue: any PropertyTapRoutePlanning = PropertyTapRoutePlanner()
 }
@@ -889,6 +904,7 @@ struct SessionHubView: View {
     @State private var transferredClaimPhotoCount: Int = 0
     @State private var fastLaneDraftIssue: FastLaneDraftIssue? = nil
     @State private var propertyEntryLockPrompt: PropertyEntryLockPrompt? = nil
+    @State private var cameraSlotBlockedNotice: String? = nil
     @State private var isMovingDraft = false
     @State private var isCheckingStalePropertyLock = false
     @State private var stalePropertyLockMessage: String? = nil
@@ -1429,6 +1445,7 @@ struct SessionHubView: View {
             } message: {
                 Text("Connect to Wi-Fi or cellular before opening a property. If a session is already open, capture can continue if the network drops.")
             }
+            .modifier(CameraSlotAlertModifier(message: $cameraSlotBlockedNotice))
             .modifier(ClaimTransferAlertModifier(
                 propertyName: $transferredClaimPropertyName,
                 photoCount: transferredClaimPhotoCount
@@ -4609,7 +4626,7 @@ struct SessionHubView: View {
                         isOpeningProperty = false
                         fastLaneOpeningProperty = nil
                         pressedPropertyID = nil
-                        appState.showHubTransientStatusMessage(cameraSlotBlockedMessage(lease))
+                        cameraSlotBlockedNotice = cameraSlotBlockedMessage(lease)
                         return
                     }
                     sessionViewCaptureLease = (property.id, lease.generation)
@@ -4707,7 +4724,7 @@ struct SessionHubView: View {
             guard lease.granted else {
                 isOpeningProperty = false
                 fastLaneOpeningProperty = nil
-                appState.showHubTransientStatusMessage(cameraSlotBlockedMessage(lease))
+                cameraSlotBlockedNotice = cameraSlotBlockedMessage(lease)
                 return
             }
             let claimed = await appState.claimOpenFastRuntimeDraftCapture(context: context)
