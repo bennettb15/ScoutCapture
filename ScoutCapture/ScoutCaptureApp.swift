@@ -846,7 +846,7 @@ private struct CameraSlotAlertModifier: ViewModifier {
             get: { message != nil },
             set: { if !$0 { message = nil } }
         )) {
-            Button("OK", role: .cancel) { message = nil }
+            Button("OK") { message = nil }
         } message: {
             Text(message ?? "This account's camera is active on another device.")
         }
@@ -4700,7 +4700,7 @@ struct SessionHubView: View {
     private func cameraSlotBlockedMessage(_ lease: CaptureLeaseSnapshot) -> String {
         let owner = lease.ownerDeviceLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
         let ownerName = owner.flatMap { $0.isEmpty ? nil : $0 } ?? "another device"
-        return "This account's camera is active on \(ownerName). Save Draft & Exit there before opening another property."
+        return "Camera is open on \(ownerName). End that session to use it here."
     }
 
     private func beginFastLaneDraftResume(
