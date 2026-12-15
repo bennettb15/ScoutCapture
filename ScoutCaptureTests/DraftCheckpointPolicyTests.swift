@@ -67,6 +67,39 @@ final class DraftCheckpointPolicyTests: XCTestCase {
         XCTAssertTrue(result.guidedShots.allSatisfy { $0.shot == nil && !$0.isCompleted })
     }
 
+    func testReturnedRetakeKeepsOneStableGuidedRowAndAllPendingAngles() {
+        let predecessorID = UUID()
+        let stableTaskID = UUID()
+        let photoID = UUID()
+        var uploaded = shot(
+            id: photoID, bucket: "test-media", path: "org/session/retake.jpg",
+            checksum: String(repeating: "a", count: 64), state: "uploaded"
+        )
+        uploaded.supersedesShotID = predecessorID
+        let duplicate = GuidedShot(
+            id: predecessorID, title: "Angle 1", building: "B1",
+            targetElevation: "N", detailType: "Overview", angleIndex: 1,
+            shot: Shot(id: photoID), isCompleted: true
+        )
+        let stable = GuidedShot(
+            id: stableTaskID, title: "Angle 1", building: "B1",
+            targetElevation: "N", detailType: "Overview", angleIndex: 1,
+            shot: Shot(id: photoID), isCompleted: true
+        )
+        let pending = (2...5).map { angle in
+            GuidedShot(title: "Angle \(angle)", building: "B1", targetElevation: "N",
+                       detailType: "Overview", angleIndex: angle)
+        }
+        let result = DraftCheckpointPolicy.cloudRecoverableMetadata(
+            metadata(shots: [uploaded], guidedShots: [duplicate, stable] + pending),
+            expectedBucket: "test-media"
+        )
+        XCTAssertEqual(result.guidedShots.count, 5)
+        XCTAssertEqual(result.guidedShots.first?.id, stableTaskID)
+        XCTAssertEqual(result.guidedShots.filter { $0.shot?.id == photoID }.count, 1)
+        XCTAssertEqual(result.guidedShots.filter { $0.shot == nil }.count, 4)
+    }
+
     func testFingerprintIncludesRawSessionChecksumAndNotesExactly() {
         let identityHash: (Data) -> String = { String(decoding: $0, as: UTF8.self) }
         XCTAssertEqual(DraftCheckpointPolicy.fingerprint(

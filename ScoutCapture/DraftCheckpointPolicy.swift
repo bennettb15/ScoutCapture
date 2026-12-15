@@ -22,7 +22,9 @@ struct DraftCheckpointPolicy {
                 trimmedNonEmpty(shot.checksumSHA256)?.count == 64
         }
         let recoverableIDs = Set(recoverable.shots.map(\.shotID))
-        recoverable.guidedShots = metadata.guidedShots.map { guided in
+        recoverable.guidedShots = LocalConflictRules.collapseDuplicateCapturedGuidedRows(
+            metadata.guidedShots, shots: metadata.shots
+        ).map { guided in
             var task = guided
             if let capturedID = task.shot?.id, !recoverableIDs.contains(capturedID) {
                 task.shot = nil

@@ -16305,7 +16305,9 @@ final class AppState: ObservableObject {
             changed = true
         }
         guard changed else { return }
-        existing = existingByID.values.sorted { lhs, rhs in
+        existing = LocalConflictRules.collapseDuplicateCapturedGuidedRows(
+            Array(existingByID.values), shots: snapshotShots
+        ).sorted { lhs, rhs in
             let left = lhs.angleIndex ?? Int.max
             let right = rhs.angleIndex ?? Int.max
             if left != right { return left < right }
@@ -16378,11 +16380,14 @@ final class AppState: ObservableObject {
             id: \.issueID,
             knownState: issueKnownStateAt
         )
-        existing.guidedShots = mergeSnapshotItems(
+        let mergedGuided = mergeSnapshotItems(
             snapshot: snapshot.guidedShots,
             existing: existing.guidedShots,
             id: \.id,
             knownState: guidedKnownStateAt
+        )
+        existing.guidedShots = LocalConflictRules.collapseDuplicateCapturedGuidedRows(
+            mergedGuided, shots: existing.shots
         )
         return existing
     }
