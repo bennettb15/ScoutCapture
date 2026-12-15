@@ -2890,6 +2890,14 @@ final class LocalStore {
             return try readSessions(propertyID: propertyID)
         }
     }
+
+    // Badge checks only need the existing session lifecycle index. Recovery
+    // rewrites local files and belongs in the full cache-build read above.
+    func fetchSessionsIndexOnly(propertyID: UUID) throws -> [Session] {
+        try performFileIOSync {
+            try readSessions(propertyID: propertyID)
+        }
+    }
     
     @discardableResult
     func upsertSession(_ session: Session) throws -> Session {

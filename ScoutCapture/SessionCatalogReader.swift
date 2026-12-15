@@ -5,6 +5,13 @@ import Foundation
 protocol SessionCatalogReading {
     func fetchSessions(propertyID: UUID) throws -> [Session]
     func fetchSessionsForCacheBuild(propertyID: UUID) throws -> [Session]
+    func fetchSessionsIndexOnly(propertyID: UUID) throws -> [Session]
+}
+
+extension SessionCatalogReading {
+    func fetchSessionsIndexOnly(propertyID: UUID) throws -> [Session] {
+        try fetchSessionsForCacheBuild(propertyID: propertyID)
+    }
 }
 
 struct LocalSessionCatalogReader: SessionCatalogReading {
@@ -16,5 +23,9 @@ struct LocalSessionCatalogReader: SessionCatalogReading {
 
     func fetchSessionsForCacheBuild(propertyID: UUID) throws -> [Session] {
         try store.fetchSessionsForCacheBuild(propertyID: propertyID)
+    }
+
+    func fetchSessionsIndexOnly(propertyID: UUID) throws -> [Session] {
+        try store.fetchSessionsIndexOnly(propertyID: propertyID)
     }
 }

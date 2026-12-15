@@ -45204,10 +45204,18 @@ final class AppState: ObservableObject {
            Self.uploadedCompletionTriggerFinalizesDraft(cloudStatus.triggerSource) {
             return true
         }
-        guard let session = persistedSessionIncludingDeleted(propertyID: propertyID, sessionID: sessionID) else {
+        guard let session = persistedSessionIndexIncludingDeleted(propertyID: propertyID, sessionID: sessionID) else {
             return false
         }
         return isFinalSession(session) || sessionHasFinalLocalStateEvidence(session)
+    }
+
+    private func persistedSessionIndexIncludingDeleted(propertyID: UUID, sessionID: UUID) -> Session? {
+        if let cached = allSessionIndexByProperty[propertyID]?.first(where: { $0.id == sessionID }) {
+            return cached
+        }
+        return (try? sessionCatalogReader.fetchSessionsIndexOnly(propertyID: propertyID))?
+            .first(where: { $0.id == sessionID })
     }
 
     private func fastRuntimeDraftBadgeSummary(
@@ -47684,8 +47692,15 @@ final class AppState: ObservableObject {
     }
 
     private func materialLocalDraftSessions(for propertyID: UUID) -> [Session] {
+        guard canAccessProperty(propertyID) else { return [] }
         var sessionsByID: [UUID: Session] = [:]
-        for session in sessions(for: propertyID) {
+        // Status badges only inspect existing local draft state. A full
+        // sessions(for:) read can run Guided recovery and rewrite files while
+        // SwiftUI is drawing the first Session View list.
+        let indexedSessions = sessionIndexByProperty[propertyID]
+            ?? allSessionIndexByProperty[propertyID]
+            ?? ((try? sessionCatalogReader.fetchSessionsIndexOnly(propertyID: propertyID)) ?? [])
+        for session in indexedSessions {
             sessionsByID[session.id] = session
         }
         if let currentSession,
