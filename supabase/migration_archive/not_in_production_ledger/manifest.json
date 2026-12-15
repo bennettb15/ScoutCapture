@@ -1,0 +1,392 @@
+[
+  {
+    "version": "202610010001",
+    "name": "202610010001_recently_deleted_30_day_restore_window.sql",
+    "sha256": "bbadebf1813733da987606d0c74f958cdb37ea83d4dcbc158666ea58ee8e1593",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 4,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202610010001_recently_deleted_30_day_restore_window.sql"
+  },
+  {
+    "version": "202610010002",
+    "name": "202610010002_expired_property_purge.sql",
+    "sha256": "72fbd78b64874706bfddeec0302f46cb0f8dda2e5de8b9865b8ae484cd41f0e7",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202610010002_expired_property_purge.sql"
+  },
+  {
+    "version": "202610010003",
+    "name": "202610010003_punchlist_activity_purge_dependency.sql",
+    "sha256": "1e21e3055d1654a49492b54e228a56a725a8b7ac2da2d743aad5748df45443b6",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202610010003_punchlist_activity_purge_dependency.sql"
+  },
+  {
+    "version": "202610090001",
+    "name": "202610090001_background_upload_intents.sql",
+    "sha256": "7f68a587fb5f2554bef9944deb3e38cb123719ffce711e5a1b11e46b536fe998",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 5,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202610090001_background_upload_intents.sql"
+  },
+  {
+    "version": "202610150001",
+    "name": "202610150001_release_stale_property_lock.sql",
+    "sha256": "4fb533b6a65b51ef6597558066f7ef094d4fda00a47e7526504fd6aeefdf6e8e",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202610150001_release_stale_property_lock.sql"
+  },
+  {
+    "version": "202611080001",
+    "name": "202611080001_org_report_branding.sql",
+    "sha256": "93daf0833c199f50d69755d49b7c926e1617e8645cc585d4b7b6bb180177b8c3",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611080001_org_report_branding.sql"
+  },
+  {
+    "version": "202611100001",
+    "name": "202611100001_portal_202608260001_punchlist_activity.sql",
+    "sha256": "0a373b6aff6c394abe755a8ed8e73052df66722bc488b6df5d5695aa6d532946",
+    "status": "exact SQL duplicate of recorded version; retained as audit evidence",
+    "same_sql_as_applied_version": "202608260001",
+    "declared_public_objects_present": 4,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611100002",
+    "name": "202611100002_portal_202608260002_punchlist_activity_due_date.sql",
+    "sha256": "5f3f64dabe5b54372b07a8776ff4da148e33163b992985709ca08465970870b9",
+    "status": "exact SQL duplicate of recorded version; retained as audit evidence",
+    "same_sql_as_applied_version": "202608260002",
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611100003",
+    "name": "202611100003_portal_202608260003_punchlist_trade_options.sql",
+    "sha256": "c674d07c9aa63e803e2c25767fb5a639b3890c391d7d9f9bca45495581a93b5c",
+    "status": "exact SQL duplicate of recorded version; retained as audit evidence",
+    "same_sql_as_applied_version": "202608260003",
+    "declared_public_objects_present": 4,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611100004",
+    "name": "202611100004_portal_202609010001_punchlist_completion_review.sql",
+    "sha256": "5789b40e8542698cefc555a83927a67794281c704bdf26e05a1ef44de7ded8a0",
+    "status": "exact SQL duplicate of recorded version; retained as audit evidence",
+    "same_sql_as_applied_version": "202609010001",
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611100005",
+    "name": "202611100005_portal_202609020001_punchlist_completion_upload_polish.sql",
+    "sha256": "97453734d30c5eae3293276f02b112fd0681c285ebb1b1ea56a38a144f9279e4",
+    "status": "exact SQL duplicate of recorded version; retained as audit evidence",
+    "same_sql_as_applied_version": "202609020001",
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611100006",
+    "name": "202611100006_portal_202609070001_portal_invites.sql",
+    "sha256": "1e7fe72a5ffe1273cadc07b5c6f83e8e84277d3b1cb4081a7214e29a03e5f91b",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 4,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202609060001_portal_invites_rebuild.sql"
+  },
+  {
+    "version": "202611100007",
+    "name": "202611100007_portal_202609070002_required_admin_owner_access.sql",
+    "sha256": "84d787548deec68eb772da386a624adc085e901fce8f1d438fd019d342ec7c82",
+    "status": "exact SQL duplicate of recorded version; retained as audit evidence",
+    "same_sql_as_applied_version": "202609070002",
+    "declared_public_objects_present": 2,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611100008",
+    "name": "202611100008_portal_202609080001_portal_property_access_scope.sql",
+    "sha256": "1808f0e39cb174c68410d600b1db18cdfb29cf28031e9e79781a0677da5dc008",
+    "status": "exact SQL duplicate of recorded version; retained as audit evidence",
+    "same_sql_as_applied_version": "202609080001",
+    "declared_public_objects_present": 7,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611100009",
+    "name": "202611100009_portal_202609280001_account_deletion_requests.sql",
+    "sha256": "086ef909dbe5dcb1060d9b9f125e5bd8925dcbf4abd22a01f27c41d89d7a223b",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 11,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100009_portal_202609280001_account_deletion_requests.sql"
+  },
+  {
+    "version": "202611100010",
+    "name": "202611100010_portal_202609280002_account_deletion_snapshot_redactions.sql",
+    "sha256": "667c3336b0165225482ec0bb4d38c5a3b2e1fc98ca3bf1dad5445adfcf226c29",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100010_portal_202609280002_account_deletion_snapshot_redactions.sql"
+  },
+  {
+    "version": "202611100011",
+    "name": "202611100011_portal_202609280003_account_deletion_metadata_redaction.sql",
+    "sha256": "2dce0839598bf6911661a9de6bf13c5c8d2dd2412b59c80e04a44d2135f9ad4c",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 3,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100011_portal_202609280003_account_deletion_metadata_redaction.sql"
+  },
+  {
+    "version": "202611100012",
+    "name": "202611100012_report_artifacts_baseline.sql",
+    "sha256": "7d33b589c3428c579b71b2ec34341edab3b7251cc6dc3ca33061fc2103c62a8d",
+    "status": "reconstructed schema snapshot duplicates recorded migrations; missing final details are in 202612140003",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 18,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611100013",
+    "name": "202611100013_portal_202609280004_historical_scope_update_guards.sql",
+    "sha256": "233d3bef1650b87d47b017019c6321d0aacf247596ef91daa8fe82f872c941dd",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100013_portal_202609280004_historical_scope_update_guards.sql"
+  },
+  {
+    "version": "202611100014",
+    "name": "202611100014_portal_202609280005_organization_retention_purge.sql",
+    "sha256": "3c7d765b0eaa0789ad09f3e5ff85c487d03bdbd1a45039f3279a795764b8da25",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 4,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100014_portal_202609280005_organization_retention_purge.sql"
+  },
+  {
+    "version": "202611100015",
+    "name": "202611100015_portal_202610190001_customer_lifecycle.sql",
+    "sha256": "97d639c6284eaf33309a0bb6ffd80bad8d377db0bcdf13d0c3e242782cfd1d51",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 4,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100015_portal_202610190001_customer_lifecycle.sql"
+  },
+  {
+    "version": "202611100016",
+    "name": "202611100016_portal_202610200001_portal_data_api_grants.sql",
+    "sha256": "0e449a5079eb2f454ea36d6b4e16ba7ca7da8bfad43146269d544e1dd2cc651b",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100016_portal_202610200001_portal_data_api_grants.sql"
+  },
+  {
+    "version": "202611100017",
+    "name": "202611100017_portal_202610200100_revoke_anon_report_email_preferences.sql",
+    "sha256": "d26a956997ba80a4971b75c1e5739a4588706a03a5dde9d1940eb8c64eb4ef96",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100017_portal_202610200100_revoke_anon_report_email_preferences.sql"
+  },
+  {
+    "version": "202611100018",
+    "name": "202611100018_portal_202610220001_open_ended_ongoing_access.sql",
+    "sha256": "9d2eff66356ad6f0a5401136767bdb4dcfa523ebe8e81215015e422a86767b93",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611100018_portal_202610220001_open_ended_ongoing_access.sql"
+  },
+  {
+    "version": "202611110003",
+    "name": "202611110003_legacy_reviewed_report_sources.sql",
+    "sha256": "84ee8b81b06400f394c3afc3311f255d3683298efbe5b22a1e3e2af73732f745",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 3,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611110003_legacy_reviewed_report_sources.sql"
+  },
+  {
+    "version": "202611110004",
+    "name": "202611110004_current_property_reviewed_reports.sql",
+    "sha256": "350b4ca89ce80b482cf758c19c5ed7e2f9f7cfed5d35421edeca671d77a85667",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 3,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611110004_current_property_reviewed_reports.sql"
+  },
+  {
+    "version": "202611120001",
+    "name": "202611120001_partial_current_property_reviewed_reports.sql",
+    "sha256": "5df7a4cbc98381f43c9b4f91c82dae2703b4297d5ac43501f9f30358ecc5e740",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611120001_partial_current_property_reviewed_reports.sql"
+  },
+  {
+    "version": "202611250001",
+    "name": "202611250001_storage_policy_parity.sql",
+    "sha256": "98ce1d0136d78cefca5ad339a7ac09df574297011b5b9d03e485e33e5aed3d75",
+    "status": "reconstructed schema snapshot duplicates recorded migrations; missing final details are in 202612140003",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611250002",
+    "name": "202611250002_live_schema_reconciliation.sql",
+    "sha256": "6188589de7cfff41c67c251decd90598e036387b60434185765495dd375492de",
+    "status": "reconstructed schema snapshot duplicates recorded migrations; missing final details are in 202612140003",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0
+  },
+  {
+    "version": "202611280001",
+    "name": "202611280001_property_deleted_audit_event_scope.sql",
+    "sha256": "19b7ed176ce57f6c0384e74ae32c17f5ce70b652272f84d7bcdb2754122ed7a1",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 2,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611280001_property_deleted_audit_event_scope.sql"
+  },
+  {
+    "version": "202611280002",
+    "name": "202611280002_verified_draft_recovery_claim.sql",
+    "sha256": "85256e815380562f4ae26120898227c43cb7e7b7302a07227e8227e613b4243e",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 1,
+    "active_file": "supabase/migrations/202611280002_verified_draft_recovery_claim.sql"
+  },
+  {
+    "version": "202611280003",
+    "name": "202611280003_recovered_draft_checkpoint_freshness.sql",
+    "sha256": "da352d2dcf78d2be6fd74950bd42bbd2c39703c3e762a7aa74aad19cdb5dd27b",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 1,
+    "active_file": "supabase/migrations/202611280003_recovered_draft_checkpoint_freshness.sql"
+  },
+  {
+    "version": "202611280004",
+    "name": "202611280004_zero_photo_draft_checkpoint_recovery.sql",
+    "sha256": "231a5dbdadd737d69f7899bbb8d97e0666341225959feb2167f7c9a35defa1ed",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 1,
+    "active_file": "supabase/migrations/202611280004_zero_photo_draft_checkpoint_recovery.sql"
+  },
+  {
+    "version": "202611280005",
+    "name": "202611280005_retire_unuploaded_shot_shells_on_recovery.sql",
+    "sha256": "2d7f3d03f5fec03960cf2b9b8cfacf1e9b2bc241b5f4a0d5886e2a6cb5b9c22b",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 1,
+    "active_file": "supabase/migrations/202611280005_retire_unuploaded_shot_shells_on_recovery.sql"
+  },
+  {
+    "version": "202611280006",
+    "name": "202611280006_partial_missing_cloud_original_recovery.sql",
+    "sha256": "c1a854078bf31d37b9f19ac841a8fdbbbcb8be1ef2befb065593f678d506dc1e",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611280006_partial_missing_cloud_original_recovery.sql"
+  },
+  {
+    "version": "202611300001",
+    "name": "202611300001_prevent_stale_device_draft_takeback.sql",
+    "sha256": "456347426f34206bff6e36402fd02fc07c6f60a508e13c4361871310cf66ca2f",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611300001_prevent_stale_device_draft_takeback.sql"
+  },
+  {
+    "version": "202611300002",
+    "name": "202611300002_immediate_saved_draft_handoff.sql",
+    "sha256": "7a389e3320e553b7c7ef7f71b2171079352680f88976fb36840420ead0e69eb6",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611300002_immediate_saved_draft_handoff.sql"
+  },
+  {
+    "version": "202611300003",
+    "name": "202611300003_release_saved_draft_capture_occupancy.sql",
+    "sha256": "6963842de85c8193e148b8f932499fc08a096652b4aaf0e06394ba1e0c426479",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611300003_release_saved_draft_capture_occupancy.sql"
+  },
+  {
+    "version": "202611300004",
+    "name": "202611300004_claim_open_saved_draft_capture.sql",
+    "sha256": "09846d922df8e6ea72a3be09baf7234538083f7a6db737916aee506bf9b42fca",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 1,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202611300004_claim_open_saved_draft_capture.sql"
+  },
+  {
+    "version": "202612020001",
+    "name": "202612020001_follow_up_property_report_requests.sql",
+    "sha256": "89292f16b4a70c437b396dc81c94bd4c8847f8bc7e3f19b0e0afd698904d82bc",
+    "status": "included in tested clean rebuild; current production schema matches; ledger baseline repair complete",
+    "same_sql_as_applied_version": null,
+    "declared_public_objects_present": 0,
+    "declared_public_objects_absent": 0,
+    "active_file": "supabase/migrations/202612020001_follow_up_property_report_requests.sql"
+  }
+]
