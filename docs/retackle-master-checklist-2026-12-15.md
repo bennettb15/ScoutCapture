@@ -12,10 +12,10 @@ This is the complete work list from the earlier 16-item handoff. A short impleme
 ## The original 16 items
 
 1. **iOS startup/property list — release baseline, regression gate.** The 2.0.5 build 6 startup change addressed Loading / No Properties flashes. Verify it remains stable after later changes, including offline and reconnect behavior; do not redo it without a reproduced defect.
-2. **Residential/Commercial switch — redo on both apps.** Allow switching after photos for future shot lists. Keep earlier photo classifications and report labels. Check that opening/closing camera still works.
+2. ~~**Residential/Commercial switch — redo on both apps.** Allow switching after photos for future shot lists. Keep earlier photo classifications and report labels. Check that opening/closing camera still works.~~
 3. **Retakes — redo and verify on both apps.** A same-session retake replaces and removes the unwanted original from current draft, Previous, upload, and report. A later completed session may append follow-up shots; do not delete earlier completed-session photos. Verify shot count, upload retry, final report, and gallery against the server.
-4. **Supabase migration ledger — completed backend work.** All 91 migrations were reconciled and a clean database rebuild matched live schema/permissions. This is not an app feature to reimplement.
-5. **Supabase access controls — deployed backend work.** Original-photo Storage access was limited to the user's property and anonymous access removed from elevated helpers. Keep as a regression consideration for upload, restore, and report flows.
+4. ~~**Supabase migration ledger — completed backend work.** All 91 migrations were reconciled and a clean database rebuild matched live schema/permissions. This is not an app feature to reimplement.~~
+5. ~~**Supabase access controls — deployed backend work.** Original-photo Storage access was limited to the user's property and anonymous access removed from elevated helpers. Keep as a regression consideration for upload, restore, and report flows.~~
 6. **Guided counts and follow-up angles — redo/verify parity.** Show stable counts and carry forward valid original and follow-up angles. Online completed history comes from the server; current unsynced draft stays local.
 7. **Previous gallery and duplicate angles — redo/verify parity.** One server shot appears once. Compare iOS, Android, and reports, including the duplicate Angle 1 case and QA 10.30's five-photo history.
 8. **Flagged / Active Issues — redo/verify parity.** Counts, observations, and photos must agree with server history and the current local draft. Verify on both phones.
@@ -38,3 +38,10 @@ This is the complete work list from the earlier 16-item handoff. A short impleme
 
 - A backup method for uploaded Storage files remains a separate infrastructure decision. Migration rebuilds do not back up customer data or Storage originals.
 - Pilot signup, payments, social materials, and onboarding were discussed separately and are not included in the 16 app/backend items above.
+
+## Checkpoint 1 evidence — Residential/Commercial switch
+
+- iOS `8aacf0f` builds for simulator and signed device. Installed over the existing Debug app on BB iPhone without deleting app data. Brian confirmed switching in a property with an existing photo and exiting camera normally.
+- Android `ff7569b` builds as Debug and OptimizedTest. Installed over the existing red Debug app after backing its local data up to the Samsung SSD. Brian confirmed Residential → Commercial → Residential and Save Draft & Exit on QA 10.30 without taking a new photo. The separate OptimizedTest app used briefly was removed; production and red Debug are the only two Android Scout apps left.
+- QA 10.31 showed Draft Locked in red Android Debug. No attempt was made to move, clear, or reopen it. This remains under item 9.
+- No `main` merge or push. Item 16's draft-transfer interaction remains open.
