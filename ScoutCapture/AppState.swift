@@ -37811,6 +37811,13 @@ final class AppState: ObservableObject {
     }
 
     func refreshVisiblePropertyStatusForHome(reason: String) async {
+        // Initial readiness already fetched these rows. Repeating the same
+        // read as Session View appears republishes the list during its first swipe.
+        if reason == "home_visible",
+           let lastPropertyStatusRefreshAt,
+           Date().timeIntervalSince(lastPropertyStatusRefreshAt) < 3 {
+            return
+        }
         let propertyIDs = properties.filter { $0.deletedAt == nil }.map(\.id)
         let previousRefresh = lastPropertyStatusRefreshAt
         await refreshPropertyStatusCacheForInitialDisplay(
@@ -49972,6 +49979,11 @@ final class AppState: ObservableObject {
         let policyRefresh = Task {
             await refreshFieldResolutionReviewPolicy(organizationID: activeOrganizationID)
         }
+        let serverSessionRead = Task { [sessionReadRepository] in
+            try? await sessionReadRepository?.activePropertySessions(
+                propertyID: propertyID, organizationID: activeOrganizationID
+            )
+        }
         let remoteShots: [RemoteShotMetadataRecord]
         let didFetchRemoteShots: Bool
         do {
@@ -49981,6 +49993,7 @@ final class AppState: ObservableObject {
             )
             didFetchRemoteShots = true
         } catch {
+            serverSessionRead.cancel()
             recordDiagnosticsError(error)
             remoteShots = []
             didFetchRemoteShots = false
@@ -50001,10 +50014,17 @@ final class AppState: ObservableObject {
             activeOrganizationID: activeOrganizationID,
             remoteShots: remoteShots
         )
+        let serverSessions = await serverSessionRead.value
+        let completedServerSessionIDs = serverSessions.map { records in
+            Set(records.compactMap { record -> UUID? in
+                record.status?.lowercased() == "completed" ? record.id : nil
+            })
+        }
         let recoveredGuidedCount = await mergeRemoteOrdinaryGuidedReferences(
             remoteShots,
             propertyID: propertyID,
-            activeOrganizationID: activeOrganizationID
+            activeOrganizationID: activeOrganizationID,
+            completedServerSessionIDs: completedServerSessionIDs
         )
         let recoveredFlaggedCount = mergeRemoteFlaggedShotReferences(
             remoteShots,
@@ -50394,6 +50414,68 @@ final class AppState: ObservableObject {
         })
     }
 
+    // Match Android's completed-history rule: each Guided slot has one latest
+    // visible server photo. A current, unexported draft is overlaid separately.
+    static func completedGuidedRemoteShotIDs(
+        _ remoteShots: [RemoteShotMetadataRecord],
+        completedSessionIDs: Set<UUID>
+    ) -> Set<UUID>? {
+        guard !completedSessionIDs.isEmpty else { return nil }
+        let rows = remoteShots.filter { row in
+            guard row.deletedAt == nil, row.sessionID != nil,
+                  row.isFlagged != true, row.issueID == nil, row.issueStatus == nil,
+                  row.isGuided == true || row.reason?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false
+            else { return false }
+            let kind = row.captureKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return !["resolved_capture", "follow_up_capture", "reference", "reclassified"].contains(kind)
+        }.sorted {
+            if ($0.createdAt ?? .distantPast) != ($1.createdAt ?? .distantPast) {
+                return ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast)
+            }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+        var slotByCurrentKey: [String: String] = [:]
+        var slotByShotID: [UUID: String] = [:]
+        var establishedSlots = Set<String>()
+        var slotByRowID: [UUID: String] = [:]
+        for row in rows {
+            let fallback = LocalConflictRules.guidedShotIdentityKey(
+                building: row.building, elevation: row.elevation,
+                detailType: row.detailType, angleIndex: row.angleIndex
+            )
+            let rawCurrent = row.shotKey?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard let current = (rawCurrent?.isEmpty == false ? rawCurrent : nil) ?? fallback else { continue }
+            let identity = row.logicalShotIdentity?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let original = identity.flatMap { value -> String? in
+                for marker in ["|flagged|no-issue|", "|normal|"] {
+                    if let range = value.range(of: marker) {
+                        let key = String(value[range.upperBound...])
+                        if !key.isEmpty { return key }
+                    }
+                }
+                return nil
+            } ?? current
+            let stable = row.supersedesShotID.flatMap { slotByShotID[$0] }
+                ?? (establishedSlots.contains(original) ? original : nil)
+                ?? slotByCurrentKey[original]
+                ?? slotByCurrentKey[current]
+                ?? original
+            establishedSlots.insert(stable)
+            slotByCurrentKey[current] = stable
+            slotByShotID[row.id] = stable
+            slotByRowID[row.id] = stable
+        }
+        var latestBySlot: [String: UUID] = [:]
+        for row in rows {
+            guard let slot = slotByRowID[row.id],
+                  row.sessionID.map(completedSessionIDs.contains) == true,
+                  row.lifecycleState == .active || row.lifecycleState == .retired,
+                  row.hiddenFromGallery != true || row.lifecycleState == .retired else { continue }
+            latestBySlot[slot] = row.id
+        }
+        return Set(latestBySlot.values)
+    }
+
     private static func canonicalGuidedRemoteSelection(
         _ remoteShots: [RemoteShotMetadataRecord],
         preferredBaselineSessionID: UUID?
@@ -50473,7 +50555,8 @@ final class AppState: ObservableObject {
     func mergeRemoteOrdinaryGuidedReferences(
         _ remoteShots: [RemoteShotMetadataRecord],
         propertyID: UUID,
-        activeOrganizationID: UUID
+        activeOrganizationID: UUID,
+        completedServerSessionIDs: Set<UUID>? = nil
     ) async -> Int {
         guard canAccessProperty(propertyID),
               canAccessOrganization(activeOrganizationID) else {
@@ -50495,6 +50578,13 @@ final class AppState: ObservableObject {
                   session.fullDocumentationMode == .followUp else { return nil }
             return session.id
         })
+        var completedSessionIDs = completedServerSessionIDs ?? Set(sessions(for: propertyID).compactMap { session -> UUID? in
+            guard session.deletedAt == nil, session.status == .completed, session.isSealed else { return nil }
+            return session.id
+        })
+        if completedServerSessionIDs == nil, let preferredBaselineSessionID {
+            completedSessionIDs.insert(preferredBaselineSessionID)
+        }
         let store = guidedReferenceMergeStore
         return await Task.detached(priority: .userInitiated) {
             (try? store.withSerializedAccess {
@@ -50505,7 +50595,8 @@ final class AppState: ObservableObject {
                     store: store,
                     baselineSession: baselineSession,
                     preferredBaselineSessionID: preferredBaselineSessionID,
-                    completedFollowUpSessionIDs: completedFollowUpSessionIDs
+                    completedFollowUpSessionIDs: completedFollowUpSessionIDs,
+                    completedSessionIDs: completedSessionIDs
                 )
             }) ?? 0
         }.value
@@ -50561,7 +50652,8 @@ final class AppState: ObservableObject {
         store: any GuidedReferenceMergeStoring,
         baselineSession: Session?,
         preferredBaselineSessionID: UUID?,
-        completedFollowUpSessionIDs: Set<UUID>
+        completedFollowUpSessionIDs: Set<UUID>,
+        completedSessionIDs: Set<UUID>
     ) -> Int {
         // The opening snapshot already reconciled local history. Re-reading
         // all sessions here holds the store queue while Guided is visible.
@@ -50570,6 +50662,9 @@ final class AppState: ObservableObject {
         let canonicalSelection = Self.canonicalGuidedRemoteSelection(
             remoteShots,
             preferredBaselineSessionID: preferredBaselineSessionID
+        )
+        let completedSelection = Self.completedGuidedRemoteShotIDs(
+            remoteShots, completedSessionIDs: completedSessionIDs
         )
         let localSlotCount = Set(guidedRows.compactMap(LocalConflictRules.guidedShotIdentityKey)).count
         let remoteShotIDs = Set(remoteShots.map(\.id))
@@ -50580,7 +50675,7 @@ final class AppState: ObservableObject {
         // an already larger local checklist. Keep the legacy recovery fallback
         // for that ambiguous case. When every captured local row is present
         // in the cloud read, its canonical lineage can remove stale extra rows.
-        let canUseCanonical = !hadGuidedRows || preferredBaselineSessionID != nil ||
+        let canUseCanonical = completedSelection != nil || !hadGuidedRows || preferredBaselineSessionID != nil ||
             (canonicalSelection?.baselineSlotCount ?? 0) >= localSlotCount ||
             capturedRowsCoveredByCloud
         let completedFollowUpShotIDs = Self.completedFollowUpGuidedShotIDs(
@@ -50588,7 +50683,7 @@ final class AppState: ObservableObject {
             sessionIDs: completedFollowUpSessionIDs
         )
         let canonicalIDs = canUseCanonical
-            ? canonicalSelection.map { $0.ids.union(completedFollowUpShotIDs) }
+            ? completedSelection ?? canonicalSelection.map { $0.ids.union(completedFollowUpShotIDs) }
             : nil
         let currentGuidedIDs: Set<UUID>? = canonicalIDs ?? baselineSession.flatMap { baseline in
             // A locally cached baseline may contain photos copied forward from
@@ -50814,7 +50909,7 @@ final class AppState: ObservableObject {
                   row.propertyID == propertyID,
                   row.orgID == activeOrganizationID,
                   let sessionID = row.sessionID,
-                  row.lifecycleState.isActiveForDefaultWorkflows,
+                  (row.lifecycleState == .active || row.lifecycleState == .retired),
                   !supersededCurrentGuidedIDs.contains(row.id),
                   (currentGuidedIDs?.contains(row.id) ?? true) else {
                 continue
@@ -50872,6 +50967,7 @@ final class AppState: ObservableObject {
             let capturedAt = row.createdAt ?? row.updatedAt ?? .distantPast
             guidedRows.append(GuidedShot(
                 id: row.id,
+                status: row.lifecycleState == .retired ? .retired : .active,
                 title: titleParts.isEmpty ? "Guided Shot" : titleParts.joined(separator: " "),
                 building: row.building,
                 targetElevation: row.elevation,
@@ -50885,7 +50981,10 @@ final class AppState: ObservableObject {
                     imageLocalIdentifier: localIdentifier,
                     note: row.reason
                 ),
-                isCompleted: true
+                isCompleted: true,
+                isRetired: row.lifecycleState == .retired,
+                retiredAt: row.retiredAt,
+                retiredReason: row.retiredReason
             ))
             representedShotIDs.insert(row.id)
             if let identityKey { representedKeys.insert(identityKey) }

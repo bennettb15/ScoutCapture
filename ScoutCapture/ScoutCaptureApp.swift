@@ -530,7 +530,6 @@ private struct AppRootView: View {
     @State private var didStartWarmup: Bool = false
     @State private var didStartLocalWarmup: Bool = false
     @State private var didCompleteLocalWarmup: Bool = false
-    @State private var didPrewarmSessionTools: Bool = false
     @State private var propertyListReadinessTimedOut: Bool = false
     @State private var homePropertyListReady: Bool = false
     @State private var didStartHomePropertyListReadiness: Bool = false
@@ -618,11 +617,6 @@ private struct AppRootView: View {
         .onChange(of: sessionHubReady) { _, _ in
             startHomePropertyListReadinessIfNeeded()
         }
-        .onChange(of: homePropertyListReady) { _, isReady in
-            if isReady {
-                prewarmSessionToolsAfterHomeAppears()
-            }
-        }
         .onChange(of: appState.isNetworkAvailable) { _, isAvailable in
             handleNetworkAvailabilityChange(isAvailable)
         }
@@ -665,16 +659,6 @@ private struct AppRootView: View {
             propertyListReadinessTimedOut = false
             didCompleteLocalWarmup = true
             startHomePropertyListReadinessIfNeeded()
-        }
-    }
-
-    private func prewarmSessionToolsAfterHomeAppears() {
-        guard !didPrewarmSessionTools else { return }
-        didPrewarmSessionTools = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            CameraManager.prewarm()
-            AddPropertyWarmup.prewarm()
-            OptionalDetailNoteWarmup.prewarm()
         }
     }
 
@@ -1458,7 +1442,6 @@ struct SessionHubView: View {
                     fastLaneOpeningProperty == nil && fastLanePreviewRequest == nil && !isOpeningProperty else { return }
                 await appState.refreshVisiblePropertyStatusForHome(reason: "home_visible")
                 guard !Task.isCancelled else { return }
-                prefetchLocalDraftReferences()
                 while !Task.isCancelled {
                     do {
                         try await Task.sleep(for: .seconds(
@@ -2342,7 +2325,6 @@ struct SessionHubView: View {
         }
         appState.triggerBackupForLifecycleEvent(after: 8.0)
         selectionHaptic.prepare()
-        prefetchLocalDraftReferences()
     }
 
     private var countersHeader: some View {
@@ -4396,18 +4378,6 @@ struct SessionHubView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
             guard tapToken == propertyTapToken else { return }
             continueAcceptedPropertyTap(property, tapToken: tapToken)
-        }
-    }
-
-    private func prefetchLocalDraftReferences() {
-        guard appState.isNetworkAvailable else { return }
-        // A draft is the most likely property to reopen after cold launch.
-        // Warm only local drafts with prior sessions, not the whole org list.
-        for property in activeProperties.filter({
-            appState.fastRuntimeDraftsByPropertyID[$0.id] != nil &&
-                appState.propertyStatusRecord(for: $0.id)?.lastExportedSessionID != nil
-        }).prefix(3) {
-            prefetchFastLaneReferences(for: property)
         }
     }
 
@@ -7417,7 +7387,6 @@ private final class AddressAutocompleteModel: NSObject, ObservableObject, MKLoca
 
     @Published private(set) var completions: [CompletionItem] = []
     private let completer: MKLocalSearchCompleter
-    private static var warmupRetainer: [AddressAutocompleteModel] = []
 
     init(resultTypes: MKLocalSearchCompleter.ResultType) {
         let completer = MKLocalSearchCompleter()
@@ -7467,37 +7436,6 @@ private final class AddressAutocompleteModel: NSObject, ObservableObject, MKLoca
         completions = []
     }
 
-    static func prewarm() {
-        guard warmupRetainer.isEmpty else { return }
-        let propertyName = AddressAutocompleteModel(resultTypes: [.pointOfInterest, .address])
-        let address = AddressAutocompleteModel(resultTypes: .address)
-        propertyName.update(query: "")
-        address.update(query: "")
-        warmupRetainer = [propertyName, address]
-    }
-}
-
-private enum AddPropertyWarmup {
-    private static var didPrewarm = false
-
-    static func prewarm() {
-        guard !didPrewarm else { return }
-        didPrewarm = true
-        DispatchQueue.main.async {
-            AddressAutocompleteModel.prewarm()
-        }
-    }
-}
-
-private enum OptionalDetailNoteWarmup {
-    private static var didPrewarm = false
-
-    static func prewarm() {
-        guard !didPrewarm else { return }
-        didPrewarm = true
-        // Detail note sheet does not require heavy setup today.
-        // Keep this as a no-op hook so it never blocks launch.
-    }
 }
 
 struct AddressAutocompleteComponents {

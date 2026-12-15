@@ -397,6 +397,9 @@ final class CloudBackupManager: ObservableObject {
     }
 
     func setCaptureModeActive(_ active: Bool) {
+        // Home can request the already-inactive state after its startup delay.
+        // Avoid repeating the iCloud status scan on the main thread for a no-op.
+        guard isCaptureModeActive != active else { return }
         isCaptureModeActive = active
         if !active, automaticBackupsEnabled, hasPendingBackup {
             scheduleAutomaticBackup(after: 0)
