@@ -5,7 +5,7 @@ struct SessionMaterialCaptureCountUseCase {
     let fileLocator: any SessionFileLocating
 
     func count(for session: Session) -> Int {
-        guard let metadata = try? metadataReader.loadSessionMetadata(
+        guard let metadata = try? metadataReader.loadSessionMetadataSnapshot(
             propertyID: session.propertyID, sessionID: session.id
         ) else { return 0 }
 

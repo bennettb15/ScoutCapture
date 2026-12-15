@@ -2942,6 +2942,19 @@ final class LocalStore {
         )
     }
 
+    /// Reads saved status and shot fields without running legacy recovery or
+    /// rewriting the property index while Session View renders its badges.
+    func loadSessionMetadataSnapshot(propertyID: UUID, sessionID: UUID) throws -> SessionMetadata {
+        let url = sessionMetadataFileURL(propertyID: propertyID, sessionID: sessionID)
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var metadata = try decoder.decode(SessionMetadata.self, from: data)
+        metadata.propertyID = propertyID
+        metadata.sessionID = sessionID
+        return metadata
+    }
+
     func fetchSessionMetadataIDs(propertyID: UUID) throws -> [UUID] {
         let sessionsURL = sessionsFolderURL(propertyID: propertyID)
         guard fileManager.fileExists(atPath: sessionsURL.path) else { return [] }

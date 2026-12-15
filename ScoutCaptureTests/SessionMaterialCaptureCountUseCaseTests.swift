@@ -29,7 +29,41 @@ private struct MaterialCaptureFileLocator: SessionFileLocating {
     }
 }
 
+@MainActor
 final class SessionMaterialCaptureCountUseCaseTests: XCTestCase {
+    func testStatusSnapshotReadsSavedMetadataWithoutRebuildingHubIndex() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ScoutCapture-StatusSnapshot-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalStore(testStorageRootURL: root)
+        let session = Session(propertyID: UUID())
+        let metadata = SessionMetadata(
+            schemaVersion: 12, propertyID: session.propertyID, sessionID: session.id,
+            propertyNameAtCapture: "Test", propertyNameAtExport: nil,
+            startedAt: session.startedAt, endedAt: nil,
+            status: .draft, isBaselineSession: false, exportedAt: nil,
+            appVersion: "2.0", deviceModel: "Test", osVersion: "Test",
+            shots: [], issues: []
+        )
+        let folder = store.sessionFolderURL(propertyID: session.propertyID, sessionID: session.id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(metadata).write(to: store.sessionJSONURL(
+            propertyID: session.propertyID, sessionID: session.id
+        ))
+        let hubIndex = root.appendingPathComponent("SCOUT/hub-index.json")
+        try? FileManager.default.removeItem(at: hubIndex)
+
+        let snapshot = try store.loadSessionMetadataSnapshot(
+            propertyID: session.propertyID, sessionID: session.id
+        )
+
+        XCTAssertEqual(snapshot.sessionID, session.id)
+        XCTAssertEqual(snapshot.status, .draft)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: hubIndex.path))
+    }
+
     private func shot(
         session: Session,
         createdAt: TimeInterval = 150,

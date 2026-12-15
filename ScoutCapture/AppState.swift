@@ -58725,7 +58725,7 @@ final class AppState: ObservableObject {
         ) {
             return true
         }
-        if let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id),
+        if let metadata = try? sessionMetadataReader.loadSessionMetadataSnapshot(propertyID: session.propertyID, sessionID: session.id),
            metadata.status == .completed ||
             metadata.endedAt != nil ||
             metadata.exportedAt != nil ||
@@ -59195,7 +59195,7 @@ final class AppState: ObservableObject {
         ) {
             return true
         }
-        if let metadata = try? sessionMetadataReader.loadSessionMetadata(propertyID: session.propertyID, sessionID: session.id),
+        if let metadata = try? sessionMetadataReader.loadSessionMetadataSnapshot(propertyID: session.propertyID, sessionID: session.id),
            metadata.status == .completed ||
             metadata.endedAt != nil ||
             metadata.exportedAt != nil ||
