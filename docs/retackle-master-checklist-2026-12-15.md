@@ -1,0 +1,40 @@
+# Scout Capture retackle checklist — December 15, 2026
+
+This is the complete work list from the earlier 16-item handoff. A short implementation order must not replace this list. Keep code presence, phone observation, and end-to-end verification distinct.
+
+## Starting points and checkpoint rule
+
+- iOS cumulative branch: `codex/ios-clean-cumulative-205b6`, based on `9ea3040` (2.0.5 build 6, no client camera lease). iOS `main` / `origin/main` is later and contains the camera lease.
+- Android cumulative branch: `codex/android-clean-cumulative-204b14`, based on `56d44a0` (2.0.4 build 14, no client camera lease). This repository has no `main` branch.
+- These base commits match the release version/build settings and pre-lock app source. Exact store-binary-to-commit identity has not been independently proved.
+- Each next fix goes on top of the previous checkpoint in these same branches. Do not merge either branch to `main` before Brian directs it. Preserve older branches as references and all phone drafts.
+
+## The original 16 items
+
+1. **iOS startup/property list — release baseline, regression gate.** The 2.0.5 build 6 startup change addressed Loading / No Properties flashes. Verify it remains stable after later changes, including offline and reconnect behavior; do not redo it without a reproduced defect.
+2. **Residential/Commercial switch — redo on both apps.** Allow switching after photos for future shot lists. Keep earlier photo classifications and report labels. Check that opening/closing camera still works.
+3. **Retakes — redo and verify on both apps.** A same-session retake replaces and removes the unwanted original from current draft, Previous, upload, and report. A later completed session may append follow-up shots; do not delete earlier completed-session photos. Verify shot count, upload retry, final report, and gallery against the server.
+4. **Supabase migration ledger — completed backend work.** All 91 migrations were reconciled and a clean database rebuild matched live schema/permissions. This is not an app feature to reimplement.
+5. **Supabase access controls — deployed backend work.** Original-photo Storage access was limited to the user's property and anonymous access removed from elevated helpers. Keep as a regression consideration for upload, restore, and report flows.
+6. **Guided counts and follow-up angles — redo/verify parity.** Show stable counts and carry forward valid original and follow-up angles. Online completed history comes from the server; current unsynced draft stays local.
+7. **Previous gallery and duplicate angles — redo/verify parity.** One server shot appears once. Compare iOS, Android, and reports, including the duplicate Angle 1 case and QA 10.30's five-photo history.
+8. **Flagged / Active Issues — redo/verify parity.** Counts, observations, and photos must agree with server history and the current local draft. Verify on both phones.
+9. **Move Draft — open defect.** QA 10.30 moved, QA 10.31 failed on the prior Debug pair. Preserve QA 10.31. Find the concrete failure before retrying it. Verify both directions, cloud originals, ownership after exit/reopen, and no false Move Draft or Draft Locked state. Device-only photos must not be claimed as transferred.
+10. **One-account camera lock — later app work.** Both devices may stay signed in, but only one may enter capture. Block the second device before the session picker, show a concise Camera in use message, retain per-property locks, and use the existing server lease with approximately two-minute abandonment recovery. Verify both platforms and lost-network behavior.
+11. **Long property names — redo/verify on both apps.** Keep the cloud check visible with a long name in Session View and the camera header; check common text sizes.
+12. **Photo orientation — investigate.** Reproduce upside-down upright captures and inspect orientation handling on iOS and Android before changing code.
+13. **Guided notes and portal Notes page — future feature.** Allow notes on Guided photos; show Guided and Active Issue notes with their photos on a portal Notes page, with add/edit behavior.
+14. **Property briefly disappeared — monitor.** One long-name property vanished from iPhone Session View after the first overview photo and returned after relaunch. Investigate if repeated; collect property/session/network details then.
+15. **Property report improvements — deferred discussion.** Review notes presentation, duplicate angles, and retake/follow-up representation after capture data is stable.
+16. **Residential/Commercial plus Move Draft — dedicated regression.** A draft made after switching must transfer both ways with its photos and original labels. This test was explicitly deferred until Move Draft is addressed.
+
+## Cross-cutting release checks from the conversation
+
+- After cumulative changes, exercise draft save/resume, cloud original upload, export/report processing, offline Session View behavior, and cross-device handoff on both apps. A passing isolated checkpoint does not establish the combined build works.
+- Compare server rows, iOS UI, Android UI, and generated report separately for the same fresh test properties. Avoid using old properties with mixed test history as the only evidence.
+- Do not reinstall or downgrade the current Debug apps while they may hold local-only drafts. No current app branch is a release sign-off.
+
+## Separate topics, outside this app retackle
+
+- A backup method for uploaded Storage files remains a separate infrastructure decision. Migration rebuilds do not back up customer data or Storage originals.
+- Pilot signup, payments, social materials, and onboarding were discussed separately and are not included in the 16 app/backend items above.
