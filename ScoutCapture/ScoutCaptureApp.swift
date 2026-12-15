@@ -16506,7 +16506,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             await reloadFastLaneSideControlPayloadAfterReferenceRefresh()
             guard !Task.isCancelled, !isFastLaneExiting else { return }
             let latestPreviousSessionID = fastLanePreviousGallerySession()?.id
-            if latestPreviousSessionID != fastLanePreviousGallerySessionID ||
+            if didVerifyReferences || latestPreviousSessionID != fastLanePreviousGallerySessionID ||
                 (latestPreviousSessionID != nil && fastLanePreviousGalleryAssets.isEmpty) {
                 reloadFastLaneGalleryAssets()
             }
@@ -18567,6 +18567,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let activeGuidedRows = fastLaneSideControlPayload.guidedShots
             .filter { !$0.isRetired && $0.status != .retired }
         let activeGuidedShotIDs = Set(activeGuidedRows.compactMap { $0.shot?.id })
+        let serverGuidedShotIDs = appState.completedPreviousGuidedShotIDs(propertyID: context.propertyID)
         DispatchQueue.global(qos: .utility).async {
             let observationByIssueID = appState.localObservations(propertyID: context.propertyID)
                 .reduce(into: [UUID: Observation]()) { partial, observation in
@@ -18616,6 +18617,15 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     previousGalleryRead.items.map { ($0.asset.localIdentifier, $0.shot.shotID) },
                     uniquingKeysWith: { _, last in last }
                 ),
+                guidedShotIDByAssetID: Dictionary(
+                    previousGalleryRead.items.compactMap { item -> (String, UUID)? in
+                        guard item.shot.isGuided, !item.shot.isFlagged, item.shot.issueID == nil else {
+                            return nil
+                        }
+                        return (item.asset.localIdentifier, item.shot.shotID)
+                    },
+                    uniquingKeysWith: { _, last in last }
+                ),
                 requests: previousGalleryRead.hydrationRequests.map { request in
                     FastLaneMediaRestoreRequest(
                         propertyID: request.propertyID,
@@ -18629,19 +18639,22 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 guidedShots: activeGuidedRows,
                 observations: projectedObservations
             )
+            let canonicalFilter = FastLanePreviousGalleryCanonicalGuidedFilter()
             let mergedPreviousGallery = previousGalleryMerger.merge(
-                primary: FastLanePreviousGalleryGroup(
+                primary: canonicalFilter.filter(FastLanePreviousGalleryGroup(
                     assets: previousGallery.assets,
                     metadata: previousGallery.metadata,
                     requests: previousGallery.requests,
-                    shotIDByAssetID: previousGallery.shotIDByAssetID
-                ),
-                fallback: FastLanePreviousGalleryGroup(
+                    shotIDByAssetID: previousGallery.shotIDByAssetID,
+                    guidedShotIDByAssetID: previousGallery.guidedShotIDByAssetID
+                ), allowedShotIDs: serverGuidedShotIDs),
+                fallback: canonicalFilter.filter(FastLanePreviousGalleryGroup(
                     assets: projectedPreviousGallery.assets,
                     metadata: projectedPreviousGallery.metadata,
                     requests: projectedPreviousGallery.requests,
-                    shotIDByAssetID: projectedPreviousGallery.shotIDByAssetID
-                )
+                    shotIDByAssetID: projectedPreviousGallery.shotIDByAssetID,
+                    guidedShotIDByAssetID: projectedPreviousGallery.guidedShotIDByAssetID
+                ), allowedShotIDs: serverGuidedShotIDs)
             )
 
             DispatchQueue.main.async {
@@ -18671,14 +18684,20 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         assets: [ReportAsset],
         metadata: [String: FastLaneGalleryMetadata],
         requests: [FastLaneMediaRestoreRequest],
-        shotIDByAssetID: [String: UUID]
+        shotIDByAssetID: [String: UUID],
+        guidedShotIDByAssetID: [String: UUID]
     ) {
         let items = projectedReferenceGalleryProjector.project(
             sessionType: context.sessionType,
             guidedShots: guidedShots,
             observations: observations,
             guidedReferencePath: { guidedShot in
-                fastLaneGuidedReferencePathByID[guidedShot.id] ??
+                // A server-selected replacement may still be downloading.
+                // Never display an older cached angle as that newer photo.
+                if guidedShot.shot != nil {
+                    return fastLaneGuidedDisplayImagePath(for: guidedShot)
+                }
+                return fastLaneGuidedReferencePathByID[guidedShot.id] ??
                     fastLaneGuidedReferencePathByKey[fastLaneGuidedComparisonKey(guidedShot)] ??
                     fastLaneHistoricalGuidedReferenceDisplayImagePath(for: guidedShot) ??
                     fastLaneGuidedReferenceDisplayImagePath(for: guidedShot)
@@ -18689,10 +18708,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         )
         var metadataByPath: [String: FastLaneGalleryMetadata] = [:]
         var shotIDByAssetID: [String: UUID] = [:]
+        var guidedShotIDByAssetID: [String: UUID] = [:]
         for item in items {
             switch item.source {
             case .guided(let shot):
                 shotIDByAssetID[item.asset.localIdentifier] = item.shotID
+                guidedShotIDByAssetID[item.asset.localIdentifier] = item.shotID
                 metadataByPath[item.asset.localIdentifier] = FastLaneGalleryMetadata(
                     propertyName: propertyName,
                     building: shot.building,
@@ -18716,7 +18737,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 )
             }
         }
-        return (items.map(\.asset), metadataByPath, [], shotIDByAssetID)
+        return (items.map(\.asset), metadataByPath, [], shotIDByAssetID, guidedShotIDByAssetID)
     }
 
     private func fastLanePathBelongsToCurrentSession(_ path: String) -> Bool {

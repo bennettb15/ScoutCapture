@@ -94,4 +94,31 @@ final class FastLanePreviousGalleryMergerTests: XCTestCase {
         )
         XCTAssertEqual(result.assets.map(\.localIdentifier), ["/photos/a.jpg", "/photos/z.jpg"])
     }
+
+    func testServerGuidedSelectionDropsOlderAngleButKeepsDistinctIssuePhoto() {
+        let oldAngle = UUID()
+        let replacement = UUID()
+        let issue = UUID()
+        let oldPath = "/completed/old-angle.jpg"
+        let replacementPath = "/follow-up/new-angle.jpg"
+        let issuePath = "/completed/issue.jpg"
+        let group = FastLanePreviousGalleryGroup(
+            assets: [
+                asset(oldPath, at: Date(timeIntervalSinceReferenceDate: 10)),
+                asset(replacementPath, at: Date(timeIntervalSinceReferenceDate: 20)),
+                asset(issuePath, at: Date(timeIntervalSinceReferenceDate: 30))
+            ],
+            metadata: [oldPath: metadata(""), replacementPath: metadata(""), issuePath: metadata("issue")],
+            requests: [],
+            shotIDByAssetID: [oldPath: oldAngle, replacementPath: replacement, issuePath: issue],
+            guidedShotIDByAssetID: [oldPath: oldAngle, replacementPath: replacement]
+        )
+
+        let filter = FastLanePreviousGalleryCanonicalGuidedFilter()
+        XCTAssertEqual(filter.filter(group, allowedShotIDs: nil).assets.count, 3)
+        let selected = filter.filter(group, allowedShotIDs: [replacement])
+        XCTAssertEqual(selected.assets.map(\.localIdentifier), [replacementPath, issuePath])
+        XCTAssertNil(selected.metadata[oldPath])
+        XCTAssertEqual(selected.shotIDByAssetID[issuePath], issue)
+    }
 }

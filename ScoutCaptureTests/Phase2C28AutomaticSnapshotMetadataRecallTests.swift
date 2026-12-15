@@ -71,6 +71,12 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             AppState.completedGuidedRemoteShotIDs(rows, completedSessionIDs: [baseline, followUp]),
             Set([replacement, secondAngle, retired])
         )
+        XCTAssertEqual(
+            AppState.completedGuidedRemoteShotIDs(
+                rows, completedSessionIDs: [baseline, followUp], includeRetired: false
+            ),
+            Set([replacement, secondAngle])
+        )
     }
 
     func testRetakePredecessorUsesPersistedGuidedPhotoAcrossScopedCameraView() throws {

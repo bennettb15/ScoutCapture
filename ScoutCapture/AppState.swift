@@ -5483,6 +5483,9 @@ final class AppState: ObservableObject {
     private var portalOverlayRevisionByPropertyID: [UUID: Int] = [:]
     private var portalGuidedReferenceRevisionByPropertyID: [UUID: Int] = [:]
     private var remoteGuidedPredecessorByPropertyID: [UUID: [String: UUID]] = [:]
+    // Set only after both completed sessions and shots were read successfully.
+    // A nil value means Previous must retain its local offline fallback.
+    private var completedPreviousGuidedShotIDsByPropertyID: [UUID: Set<UUID>] = [:]
     private var sessionArchiveAvailabilityCache: [String: (checkedAt: Date, availability: SessionArchivePackageAvailabilityRecord)] = [:]
     private let sessionArchiveAvailabilityCacheTTL: TimeInterval = 15
     private var reExportAvailabilityCache: [String: ReExportAvailabilityCacheEntry] = [:]
@@ -50035,6 +50038,13 @@ final class AppState: ObservableObject {
                 record.status?.lowercased() == "completed" ? record.id : nil
             })
         }
+        if didFetchRemoteShots, let completedServerSessionIDs {
+            completedPreviousGuidedShotIDsByPropertyID[propertyID] = Self.completedGuidedRemoteShotIDs(
+                remoteShots,
+                completedSessionIDs: completedServerSessionIDs,
+                includeRetired: false
+            ) ?? []
+        }
         let recoveredGuidedCount = await mergeRemoteOrdinaryGuidedReferences(
             remoteShots,
             propertyID: propertyID,
@@ -50187,6 +50197,10 @@ final class AppState: ObservableObject {
 
     func fastRuntimePortalOverlayRevision(propertyID: UUID) -> Int {
         portalOverlayRevisionByPropertyID[propertyID, default: 0]
+    }
+
+    func completedPreviousGuidedShotIDs(propertyID: UUID) -> Set<UUID>? {
+        completedPreviousGuidedShotIDsByPropertyID[propertyID]
     }
 
     func fastRuntimePortalGuidedReferenceRevision(propertyID: UUID) -> Int {
@@ -50433,7 +50447,8 @@ final class AppState: ObservableObject {
     // visible server photo. A current, unexported draft is overlaid separately.
     static func completedGuidedRemoteShotIDs(
         _ remoteShots: [RemoteShotMetadataRecord],
-        completedSessionIDs: Set<UUID>
+        completedSessionIDs: Set<UUID>,
+        includeRetired: Bool = true
     ) -> Set<UUID>? {
         guard !completedSessionIDs.isEmpty else { return nil }
         let rows = remoteShots.filter { row in
@@ -50484,8 +50499,8 @@ final class AppState: ObservableObject {
         for row in rows {
             guard let slot = slotByRowID[row.id],
                   row.sessionID.map(completedSessionIDs.contains) == true,
-                  row.lifecycleState == .active || row.lifecycleState == .retired,
-                  row.hiddenFromGallery != true || row.lifecycleState == .retired else { continue }
+                  row.lifecycleState == .active || (includeRetired && row.lifecycleState == .retired),
+                  row.hiddenFromGallery != true || (includeRetired && row.lifecycleState == .retired) else { continue }
             latestBySlot[slot] = row.id
         }
         return Set(latestBySlot.values)

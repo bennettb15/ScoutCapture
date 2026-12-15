@@ -5,17 +5,43 @@ struct FastLanePreviousGalleryGroup {
     let metadata: [String: FastLaneGalleryMetadata]
     let requests: [FastLaneMediaRestoreRequest]
     let shotIDByAssetID: [String: UUID]
+    let guidedShotIDByAssetID: [String: UUID]
 
     init(
         assets: [ReportAsset],
         metadata: [String: FastLaneGalleryMetadata],
         requests: [FastLaneMediaRestoreRequest],
-        shotIDByAssetID: [String: UUID] = [:]
+        shotIDByAssetID: [String: UUID] = [:],
+        guidedShotIDByAssetID: [String: UUID] = [:]
     ) {
         self.assets = assets
         self.metadata = metadata
         self.requests = requests
         self.shotIDByAssetID = shotIDByAssetID
+        self.guidedShotIDByAssetID = guidedShotIDByAssetID
+    }
+}
+
+/// A successful server read decides which completed Guided photo owns each
+/// angle. Keep non-Guided photos for the separate Active Issues selection.
+struct FastLanePreviousGalleryCanonicalGuidedFilter {
+    func filter(
+        _ group: FastLanePreviousGalleryGroup,
+        allowedShotIDs: Set<UUID>?
+    ) -> FastLanePreviousGalleryGroup {
+        guard let allowedShotIDs else { return group }
+        let removed = Set(group.guidedShotIDByAssetID.values.filter { !allowedShotIDs.contains($0) })
+        let assets = group.assets.filter { asset in
+            group.guidedShotIDByAssetID[asset.localIdentifier].map(allowedShotIDs.contains) ?? true
+        }
+        let paths = Set(assets.map(\.localIdentifier))
+        return FastLanePreviousGalleryGroup(
+            assets: assets,
+            metadata: group.metadata.filter { paths.contains($0.key) },
+            requests: group.requests.filter { !removed.contains($0.shotID) },
+            shotIDByAssetID: group.shotIDByAssetID.filter { paths.contains($0.key) },
+            guidedShotIDByAssetID: group.guidedShotIDByAssetID.filter { paths.contains($0.key) }
+        )
     }
 }
 
@@ -61,7 +87,11 @@ struct FastLanePreviousGalleryMerger: FastLanePreviousGalleryMerging {
             assets: assets,
             metadata: metadata,
             requests: primary.requests + fallback.requests,
-            shotIDByAssetID: shotIDByAssetID
+            shotIDByAssetID: shotIDByAssetID,
+            guidedShotIDByAssetID: primary.guidedShotIDByAssetID.merging(
+                fallback.guidedShotIDByAssetID,
+                uniquingKeysWith: { first, _ in first }
+            )
         )
     }
 }
