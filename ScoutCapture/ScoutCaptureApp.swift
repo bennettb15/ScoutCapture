@@ -15113,7 +15113,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             profileTitle: profile.title,
             profileSystemImage: profile == .residential ? "house.fill" : "building.2.fill",
             profileAccentColor: accent,
-            isProfileLocked: isFastLaneCaptureProfileLocked,
+            isProfileLocked: false,
             liveElevationReference: fastLaneLiveElevationReference,
             propertyName: propertyName,
             cloudStatus: fastLaneChromeCloudStatus,
@@ -15445,10 +15445,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             .residential
     }
 
-    private var isFastLaneCaptureProfileLocked: Bool {
-        fastLaneCaptureProfileHistoryLocked || capturedCount > 0
-    }
-
     private var fastLaneCaptureProfileAccentColor: Color {
         switch fastLaneCaptureProfile {
         case .residential:
@@ -15459,7 +15455,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func toggleFastLaneCaptureProfileIfAllowed() {
-        guard !isFastLaneCaptureProfileLocked else { return }
+        guard !isSavingFastCapture && !camera.isCapturing else { return }
         let targetProfile: CaptureProfile = fastLaneCaptureProfile == .residential ? .commercial : .residential
         fastLaneCaptureProfileState = targetProfile
         fastDetailTypesModel.resetSelectionsToOverview(for: targetProfile)
@@ -15482,6 +15478,13 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             priority: fastMetadataContext.priority,
             angleIndex: fastMetadataContext.angleIndex
         ))
+        if fastLaneCaptureProfileHistoryLocked {
+            _ = appState.setSessionCaptureProfileSnapshot(
+                propertyID: context.propertyID,
+                sessionID: context.sessionID,
+                profile: targetProfile
+            )
+        }
     }
 
     private var fastLaneChromeSideControls: [CameraChromeSideControl] {
