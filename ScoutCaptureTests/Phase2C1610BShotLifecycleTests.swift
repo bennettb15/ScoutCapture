@@ -525,6 +525,39 @@ final class Phase2C1610BShotLifecycleTests: XCTestCase {
     }
 
     @MainActor
+    func testSameSessionReplacementHidesRejectedShotFromGalleryAndReports() throws {
+        let fixture = try makeLocalStoreFixture()
+        let oldID = UUID()
+        let newID = UUID()
+        let old = makeShot(
+            shotID: oldID, propertyID: fixture.propertyID, sessionID: fixture.sessionID,
+            originalFilename: "\(oldID).heic", originalRelativePath: "Originals/\(oldID).heic",
+            hiddenFromReports: false, hiddenFromGallery: false
+        )
+        let replacement = makeShot(
+            shotID: newID, propertyID: fixture.propertyID, sessionID: fixture.sessionID,
+            originalFilename: "\(newID).heic", originalRelativePath: "Originals/\(newID).heic",
+            supersedesShotID: oldID
+        )
+        try fixture.localStore.upsertShot(
+            propertyID: fixture.propertyID, sessionID: fixture.sessionID,
+            shot: old, matchMode: .append
+        )
+        try fixture.localStore.upsertShot(
+            propertyID: fixture.propertyID, sessionID: fixture.sessionID,
+            shot: replacement, matchMode: .append
+        )
+        let metadata = try fixture.localStore.loadSessionMetadata(
+            propertyID: fixture.propertyID, sessionID: fixture.sessionID
+        )
+        let rejected = try XCTUnwrap(metadata.shots.first { $0.shotID == oldID })
+        XCTAssertEqual(rejected.lifecycleState, .superseded)
+        XCTAssertFalse(rejected.shouldAppearInDefaultGallery)
+        XCTAssertFalse(rejected.shouldAppearInDefaultReports)
+        XCTAssertEqual(metadata.shots.filter(\.shouldAppearInDefaultGallery).map(\.shotID), [newID])
+    }
+
+    @MainActor
     func testGuidedLinkagePointsToCurrentRetakenImageWithoutLifecycleLinks() throws {
         let fixture = try makeLocalStoreFixture()
         let shotID = UUID()

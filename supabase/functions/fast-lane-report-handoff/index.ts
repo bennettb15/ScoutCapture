@@ -798,6 +798,16 @@ async function storageObjectExists(config: RuntimeConfig, bucket: string, path: 
   return response.ok;
 }
 
+async function deleteDiscardedSessionPhoto(config: RuntimeConfig, bucket: string, path: string): Promise<void> {
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  const response = await supabaseFetch(config, `/storage/v1/object/${encodeURIComponent(bucket)}/${encodedPath}`, {
+    method: "DELETE",
+  });
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`discarded_photo_cleanup_failed:${response.status}`);
+  }
+}
+
 async function uploadSnapshotObject(config: RuntimeConfig, path: string, payloadBytes: Uint8Array): Promise<void> {
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
   const response = await supabaseFetch(config, `/storage/v1/object/${SNAPSHOT_BUCKET}/${encodedPath}`, {
@@ -1001,12 +1011,22 @@ export async function handleHandoff(request: Request): Promise<Response> {
       deleted_at: "is.null",
       order: "created_at.asc",
     });
+    const discardedShotsQuery = new URLSearchParams({
+      select: "id,storage_bucket,storage_path",
+      session_id: `eq.${handoff.sessionID}`,
+      property_id: `eq.${handoff.propertyID}`,
+      org_id: `eq.${handoff.orgID}`,
+      deleted_at: "not.is.null",
+      lifecycle_state: "eq.superseded",
+      replacement_reason: "eq.same_session_retake_discarded",
+    });
 
-    const [properties, sessions, statuses, shots] = await Promise.all([
+    const [properties, sessions, statuses, shots, discardedShots] = await Promise.all([
       selectRows<PropertyRow>(config, "properties", propertyQuery),
       selectRows<SessionRow>(config, "sessions", sessionQuery),
       selectRows<PropertyStatusRow>(config, "property_status", statusQuery),
       selectRows<ShotRow>(config, "shots", shotsQuery),
+      selectRows<Pick<ShotRow, "id" | "storage_bucket" | "storage_path">>(config, "shots", discardedShotsQuery),
     ]);
     const property = properties[0];
     const session = sessions[0];
@@ -1019,6 +1039,18 @@ export async function handleHandoff(request: Request): Promise<Response> {
       if (!bucket || !path || !(await storageObjectExists(config, bucket, path))) {
         throw new Error(`shot_storage_object_missing:${shot.id}`);
       }
+    }
+    const currentObjects = new Set(shots.map((shot) => `${shot.storage_bucket}/${shot.storage_path}`));
+    for (const shot of discardedShots) {
+      const bucket = nullableString(shot.storage_bucket);
+      const path = nullableString(shot.storage_path);
+      if (!bucket || !path) continue;
+      if (bucket !== ORIGINALS_BUCKET ||
+          !path.toLowerCase().startsWith(`sessions/${handoff.sessionID}/shots/${shot.id}/`)) {
+        throw new Error("discarded_photo_storage_scope_mismatch");
+      }
+      if (currentObjects.has(`${bucket}/${path}`)) throw new Error("discarded_photo_matches_current_storage");
+      await deleteDiscardedSessionPhoto(config, bucket, path);
     }
 
     const finalization = await supabaseFetch(config, "/rest/v1/rpc/finalize_field_resolution_upload", {

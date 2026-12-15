@@ -45,3 +45,9 @@ This is the complete work list from the earlier 16-item handoff. A short impleme
 - Android `ff7569b` builds as Debug and OptimizedTest. Installed over the existing red Debug app after backing its local data up to the Samsung SSD. Brian confirmed Residential → Commercial → Residential and Save Draft & Exit on QA 10.30 without taking a new photo. The separate OptimizedTest app used briefly was removed; production and red Debug are the only two Android Scout apps left.
 - QA 10.31 showed Draft Locked in red Android Debug. No attempt was made to move, clear, or reopen it. This remains under item 9.
 - No `main` merge or push. Item 16's draft-transfer interaction remains open.
+
+## Checkpoint 2 evidence — retakes (in progress)
+
+- The iOS and Android retake changes are layered on the same cumulative branches after checkpoint 1. The backend `202612140001_current_session_retakes` migration is already recorded in production, and the live report worker matches the cleanup source in this checkpoint. Nothing was redeployed for this checkpoint.
+- Android focused retake, draft upload, and upload intent unit tests pass. The iOS simulator build and 51 focused retake, Previous, lifecycle, and upload intent tests pass. The report history test passes.
+- Brian left before the two-device retake, retry, and final report check. Item 3 remains open. Keep current phone drafts intact and use fresh test properties when both devices are available.

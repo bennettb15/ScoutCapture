@@ -3161,6 +3161,8 @@ final class LocalStore {
             metadata.shots[predecessorIndex].lifecycleState = .superseded
             metadata.shots[predecessorIndex].supersededByShotID = shot.shotID
             metadata.shots[predecessorIndex].supersedesShotID = nil
+            metadata.shots[predecessorIndex].hiddenFromGallery = true
+            metadata.shots[predecessorIndex].hiddenFromReports = true
             metadata.shots[predecessorIndex].lifecycleUpdatedAt = shot.updatedAt
         }
 
