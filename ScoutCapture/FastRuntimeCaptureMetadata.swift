@@ -150,6 +150,36 @@ struct FastRuntimeCaptureMetadata: Codable, Equatable {
         )
     }
 
+    nonisolated func withCaptureProfile(_ profile: CaptureProfile) -> FastRuntimeCaptureMetadata {
+        FastRuntimeCaptureMetadata(
+            captureProfile: profile.rawValue,
+            locationMode: locationMode,
+            building: building,
+            elevation: elevation,
+            detailType: detailType,
+            trade: trade,
+            detailNote: detailNote,
+            priority: priority,
+            angleIndex: angleIndex,
+            isGuided: isGuided,
+            isFlagged: isFlagged,
+            issueID: issueID,
+            issueStatus: issueStatus,
+            captureIntentSource: captureIntentSource,
+            supersedesShotID: supersedesShotID,
+            propertyName: propertyName,
+            propertyAddress: propertyAddress,
+            latitude: latitude,
+            longitude: longitude,
+            accuracyMeters: accuracyMeters,
+            captureMode: captureMode,
+            lens: lens,
+            appVersion: appVersion,
+            osVersion: osVersion,
+            deviceModel: deviceModel
+        )
+    }
+
     nonisolated func reclassified(
         building: String,
         elevation: String,

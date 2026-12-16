@@ -203,6 +203,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         draftOriginalDownloadError: Error? = nil,
         draftOriginalDownloadOverride: AppState.SessionSnapshotMediaDownloadOverride? = nil,
         ordinaryGuided: Bool = false,
+        sourceCaptureProfile: CaptureProfile? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil
     ) throws -> Fixture {
         let orgID = UUID()
@@ -244,6 +245,15 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             guidedTitle: "North overview",
             ordinaryGuided: ordinaryGuided
         )
+        if let sourceCaptureProfile {
+            var metadata = try deviceAStore.loadSessionMetadata(
+                propertyID: propertyID, sessionID: sessionID
+            )
+            metadata.captureProfile = sourceCaptureProfile.rawValue
+            try deviceAStore.saveSessionMetadataAtomically(
+                propertyID: propertyID, sessionID: sessionID, metadata: metadata
+            )
+        }
         if let draftOriginalData {
             let original = deviceAStore.sessionFolderURL(
                 propertyID: propertyID, sessionID: sessionID
@@ -726,6 +736,20 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         ))
         XCTAssertEqual(resumed.startedAt, fixture.session.startedAt)
         XCTAssertEqual(fixture.appState.materialDraftCaptureCount(for: resumed), 1)
+    }
+
+    func testVerifiedDraftMoveCarriesSourceCaptureProfile() async throws {
+        let fixture = try makeFixture(
+            draftOriginalData: Data("verified draft original".utf8),
+            sourceCaptureProfile: .commercial
+        )
+        let result = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id,
+            activeOrganizationID: fixture.orgID,
+            allowVerifiedDraftMoveReplacement: true
+        )
+        XCTAssertTrue(result.allowed, result.blockedReason ?? "")
+        XCTAssertEqual(result.captureProfile, CaptureProfile.commercial.rawValue)
     }
 
     func testRecoveredDraftRepairsResetStartBeforeGuidedEntry() async throws {

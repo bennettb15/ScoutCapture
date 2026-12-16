@@ -34,4 +34,18 @@ final class FastRuntimeCaptureMetadataNormalizationTests: XCTestCase {
         XCTAssertEqual(normalized.supersedesShotID, supersedesID)
         XCTAssertEqual(normalized.captureIntentSource, "issue_retake")
     }
+
+    func testDraftResumeUsesSelectedProfileWithoutChangingPhotoLabel() {
+        let lastPhoto = FastRuntimeCaptureMetadata(
+            captureProfile: "commercial", locationMode: "Exterior",
+            building: "B1", elevation: "North", detailType: "Overview", angleIndex: 4
+        )
+        let resumed = lastPhoto.withCaptureProfile(.residential)
+        XCTAssertEqual(resumed.captureProfile, "residential")
+        XCTAssertEqual(resumed.building, lastPhoto.building)
+        XCTAssertEqual(resumed.elevation, lastPhoto.elevation)
+        XCTAssertEqual(resumed.detailType, lastPhoto.detailType)
+        XCTAssertEqual(resumed.angleIndex, lastPhoto.angleIndex)
+        XCTAssertEqual(lastPhoto.captureProfile, "commercial")
+    }
 }

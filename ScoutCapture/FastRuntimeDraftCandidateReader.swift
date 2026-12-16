@@ -28,7 +28,6 @@ struct FileFastRuntimeDraftCandidateReader: FastRuntimeDraftCandidateReading {
                   let context = try? decoder.decode(ActiveCaptureContext.self, from: contextData),
                   let shotData = try? Data(contentsOf: metadataURL),
                   let shots = try? decoder.decode([FastRuntimeShotRecord].self, from: shotData),
-                  !shots.isEmpty,
                   shots.allSatisfy({ shot in
                       fileManager.fileExists(atPath: root.appendingPathComponent(shot.originalRelativePath).path)
                   }) else { return nil }

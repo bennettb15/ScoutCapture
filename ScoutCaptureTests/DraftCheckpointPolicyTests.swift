@@ -6,9 +6,14 @@ final class DraftCheckpointPolicyTests: XCTestCase {
     private let propertyID = UUID()
     private let sessionID = UUID()
 
-    private func shot(id: UUID, bucket: String?, path: String?, checksum: String?, state: String) -> ShotMetadata {
+    private func storagePath(sessionID: UUID, shotID: UUID) -> String {
+        "sessions/\(sessionID.uuidString.lowercased())/shots/\(shotID.uuidString.lowercased())/photo.jpg"
+    }
+
+    private func shot(id: UUID, bucket: String?, path: String?, checksum: String?, state: String,
+                      sourceSessionID: UUID? = nil) -> ShotMetadata {
         ShotMetadata(
-            shotID: id, propertyID: propertyID, sessionID: sessionID,
+            shotID: id, propertyID: propertyID, sessionID: sourceSessionID ?? sessionID,
             createdAt: Date(timeIntervalSinceReferenceDate: 100),
             updatedAt: Date(timeIntervalSinceReferenceDate: 100),
             building: "B1", elevation: "N", detailType: "Overview", angleIndex: 1,
@@ -38,7 +43,7 @@ final class DraftCheckpointPolicyTests: XCTestCase {
     func testVerifiedCloudPhotoAndItsGuidedCaptureRemainInCheckpoint() {
         let shotID = UUID()
         let uploaded = shot(
-            id: shotID, bucket: "test-media", path: "org/session/photo.jpg",
+            id: shotID, bucket: "test-media", path: storagePath(sessionID: sessionID, shotID: shotID),
             checksum: String(repeating: "a", count: 64), state: "uploaded"
         )
         let guided = GuidedShot(title: "Angle 1", shot: Shot(id: shotID), isCompleted: true)
@@ -67,12 +72,102 @@ final class DraftCheckpointPolicyTests: XCTestCase {
         XCTAssertTrue(result.guidedShots.allSatisfy { $0.shot == nil && !$0.isCompleted })
     }
 
+    func testPriorVisitPhotosStayOutOfCurrentDraftTransferCheckpoint() throws {
+        let priorID = UUID()
+        let currentID = UUID()
+        let priorSessionID = UUID()
+        let cloudHash = String(repeating: "a", count: 64)
+        let prior = shot(id: priorID, bucket: "test-media",
+                         path: storagePath(sessionID: priorSessionID, shotID: priorID),
+                         checksum: cloudHash, state: "uploaded", sourceSessionID: priorSessionID)
+        let current = shot(id: currentID, bucket: "test-media",
+                           path: storagePath(sessionID: sessionID, shotID: currentID),
+                           checksum: cloudHash, state: "uploaded")
+        let tasks = [priorID, currentID].map {
+            GuidedShot(title: "Angle", shot: Shot(id: $0), isCompleted: true)
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let persisted = try decoder.decode(
+            SessionMetadata.self,
+            from: encoder.encode(metadata(shots: [prior, current], guidedShots: tasks))
+        )
+        let result = DraftCheckpointPolicy.cloudRecoverableMetadata(
+            persisted, expectedBucket: "test-media"
+        )
+        XCTAssertEqual(result.shots.map(\.shotID), [currentID])
+        XCTAssertNil(result.guidedShots.first?.shot)
+        XCTAssertEqual(result.guidedShots.first?.isCompleted, false)
+        XCTAssertEqual(result.guidedShots.last?.shot?.id, currentID)
+    }
+
+    func testCurrentRetakeReplacesOldGuidedLinkInTransferCheckpoint() throws {
+        let priorID = UUID()
+        let currentID = UUID()
+        let priorSessionID = UUID()
+        let cloudHash = String(repeating: "a", count: 64)
+        let prior = shot(id: priorID, bucket: "test-media",
+                         path: storagePath(sessionID: priorSessionID, shotID: priorID),
+                         checksum: cloudHash, state: "uploaded", sourceSessionID: priorSessionID)
+        var current = shot(id: currentID, bucket: "test-media",
+                           path: storagePath(sessionID: sessionID, shotID: currentID),
+                           checksum: cloudHash, state: "uploaded")
+        current.supersedesShotID = priorID
+        let task = GuidedShot(id: priorID, title: "Angle 1",
+                              shot: Shot(id: priorID), isCompleted: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let persisted = try decoder.decode(
+            SessionMetadata.self,
+            from: encoder.encode(metadata(shots: [prior, current], guidedShots: [task]))
+        )
+
+        let result = DraftCheckpointPolicy.cloudRecoverableMetadata(
+            persisted, expectedBucket: "test-media"
+        )
+
+        XCTAssertEqual(result.shots.map(\.shotID), [currentID])
+        XCTAssertEqual(result.guidedShots.map(\.shot?.id), [currentID])
+        XCTAssertEqual(result.guidedShots.map(\.isCompleted), [true])
+    }
+
+    func testReturningDraftMayReplaceOnlyCloudBackedPriorVisitPhotos() {
+        let priorID = UUID()
+        let currentID = UUID()
+        let priorSessionID = UUID()
+        let checksum = String(repeating: "a", count: 64)
+        let prior = shot(id: priorID, bucket: "test-media",
+                         path: storagePath(sessionID: priorSessionID, shotID: priorID),
+                         checksum: checksum, state: "uploaded", sourceSessionID: priorSessionID)
+        let current = shot(id: currentID, bucket: "test-media",
+                           path: storagePath(sessionID: sessionID, shotID: currentID),
+                           checksum: checksum, state: "uploaded")
+        let task = GuidedShot(title: "Angle 1", shot: Shot(id: currentID), isCompleted: true)
+        let local = metadata(shots: [prior, current], guidedShots: [task])
+        let remote = metadata(shots: [current], guidedShots: [task])
+
+        XCTAssertTrue(DraftCheckpointPolicy.canReplaceCarryForwardDraftMetadata(
+            local: local, snapshot: remote, expectedBucket: "test-media"
+        ))
+
+        let unsentCurrent = shot(id: UUID(), bucket: nil, path: nil,
+                                 checksum: nil, state: "pending")
+        XCTAssertFalse(DraftCheckpointPolicy.canReplaceCarryForwardDraftMetadata(
+            local: metadata(shots: [prior, current, unsentCurrent], guidedShots: [task]),
+            snapshot: remote, expectedBucket: "test-media"
+        ))
+    }
+
     func testReturnedRetakeKeepsOneStableGuidedRowAndAllPendingAngles() {
         let predecessorID = UUID()
         let stableTaskID = UUID()
         let photoID = UUID()
         var uploaded = shot(
-            id: photoID, bucket: "test-media", path: "org/session/retake.jpg",
+            id: photoID, bucket: "test-media", path: storagePath(sessionID: sessionID, shotID: photoID),
             checksum: String(repeating: "a", count: 64), state: "uploaded"
         )
         uploaded.supersedesShotID = predecessorID
