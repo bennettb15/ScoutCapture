@@ -50,6 +50,11 @@ final class IssueWriteRepositoryTests: XCTestCase {
         let saved = try await app._debugWriteIssueNoteForTests(note)
         XCTAssertTrue(saved)
         XCTAssertEqual(writer.notes, [note])
+        var guided = note
+        guided.guidedPhoto = true
+        let guidedSaved = try await app._debugWriteIssueNoteForTests(guided)
+        XCTAssertTrue(guidedSaved)
+        XCTAssertEqual(writer.notes, [note, guided])
     }
     func testNormalizedReplayUsesInjectedWriterWithoutSupabaseClient() async throws {
         let writer = FakeIssueWriteRepository()

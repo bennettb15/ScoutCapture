@@ -37,6 +37,11 @@ final class GuidedSkipEditorTests: XCTestCase {
         XCTAssertEqual(repository.shots[0].skipReasonNote, "access blocked")
         XCTAssertEqual(repository.shots[0].skipSessionID, sessionID)
         XCTAssertNil(repository.shots[0].shot)
+        let saved = try JSONEncoder().encode(repository.shots)
+        repository.shots = try JSONDecoder().decode([GuidedShot].self, from: saved)
+        XCTAssertEqual(repository.shots[0].noteShotID, row.shot?.id)
+        XCTAssertTrue(try editor.undoSkip(propertyID: propertyID, guidedShotID: row.id))
+        XCTAssertEqual(repository.shots[0].noteShotID, row.shot?.id)
         XCTAssertFalse(repository.shots[0].isCompleted)
         XCTAssertEqual(repository.shots[1], unrelated)
     }

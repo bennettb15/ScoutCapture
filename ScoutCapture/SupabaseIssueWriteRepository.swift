@@ -46,7 +46,9 @@ struct SupabaseIssueWriteRepository: IssueWriteRepository {
     }
 
     func addNote(_ note: IssueNoteWrite) async throws -> Bool {
-        let existing: [IssueIDRow] = try await client.from("observations")
+        let table = note.guidedPhoto ? "guided_photo_notes" : "punchlist_activity"
+        let targetColumn = note.guidedPhoto ? "shot_id" : "observation_id"
+        let existing: [IssueIDRow] = try await client.from(note.guidedPhoto ? "shots" : "observations")
             .select("id")
             .eq("id", value: note.issueID.uuidString.lowercased())
             .eq("org_id", value: note.organizationID.uuidString.lowercased())
@@ -59,7 +61,7 @@ struct SupabaseIssueWriteRepository: IssueWriteRepository {
             "id": note.id.uuidString.lowercased(),
             "org_id": note.organizationID.uuidString.lowercased(),
             "property_id": note.propertyID.uuidString.lowercased(),
-            "observation_id": note.issueID.uuidString.lowercased(),
+            targetColumn: note.issueID.uuidString.lowercased(),
             "activity_type": "note_added",
             "from_value": "scout_capture",
             "note": note.note,
@@ -67,20 +69,22 @@ struct SupabaseIssueWriteRepository: IssueWriteRepository {
             "created_at": Self.timestamp(note.createdAt)
         ]
         do {
-            try await client.from("punchlist_activity")
+            try await client.from(table)
                 .insert(row, returning: .minimal)
                 .execute()
             return true
         } catch {
             // A lost response can follow a successful insert. The stable ID makes retry safe.
-            let saved: [SavedIssueNoteRow] = (try? await client.from("punchlist_activity")
-                .select("observation_id, note, from_value, deleted_at")
+            let saved: [SavedIssueNoteRow] = (try? await client.from(table)
+                .select("observation_id:\(targetColumn), note, from_value, deleted_at")
+                .eq("created_by", value: note.createdBy.uuidString.lowercased())
+                .eq("property_id", value: note.propertyID.uuidString.lowercased())
                 .eq("id", value: note.id.uuidString.lowercased())
                 .limit(1)
                 .execute().value) ?? []
             if let saved = saved.first,
                saved.observationID == note.issueID,
-               saved.note == note.note,
+               (note.guidedPhoto || saved.note == note.note),
                saved.fromValue == "scout_capture",
                saved.deletedAt == nil {
                 return true

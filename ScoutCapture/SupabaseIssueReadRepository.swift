@@ -104,6 +104,20 @@ struct SupabaseIssueReadRepository: IssueReadRepository {
             .limit(5_000).execute().value
     }
 
+    func guidedNotes(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistActivityRecord] {
+        var result = [RemotePortalPunchlistActivityRecord]()
+        while true {
+            let batch: [RemotePortalPunchlistActivityRecord] = try await client.from("guided_photo_notes")
+                .select("id,org_id,property_id,shot_id,note,created_by,created_at,from_value")
+                .eq("org_id", value: value(organizationID))
+                .eq("property_id", value: value(propertyID))
+                .order("id").range(from: result.count, to: result.count + 499)
+                .execute().value
+            result += batch
+            if batch.count < 500 { return result }
+        }
+    }
+
     func noteActivities(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistActivityRecord] {
         try await client.from("punchlist_activity")
             .select("id, org_id, property_id, observation_id, shot_id, activity_type, from_value, to_value, note, created_by, created_at, deleted_at")

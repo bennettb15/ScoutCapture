@@ -573,7 +573,50 @@ private struct PhotoUploadStatusBadge: View {
     }
 }
 
+private struct PhotoNotesButton: View {
+    let portalNoteCount: Int
+    let label: String
+    let onTapPortalNotes: () -> Void
+
+    var body: some View {
+        Button(action: onTapPortalNotes) {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "note.text")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
+                    .frame(width: 38, height: 38)
+                    .background(Color.white.opacity(0.10))
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                    )
+
+                if portalNoteCount > 0 {
+                    Text(portalNoteCount > 99 ? "99+" : "\(portalNoteCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .padding(.horizontal, portalNoteCount > 9 ? 3 : 0)
+                        .background(Color.orange)
+                        .clipShape(Capsule())
+                        .offset(x: 5, y: -5)
+                }
+            }
+            .frame(width: 46, height: 46)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(portalNoteCount)")
+    }
+}
+
 struct GuidedChecklistOverlay: View {
+    @State private var notesTarget: GuidedShot?
+    @State private var noteCounts: [UUID: Int] = [:]
+    @State private var noteRevision = 0
     let guidedShots: [GuidedShot]
     let retiredGuidedShots: [GuidedShot]
     let resolvedThumbnailPathByID: [UUID: String]
@@ -599,6 +642,7 @@ struct GuidedChecklistOverlay: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.checklistAreaPreferenceStore) private var areaPreferenceStore
     private var theme: CameraPanelTheme { .forScheme(colorScheme) }
+    var guidedNotes: GuidedNotesService? = nil
     let onClose: () -> Void
     let onSelectGuided: (GuidedShot) -> Void
     let onSkip: (GuidedShot, SkipReason, String?) -> Void
@@ -738,6 +782,8 @@ struct GuidedChecklistOverlay: View {
                                     refreshToken: refreshToken,
                                     cache: cache,
                                     thumbnailAvailabilityRequester: thumbnailAvailabilityRequester,
+                                    noteCount: noteCounts[item.noteShotID, default: 0],
+                                    onNote: guidedNotes == nil ? nil : { notesTarget = item },
                                     onTapSkip: {
                                         skipTarget = item
                                         showSkipReasonDialog = true
@@ -829,6 +875,24 @@ struct GuidedChecklistOverlay: View {
                         selectedArea = area
                         area.save(for: "guided", sessionID: currentSessionID, store: areaPreferenceStore)
                     }
+                    }
+                }
+                .task(id: guidedShots.map(\.noteShotID)) { await refreshNoteCounts() }
+                .onChange(of: noteRevision) { _, _ in Task { await refreshNoteCounts() } }
+                .sheet(item: $notesTarget) { target in
+                    if let guidedNotes {
+                        let id = target.noteShotID
+                        ActiveIssuesSheet.PhotoNotesSheet(
+                            targetID: id, title: guidedDisplayLabel(for: target),
+                            resolvedThumbnailPath: target.shot?.imageLocalIdentifier ??
+                                resolvedThumbnailPathByID[target.id] ?? referencePathByID[target.id],
+                            cache: cache,
+                            load: { await guidedNotes.load([id])[id] ?? [] },
+                            add: { try guidedNotes.add($0, shotID: id) },
+                            onNotesChanged: {
+                                noteCounts[id, default: 0] += 1
+                                noteRevision += 1
+                            })
                     }
                 }
                 .sheet(isPresented: $showSkipOtherSheet, onDismiss: {
@@ -1021,6 +1085,14 @@ struct GuidedChecklistOverlay: View {
                 UIDevice.current.endGeneratingDeviceOrientationNotifications()
             }
         }
+    }
+
+    private func refreshNoteCounts() async {
+        guard let guidedNotes else { return }
+        let revision = noteRevision
+        let result = await guidedNotes.load(Set(guidedShots.map(\.noteShotID)))
+        guard !Task.isCancelled, revision == noteRevision else { return }
+        noteCounts = result.mapValues(\.count)
     }
 
     private func submitSkip(_ reason: SkipReason, otherNote: String? = nil) {
@@ -1511,6 +1583,8 @@ struct GuidedChecklistRow: View {
     let refreshToken: UUID
     @ObservedObject var cache: AssetImageCache
     let thumbnailAvailabilityRequester: any CameraThumbnailAvailabilityRequesting
+    var noteCount = 0
+    var onNote: (() -> Void)? = nil
     let onTapSkip: () -> Void
     let onTapRetake: () -> Void
     let onTapUndoSkip: () -> Void
@@ -1636,10 +1710,6 @@ struct GuidedChecklistRow: View {
 
     private var interactiveRowContent: some View {
         rowContent
-        .onTapGesture {
-            guard status == .pending else { return }
-            onTapRow()
-        }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             if canRetire {
                 Button {
@@ -1695,9 +1765,12 @@ struct GuidedChecklistRow: View {
     private var rowContent: some View {
         HStack(spacing: 12) {
             thumbnailView
+                .onTapGesture { selectPendingPhoto() }
             textView
             Spacer(minLength: 0)
-            trailingActions
+            if let onNote, isInteractionEnabled {
+                PhotoNotesButton(portalNoteCount: noteCount, label: "Guided photo notes", onTapPortalNotes: onNote)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -1755,59 +1828,47 @@ struct GuidedChecklistRow: View {
         }
     }
 
-    private var textView: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(primaryContextLabel)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(status == .captured ? .white : .primary)
-                .lineLimit(1)
-
-            if !compactContextAngle {
-                Text(angleLabel)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white.opacity(0.86))
-            }
-
-            HStack(spacing: 6) {
-                Text(statusLabel)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(statusColor)
-                if status == .captured {
-                    PhotoUploadStatusBadge(state: uploadState)
-                }
-            }
-
-            if status == .skipped {
-                Button {
-                    onTapUndoSkip()
-                } label: {
-                    Text("Undo Skip")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.blue)
-                }
-                .buttonStyle(.plain)
-            }
-        }
+    private func selectPendingPhoto() {
+        if isInteractionEnabled && status == .pending { onTapRow() }
     }
 
-    @ViewBuilder
-    private var trailingActions: some View {
-        switch status {
-        case .pending:
-            if !isBaselineSession && isInteractionEnabled {
-                Button(action: onTapSkip) {
-                    Text("Skip")
+    private var textView: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(primaryContextLabel)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(status == .captured ? .white : .primary)
+                    .lineLimit(1)
+
+                if !compactContextAngle {
+                    Text(angleLabel)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.white.opacity(0.86))
+                }
+
+                HStack(spacing: 6) {
+                    Text(statusLabel)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(statusColor)
+                    if status == .captured {
+                        PhotoUploadStatusBadge(state: uploadState)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { selectPendingPhoto() }
+
+            if isInteractionEnabled && !isBaselineSession && status != .captured {
+                Button(action: status == .skipped ? onTapUndoSkip : onTapSkip) {
+                    Text(status == .skipped ? "Undo Skip" : "Skip")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.blue)
-                        .padding(.horizontal, 2)
-                        .padding(.vertical, 2)
+                        .frame(minWidth: 44, minHeight: 28, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-        case .skipped:
-            EmptyView()
-        case .captured:
-            EmptyView()
         }
     }
 
@@ -2197,12 +2258,17 @@ struct ActiveIssuesSheet: View {
                     ))
                 }
                 .sheet(item: $portalNotesTargetObservation) { target in
-                    PortalIssueNotesSheet(
-                        observation: target,
+                    let label = CaptureContextLabel.concise(building: target.building,
+                        elevation: target.targetElevation, detailType: target.detailType)
+                    PhotoNotesSheet(
+                        targetID: target.id, title: label.isEmpty ? "Portal Notes" : label,
                         resolvedThumbnailPath: resolvedThumbnailPathByID[target.id],
-                        angleIndex: angleIndexByIssueID[target.id],
                         cache: cache,
-                        notesService: notesService,
+                        load: {
+                            let angles = angleIndexByIssueID[target.id].map { [target.id: $0] } ?? [:]
+                            return await notesService.load(observations: [target], angleIndexByIssueID: angles)[target.id] ?? []
+                        },
+                        add: { try notesService.add($0, to: target) },
                         onNotesChanged: {
                             portalNoteCountByIssueID[target.id, default: 0] += 1
                             Task { await refreshPortalNoteCounts() }
@@ -2468,13 +2534,14 @@ struct ActiveIssuesSheet: View {
         }
     }
 
-    private struct PortalIssueNotesSheet: View {
+    struct PhotoNotesSheet: View {
         @Environment(\.dismiss) private var dismiss
-        let observation: Observation
+        let targetID: UUID
+        let title: String
         let resolvedThumbnailPath: String?
-        let angleIndex: Int?
         let cache: AssetImageCache
-        let notesService: any IssueNotesServing
+        let load: () async -> [PortalPunchlistNote]
+        let add: (String) throws -> PortalPunchlistNote
         let onNotesChanged: () -> Void
 
         @State private var notes: [PortalPunchlistNote]? = nil
@@ -2482,15 +2549,6 @@ struct ActiveIssuesSheet: View {
         @State private var showingNoteComposer = false
         @State private var draftNote = ""
         @State private var noteSaveError: String? = nil
-
-        private var title: String {
-            let composed = CaptureContextLabel.concise(
-                building: observation.building,
-                elevation: observation.targetElevation,
-                detailType: observation.detailType
-            )
-            return composed.isEmpty ? "Portal Notes" : composed
-        }
 
         var body: some View {
             NavigationStack {
@@ -2565,7 +2623,7 @@ struct ActiveIssuesSheet: View {
                     }
                 }
             }
-            .task(id: observation.id) { await reloadNotes() }
+            .task(id: targetID) { await reloadNotes() }
             .onReceive(NotificationCenter.default.publisher(for: .scoutPersistentDataDidChange)) { _ in
                 Task { await reloadNotes() }
             }
@@ -2574,17 +2632,14 @@ struct ActiveIssuesSheet: View {
         private func reloadNotes() async {
             notesRequestID += 1
             let requestID = notesRequestID
-            let angleMap = angleIndex.map { [observation.id: $0] } ?? [:]
-            let loaded = await notesService.load(
-                observations: [observation], angleIndexByIssueID: angleMap
-            )
+            let loaded = await load()
             guard !Task.isCancelled, requestID == notesRequestID else { return }
-            notes = loaded[observation.id] ?? []
+            notes = loaded
         }
 
         private func saveNote() {
             do {
-                let saved = try notesService.add(draftNote, to: observation)
+                let saved = try add(draftNote)
                 notes = ([saved] + (notes ?? [])).sorted {
                     ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast)
                 }
@@ -3032,37 +3087,7 @@ struct ActiveIssuesSheet: View {
         }
 
         private var portalNotesButton: some View {
-            Button(action: onTapPortalNotes) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "note.text")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.92))
-                        .frame(width: 38, height: 38)
-                        .background(Color.white.opacity(0.10))
-                        .clipShape(Circle())
-                        .overlay(
-                            Circle()
-                                .stroke(Color.white.opacity(0.14), lineWidth: 1)
-                        )
-
-                    if portalNoteCount > 0 {
-                        Text(portalNoteCount > 99 ? "99+" : "\(portalNoteCount)")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.65)
-                            .frame(minWidth: 17, minHeight: 17)
-                            .padding(.horizontal, portalNoteCount > 9 ? 3 : 0)
-                            .background(Color.orange)
-                            .clipShape(Capsule())
-                            .offset(x: 5, y: -5)
-                    }
-                }
-                .frame(width: 46, height: 46)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Issue notes")
-            .accessibilityValue("\(portalNoteCount)")
+            PhotoNotesButton(portalNoteCount: portalNoteCount, label: "Issue notes", onTapPortalNotes: onTapPortalNotes)
         }
 
         private var thumbnailView: some View {

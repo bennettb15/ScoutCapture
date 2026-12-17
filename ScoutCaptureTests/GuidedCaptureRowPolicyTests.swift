@@ -2,6 +2,21 @@ import XCTest
 @testable import ScoutCapture
 
 final class GuidedCaptureRowPolicyTests: XCTestCase {
+    func testNoteTargetsDisplayedPhotoThroughCaptureAndRetake() {
+        var row = GuidedShot(title: "Roof")
+        let reference = UUID()
+        row.referenceShotID = reference
+        XCTAssertEqual(row.noteShotID, reference)
+        let captured = Shot(imageLocalIdentifier: "capture")
+        row.shot = captured
+        XCTAssertEqual(row.noteShotID, captured.id)
+        let replacement = Shot(imageLocalIdentifier: "replacement")
+        row.shot = replacement
+        XCTAssertEqual(row.noteShotID, replacement.id)
+        row.shot = nil
+        XCTAssertEqual(row.noteShotID, reference)
+    }
+
     func testCaptureCompletesSkippedRowAndSetsMissingReference() {
         let sessionID = UUID()
         let row = GuidedShot(title: "Angle", angleIndex: nil,

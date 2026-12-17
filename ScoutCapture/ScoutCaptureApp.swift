@@ -15008,6 +15008,8 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 isHydrating: false,
                 compactContextAngle: true,
                 thumbnailAvailabilityRequester: NoopCameraThumbnailAvailabilityRequester(),
+                guidedNotes: GuidedNotesService(appState: appState, propertyID: context.propertyID,
+                                                sessionID: context.sessionID),
                 onClose: {
                     recordFastLaneReadyEvent("guided_list_closed")
                     fastLaneSideControlSheetMode = nil
@@ -17677,6 +17679,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         if fastLaneTrimmedNonEmpty(scoped.referenceImagePath) == nil {
             scoped.referenceImagePath = historicalReferencePath
         }
+        scoped.referenceShotID = guidedShot.shot?.id ?? guidedShot.referenceShotID
         scoped.shot = nil
         scoped.isCompleted = false
         if scoped.skipSessionID != context.sessionID {

@@ -23,11 +23,28 @@ private final class FakeIssueReadRepository: IssueReadRepository {
     func overlayObservations(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistObservationRecord] { [] }
     func overlayUpdates(organizationID: UUID, propertyID: UUID) async throws -> [RemoteObservationUpdateReplayRecord] { [] }
     func overlayActivities(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistActivityRecord] { [] }
+    func guidedNotes(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistActivityRecord] { [] }
     func noteActivities(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistActivityRecord] { [] }
 }
 
 @MainActor
 final class IssueReadRepositoryTests: XCTestCase {
+    func testServerEditWinsAndOnlyUnsentLocalNotesSurvive() {
+        let photo = UUID(), property = UUID()
+        func note(_ id: UUID, _ text: String, pending: Bool) -> PortalPunchlistNote {
+            PortalPunchlistNote(id: id.uuidString, sourceActivityID: id, issueID: photo,
+                propertyID: property, activityType: "note_added", note: text, createdBy: nil,
+                createdAt: nil, isAppNote: true, isPendingUpload: pending)
+        }
+        let id = UUID()
+        let local = [photo: [note(id, "Before edit", pending: true), note(UUID(), "Unsent", pending: true),
+                             note(UUID(), "Removed", pending: false)]]
+        let remote = [photo: [note(id, "Portal edit", pending: false)]]
+        let merged = AppState.mergeIssueNotes(local: local, remote: remote)
+        XCTAssertEqual(merged[photo]?.map(\.note).sorted(), ["Portal edit", "Unsent"])
+        XCTAssertEqual(merged[photo]?.filter(\.isPendingUpload).count, 1)
+    }
+
     func testInjectedReaderMergesIDAndNaturalKeyPreflightWithoutSupabase() async throws {
         let orgID = UUID(), propertyID = UUID(), sessionID = UUID(), observationID = UUID()
         let expectedID = UUID(), naturalID = UUID()

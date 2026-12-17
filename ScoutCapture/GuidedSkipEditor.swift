@@ -86,6 +86,9 @@ struct GuidedSkipEditor: GuidedSkipEditing {
         shots[index].skipReason = reason
         shots[index].skipReasonNote = reason == .other ? Self.trimmedNonEmpty(otherNote) : nil
         shots[index].skipSessionID = sessionID
+        if let photo = shots[index].shot {
+            shots[index].referenceShotID = photo.id
+        }
         shots[index].shot = nil
         shots[index].isCompleted = false
         try repository.save(shots, propertyID: propertyID)

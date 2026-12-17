@@ -32,6 +32,7 @@ struct IssueNoteWrite: Sendable, Equatable {
     let note: String
     let createdBy: UUID
     let createdAt: Date
+    var guidedPhoto = false
 }
 
 /// Storage-neutral replay input shared by standard and fast capture paths.

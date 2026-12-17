@@ -2108,6 +2108,9 @@ struct Shot: Codable, Identifiable, Equatable {
 }
 
 struct GuidedShot: Codable, Identifiable, Equatable {
+    // Session scoping removes an older visit's shot. Keep the displayed photo identity.
+    var referenceShotID: UUID?
+    var noteShotID: UUID { shot?.id ?? referenceShotID ?? id }
     let id: UUID
     var status: GuidedCheckpointStatus
     var title: String
@@ -2195,6 +2198,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
         case angleIndex
         case referenceImageLocalIdentifier
         case referenceImagePath
+        case referenceShotID
         case shot
         case isCompleted
         case skipReason
@@ -2223,6 +2227,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
         angleIndex = try c.decodeIfPresent(Int.self, forKey: .angleIndex)
         referenceImageLocalIdentifier = try c.decodeIfPresent(String.self, forKey: .referenceImageLocalIdentifier)
         referenceImagePath = try c.decodeIfPresent(String.self, forKey: .referenceImagePath)
+        referenceShotID = try c.decodeIfPresent(UUID.self, forKey: .referenceShotID)
         shot = try c.decodeIfPresent(Shot.self, forKey: .shot)
         isCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
         skipReason = try c.decodeIfPresent(SkipReason.self, forKey: .skipReason)
@@ -2254,6 +2259,7 @@ struct GuidedShot: Codable, Identifiable, Equatable {
         try c.encodeIfPresent(angleIndex, forKey: .angleIndex)
         try c.encodeIfPresent(referenceImageLocalIdentifier, forKey: .referenceImageLocalIdentifier)
         try c.encodeIfPresent(referenceImagePath, forKey: .referenceImagePath)
+        try c.encodeIfPresent(referenceShotID, forKey: .referenceShotID)
         try c.encodeIfPresent(shot, forKey: .shot)
         try c.encode(isCompleted, forKey: .isCompleted)
         try c.encodeIfPresent(skipReason, forKey: .skipReason)

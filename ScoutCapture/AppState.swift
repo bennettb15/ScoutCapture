@@ -10216,9 +10216,9 @@ final class AppState: ObservableObject {
                     )
                 case "add_issue_note":
                     let payload = try JSONDecoder().decode(QueuedAppIssueNotePayload.self, from: item.payloadData)
-                    guard try await performQueuedAppIssueNoteRemoteWrite(payload) else {
-                        // The issue has not reached the portal yet. Keep the note locally without
-                        // treating this normal capture state as an upload error.
+                    guard payload.createdBy == authenticatedSupabaseUser?.id,
+                          try await performQueuedAppIssueNoteRemoteWrite(payload) else {
+                        // Wait for both the author account and the target photo or issue.
                         var pendingItem = inFlightItem
                         pendingItem.status = .pending
                         pendingItem.updatedAt = Date()
@@ -51295,11 +51295,19 @@ final class AppState: ObservableObject {
         let note: String
         let createdBy: UUID
         let createdAt: Date
+        var guidedPhoto: Bool?
     }
 
     @MainActor
     @discardableResult
     func addAppIssueNote(_ text: String, to observation: Observation) throws -> PortalPunchlistNote {
+        try enqueueNote(text, propertyID: observation.propertyID, sessionID: observation.sessionID,
+                        targetID: observation.id, guidedPhoto: false)
+    }
+
+    @MainActor
+    func enqueueNote(_ text: String, propertyID: UUID, sessionID: UUID?,
+                     targetID: UUID, guidedPhoto: Bool) throws -> PortalPunchlistNote {
         let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !note.isEmpty, note.utf16.count <= 1_000 else {
             throw NSError(domain: "ScoutCapture.AppIssueNote", code: 1,
@@ -51308,7 +51316,7 @@ final class AppState: ObservableObject {
         guard let organizationID = activeOrganizationID,
               let actorID = authenticatedSupabaseUser?.id,
               canAccessOrganization(organizationID),
-              canAccessProperty(observation.propertyID) else {
+              canAccessProperty(propertyID) else {
             throw NSError(domain: "ScoutCapture.AppIssueNote", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "Sign in and select a property before adding a note."])
         }
@@ -51316,18 +51324,18 @@ final class AppState: ObservableObject {
         let payload = QueuedAppIssueNotePayload(
             id: UUID(),
             organizationID: organizationID,
-            propertyID: observation.propertyID,
-            issueID: observation.id,
+            propertyID: propertyID,
+            issueID: targetID,
             note: note,
             createdBy: actorID,
-            createdAt: Date()
+            createdAt: Date(), guidedPhoto: guidedPhoto
         )
         let queued = OfflineQueuedMutation(
-            entityType: "punchlist_activity",
+            entityType: guidedPhoto ? "guided_photo_notes" : "punchlist_activity",
             entityID: payload.id,
             organizationID: organizationID,
-            propertyID: observation.propertyID,
-            sessionID: observation.sessionID,
+            propertyID: propertyID,
+            sessionID: sessionID,
             operation: "add_issue_note",
             payloadData: try JSONEncoder().encode(payload),
             idempotencyKey: "app_issue_note:\(payload.id.uuidString.lowercased())"
@@ -51354,13 +51362,15 @@ final class AppState: ObservableObject {
     private func queuedAppIssueNotes(
         propertyID: UUID,
         organizationID: UUID,
-        issueIDs: Set<UUID>
+        issueIDs: Set<UUID>, guidedPhoto: Bool = false
     ) -> [UUID: [PortalPunchlistNote]] {
         let queued = (try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []
         var result: [UUID: [PortalPunchlistNote]] = [:]
         for item in queued where item.operation == "add_issue_note"
             && item.organizationID == organizationID && item.propertyID == propertyID {
             guard let payload = try? JSONDecoder().decode(QueuedAppIssueNotePayload.self, from: item.payloadData),
+                  (payload.guidedPhoto ?? false) == guidedPhoto,
+                  payload.createdBy == authenticatedSupabaseUser?.id,
                   issueIDs.contains(payload.issueID) else { continue }
             result[payload.issueID, default: []].append(PortalPunchlistNote(
                 id: payload.id.uuidString,
@@ -51383,7 +51393,7 @@ final class AppState: ObservableObject {
         return result
     }
 
-    private func mergeIssueNotes(
+    static func mergeIssueNotes(
         local: [UUID: [PortalPunchlistNote]],
         remote: [UUID: [PortalPunchlistNote]]
     ) -> [UUID: [PortalPunchlistNote]] {
@@ -51429,8 +51439,38 @@ final class AppState: ObservableObject {
             id: payload.id, organizationID: payload.organizationID,
             propertyID: payload.propertyID, issueID: payload.issueID,
             note: payload.note, createdBy: payload.createdBy,
-            createdAt: payload.createdAt
+            createdAt: payload.createdAt, guidedPhoto: payload.guidedPhoto == true
         ))
+    }
+
+
+    @MainActor
+    func guidedPhotoNotes(propertyID: UUID, shotIDs: Set<UUID>) async -> [UUID: [PortalPunchlistNote]] {
+        guard !shotIDs.isEmpty, let org = activeOrganizationID, canAccessOrganization(org),
+              canAccessProperty(propertyID) else { return [:] }
+        let local = queuedAppIssueNotes(propertyID: propertyID, organizationID: org,
+                                        issueIDs: shotIDs, guidedPhoto: true)
+        guard let repository = issueReadRepository else { return local }
+        do {
+            let rows = try await repository.guidedNotes(organizationID: org, propertyID: propertyID)
+            var remote = [UUID: [PortalPunchlistNote]]()
+            for row in rows {
+                guard let id = row.shotID, shotIDs.contains(id), let text = row.note,
+                      row.propertyID == propertyID, row.orgID == org, row.deletedAt == nil else { continue }
+                remote[id, default: []].append(PortalPunchlistNote(
+                    id: row.id.uuidString, sourceActivityID: row.id, issueID: id,
+                    propertyID: propertyID, activityType: "note_added", note: text,
+                    createdBy: row.createdBy, createdAt: row.createdAt,
+                    isAppNote: row.fromValue == "scout_capture", isPendingUpload: false))
+            }
+            let completed = Set(local.values.flatMap { $0 }.filter { !$0.isPendingUpload }.map(\.sourceActivityID))
+            discardConfirmedLocalIssueNoteCaches(propertyID: propertyID, organizationID: org,
+                                                 completedBeforeRead: completed)
+            return Self.mergeIssueNotes(local: local, remote: remote)
+        } catch {
+            recordDiagnosticsError(error)
+            return local
+        }
     }
 
 #if DEBUG
@@ -51439,7 +51479,7 @@ final class AppState: ObservableObject {
             id: note.id, organizationID: note.organizationID,
             propertyID: note.propertyID, issueID: note.issueID,
             note: note.note, createdBy: note.createdBy,
-            createdAt: note.createdAt
+            createdAt: note.createdAt, guidedPhoto: note.guidedPhoto
         ))
     }
 #endif
@@ -51578,7 +51618,7 @@ final class AppState: ObservableObject {
                 organizationID: activeOrganizationID,
                 completedBeforeRead: completedBeforeRead
             )
-            return mergeIssueNotes(local: localNotes, remote: notesByIssueID)
+            return Self.mergeIssueNotes(local: localNotes, remote: notesByIssueID)
         } catch {
             recordDiagnosticsError(error)
             print(

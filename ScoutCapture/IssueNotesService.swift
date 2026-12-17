@@ -38,3 +38,19 @@ struct AppStateIssueNotesService: IssueNotesServing {
         try appState.addAppIssueNote(text, to: observation)
     }
 }
+
+@MainActor
+struct GuidedNotesService {
+    let appState: AppState
+    let propertyID: UUID
+    let sessionID: UUID
+
+    func load(_ ids: Set<UUID>) async -> [UUID: [PortalPunchlistNote]] {
+        await appState.guidedPhotoNotes(propertyID: propertyID, shotIDs: ids)
+    }
+
+    func add(_ text: String, shotID: UUID) throws -> PortalPunchlistNote {
+        try appState.enqueueNote(text, propertyID: propertyID, sessionID: sessionID,
+                                 targetID: shotID, guidedPhoto: true)
+    }
+}

@@ -134,5 +134,6 @@ protocol IssueReadRepository {
     func overlayObservations(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistObservationRecord]
     func overlayUpdates(organizationID: UUID, propertyID: UUID) async throws -> [RemoteObservationUpdateReplayRecord]
     func overlayActivities(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistActivityRecord]
+    func guidedNotes(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistActivityRecord]
     func noteActivities(organizationID: UUID, propertyID: UUID) async throws -> [RemotePortalPunchlistActivityRecord]
 }
