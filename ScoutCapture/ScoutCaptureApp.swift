@@ -2080,15 +2080,10 @@ struct SessionHubView: View {
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                         if let sessionUploadStatus {
                             sessionSnapshotCloudIcon(sessionUploadStatus)
-                                .fixedSize(horizontal: true, vertical: false)
                         } else if uploadingElsewhere {
-                            Image(systemName: "icloud.and.arrow.up")
-                                .foregroundColor(.blue)
-                                .fixedSize(horizontal: true, vertical: false)
+                            Image(systemName: "icloud.and.arrow.up").foregroundColor(.blue)
                         }
                     }
 
@@ -2108,7 +2103,8 @@ struct SessionHubView: View {
                             .truncationMode(.tail)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Spacer(minLength: 8)
 
                 VStack(alignment: .trailing, spacing: 6) {
                     if hasStatusRow {
@@ -2149,7 +2145,6 @@ struct SessionHubView: View {
 
                 }
                 .frame(minHeight: (addressLine != nil ? (clientLine != nil ? 58 : 40) : 24), alignment: .top)
-                .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 10)
@@ -5851,12 +5846,15 @@ private final class PropertyListTableCell: UITableViewCell {
     static let reuseIdentifier = "PropertyListTableCell"
 
     private let titleLabel = UILabel()
+    private let cloudGlyphLabel = UILabel()
     private let subtitleLabel = UILabel()
     private let addressLabel = UILabel()
     private let draftLabel = UILabel()
     private let uploadRetryLabel = PropertyStatusPillLabel()
     private let lockLabel = PropertyStatusPillLabel()
     private let archivedLabel = UILabel()
+    private let titleRow = UIStackView()
+    private let titleTrailingSpacer = UIView()
     private let textStack = UIStackView()
     private let rootStack = UIStackView()
 
@@ -5872,7 +5870,10 @@ private final class PropertyListTableCell: UITableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        titleLabel.attributedText = nil
+        titleLabel.text = nil
+        cloudGlyphLabel.attributedText = nil
+        cloudGlyphLabel.text = nil
+        cloudGlyphLabel.isHidden = true
         subtitleLabel.text = nil
         addressLabel.text = nil
         draftLabel.isHidden = true
@@ -5882,7 +5883,8 @@ private final class PropertyListTableCell: UITableViewCell {
     }
 
     func configure(_ row: PropertyListTableRowModel) {
-        titleLabel.attributedText = attributedTitle(row.title, cloudGlyph: row.cloudGlyph)
+        titleLabel.text = row.title
+        configureCloudGlyph(row.cloudGlyph)
         subtitleLabel.text = row.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
         subtitleLabel.isHidden = (subtitleLabel.text ?? "").isEmpty
         addressLabel.text = row.address?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5919,6 +5921,9 @@ private final class PropertyListTableCell: UITableViewCell {
         titleLabel.textColor = .label
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.numberOfLines = 1
+        cloudGlyphLabel.font = .systemFont(ofSize: 18, weight: .semibold)
+        cloudGlyphLabel.numberOfLines = 1
+        cloudGlyphLabel.isHidden = true
 
         [subtitleLabel, addressLabel].forEach { label in
             label.font = .systemFont(ofSize: 13, weight: .medium)
@@ -5970,11 +5975,18 @@ private final class PropertyListTableCell: UITableViewCell {
         archivedLabel.layer.masksToBounds = true
         archivedLabel.isHidden = true
 
+        titleRow.axis = .horizontal
+        titleRow.alignment = .center
+        titleRow.spacing = 6
+        titleRow.addArrangedSubview(titleLabel)
+        titleRow.addArrangedSubview(cloudGlyphLabel)
+        titleRow.addArrangedSubview(titleTrailingSpacer)
+
         textStack.axis = .vertical
         textStack.alignment = .fill
         textStack.spacing = 4
         textStack.translatesAutoresizingMaskIntoConstraints = false
-        textStack.addArrangedSubview(titleLabel)
+        textStack.addArrangedSubview(titleRow)
         textStack.addArrangedSubview(subtitleLabel)
         textStack.addArrangedSubview(addressLabel)
 
@@ -5997,6 +6009,12 @@ private final class PropertyListTableCell: UITableViewCell {
         lockLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         archivedLabel.setContentHuggingPriority(.required, for: .horizontal)
         archivedLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        cloudGlyphLabel.setContentHuggingPriority(.required, for: .horizontal)
+        cloudGlyphLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleTrailingSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        titleTrailingSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         NSLayoutConstraint.activate([
@@ -6015,50 +6033,37 @@ private final class PropertyListTableCell: UITableViewCell {
         ])
     }
 
-    private func attributedTitle(
-        _ title: String,
-        cloudGlyph: PropertyCloudGlyphState?
-    ) -> NSAttributedString {
-        let result = NSMutableAttributedString(
-            string: title,
-            attributes: [
-                .font: UIFont.systemFont(ofSize: 18, weight: .semibold),
-                .foregroundColor: UIColor.label
-            ]
-        )
-
-        guard let cloudGlyph else { return result }
-        let glyphColor: UIColor
-        let glyph: String
+    private func configureCloudGlyph(_ cloudGlyph: PropertyCloudGlyphState?) {
+        cloudGlyphLabel.attributedText = nil
+        cloudGlyphLabel.text = nil
+        guard let cloudGlyph else {
+            cloudGlyphLabel.isHidden = true
+            return
+        }
+        cloudGlyphLabel.isHidden = false
         switch cloudGlyph {
         case .current:
-            glyph = " ✓"
-            glyphColor = .systemBlue
+            cloudGlyphLabel.text = "✓"
+            cloudGlyphLabel.textColor = .systemBlue
+            cloudGlyphLabel.accessibilityLabel = "Completed export"
         case .uploading, .uploadingElsewhere:
-            result.append(NSAttributedString(string: " "))
             if let image = UIImage(systemName: "icloud.and.arrow.up",
                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))?
                 .withTintColor(.systemBlue, renderingMode: .alwaysOriginal) {
                 let attachment = NSTextAttachment()
                 attachment.image = image
                 attachment.bounds = CGRect(x: 0, y: -2, width: 19, height: 19)
-                result.append(NSAttributedString(attachment: attachment))
+                cloudGlyphLabel.attributedText = NSAttributedString(attachment: attachment)
+            } else {
+                cloudGlyphLabel.text = "↑"
+                cloudGlyphLabel.textColor = .systemBlue
             }
-            return result
+            cloudGlyphLabel.accessibilityLabel = "Uploading"
         case .warning:
-            glyph = " !"
-            glyphColor = .systemOrange
+            cloudGlyphLabel.text = "!"
+            cloudGlyphLabel.textColor = .systemOrange
+            cloudGlyphLabel.accessibilityLabel = "Upload needs attention"
         }
-        result.append(
-            NSAttributedString(
-                string: glyph,
-                attributes: [
-                    .font: UIFont.systemFont(ofSize: 18, weight: .semibold),
-                    .foregroundColor: glyphColor
-                ]
-            )
-        )
-        return result
     }
 }
 
