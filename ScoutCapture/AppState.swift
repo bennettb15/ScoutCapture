@@ -38713,14 +38713,17 @@ final class AppState: ObservableObject {
         }
     }
 
-    func propertyCheckoutLabel(for propertyID: UUID) -> String? {
+    func propertyCheckoutLabel(for propertyID: UUID, showingUploadProgress: Bool) -> String? {
         guard let record = propertyStatusByPropertyID[propertyID],
               record.status == .occupied else { return nil }
-        return Self.propertyStatusActorOwnedByCurrentActor(
+        guard Self.propertyStatusActorOwnedByCurrentActor(
             record: record,
             currentUserID: authenticatedSupabaseUser?.id,
             currentDeviceID: currentDeviceIdentifier()
-        ) ? "Resume Session" : "Checked Out"
+        ) else { return "Checked Out" }
+        // Completion progress can arrive before the occupied checkout cache refreshes.
+        // Keep the ownership check intact, but never offer Resume alongside progress.
+        return showingUploadProgress ? nil : "Resume Session"
     }
 
     private func refreshPropertyRowCloudGlyphCache() {

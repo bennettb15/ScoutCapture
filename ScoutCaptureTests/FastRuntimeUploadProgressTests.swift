@@ -70,6 +70,26 @@ final class FastRuntimeUploadProgressTests: XCTestCase {
         processing.phase = .processingReports
         store.save(processing)
         XCTAssertTrue(app.hasReportProcessingOnThisDevice())
+
+        func checkoutLabel(owner: UUID) -> String? {
+            app._debugReplacePropertyStatusCacheWithoutReconcileForTests([
+                AppState.PropertyStatusRecord(
+                    propertyID: propertyID, orgID: orgID, status: .occupied,
+                    activeSessionID: progress.sessionID, draftSessionID: nil, pendingExportSessionID: nil,
+                    lastExportedSessionID: nil, ownerUserID: owner, ownerDeviceID: nil,
+                    heartbeatAt: nil, updatedAt: Date(), updatedBy: owner, statusReason: "capture_active", revision: 1
+                )
+            ])
+            return app.propertyCheckoutLabel(
+                for: propertyID, showingUploadProgress: app.propertyRowOriginalUploadProgressLabel(propertyID: propertyID) != nil
+            )
+        }
+        XCTAssertNil(checkoutLabel(owner: userID), "Report processing replaces Resume")
+        store.save(progress)
+        XCTAssertNil(checkoutLabel(owner: userID), "Uploading replaces Resume")
+        XCTAssertEqual(checkoutLabel(owner: UUID()), "Checked Out")
+        store.remove(for: propertyID)
+        XCTAssertEqual(checkoutLabel(owner: userID), "Resume Session")
     }
 
     func testReportProcessingClearsForItsDeliveredSessionAfterNewerExport() async throws {

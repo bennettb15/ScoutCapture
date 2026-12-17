@@ -1938,7 +1938,9 @@ struct SessionHubView: View {
                 ?? (uploadingElsewhere ? "Uploading elsewhere" : nil)
             let pendingUploadCount = uploadProgressLabel == nil
                 ? appState.ownedFastRuntimeCaptureRetryCount(propertyID: property.id) : 1
-            let checkoutLabel = appState.propertyCheckoutLabel(for: property.id)
+            let checkoutLabel = appState.propertyCheckoutLabel(
+                for: property.id, showingUploadProgress: uploadProgressLabel != nil
+            )
             let recoveryLabel: String? = {
                 if appState.restoringDraftPropertyIDs.contains(property.id) ||
                     appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id) {
@@ -2058,7 +2060,9 @@ struct SessionHubView: View {
         let propertyStatus = appState.propertyStatusByPropertyID[property.id]
         let isDraftLocked = showLock && (propertyStatus?.status == .draft ||
             (propertyStatus?.status == .occupied && propertyStatus?.draftSessionID != nil))
-        let checkoutLabel = appState.propertyCheckoutLabel(for: property.id)
+        let checkoutLabel = appState.propertyCheckoutLabel(
+            for: property.id, showingUploadProgress: uploadProgressLabel != nil || isActivelyUploading
+        )
         let hasStatusRow = hasDraft || showLock || checkoutLabel != nil || isRestoringDraft || isReadyToRestoreDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
         Button {
             handlePropertyTap(property)
