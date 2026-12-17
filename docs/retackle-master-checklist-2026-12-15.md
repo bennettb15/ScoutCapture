@@ -23,16 +23,18 @@ This is the complete work list from the earlier 16-item handoff. A short impleme
 10. ~~**One-account camera lock — later app work.** Both devices may stay signed in, but only one may enter capture. Block the second device before the session picker, show a concise Camera in use message, retain per-property locks, and use the existing server lease with approximately two-minute abandonment recovery. Verify both platforms and lost-network behavior.~~
 11. ~~**Long property names — redo/verify on both apps.** Keep the cloud check visible with a long name in Session View and the camera header; check common text sizes.~~
 12. ~~**Photo orientation — investigate.** Reproduce upside-down upright captures and inspect orientation handling on iOS and Android before changing code.~~
-13. **Guided notes and portal Notes page — implemented on feature branches, live verification pending.** Allow notes on Guided photos; show Guided and Active Issue notes with their photos on a portal Notes page, with add/edit behavior.
+13. ~~**Guided notes and portal Notes page — verified December 17, 2026.** Allow notes on Guided photos and show regular and issue photos with their notes in the portal. Verify adding and editing notes, offline sync and draft moves in both directions.~~
 
 <!-- Original item 14 is now a separate observation. Keep the remaining numbers stable. -->
 
 15. **Property report improvements.** Follow the portal Notes page layout. Give each detail a row with the photo on the left and its notes on the right. Let the row grow for longer notes. Review duplicate angles and how retakes and follow-up photos appear in the report.
 16. ~~**Residential/Commercial plus Move Draft — dedicated regression.** A draft made after switching must transfer both ways with its photos and original labels. This test was explicitly deferred until Move Draft is addressed.~~
 
-## Observation outside the checklist
+## Observations outside the checklist
 
 One long-name property briefly disappeared from iPhone Session View after the first overview photo and returned after relaunch. No action is planned unless it happens again. If it recurs, record the property, session and network conditions.
+
+Brian briefly saw an unexpected Samsung session picker during the December 17 QA checks. The picker was also opened deliberately during testing. Brian could not reproduce the unexpected appearance. Samsung returned to Session View and QA Flagged Parity had no remaining checkout or draft. If it recurs, record which property was displayed and what happened immediately beforehand.
 
 ## Cross-cutting release checks from the conversation
 
@@ -200,10 +202,24 @@ Keep this order. A source change or successful build does not check off a phone 
 
 ## Item 13 · Guided photo notes · December 16, 2026
 
-All three local branches are named `codex/guided-notes`. The iOS branch starts at `93b404a` (2.0.6 build 1), Android at `ca3582f` (2.0.6 build 15), and the website at `c5b9952`. The Android checkpoint is `dee80ce` and the portal checkpoint is `acbbde0`.
+All three local branches are named `codex/guided-notes`. The iOS branch starts at `93b404a` (2.0.6 build 1), Android at `ca3582f` (2.0.6 build 15), and the website at `c5b9952`. The December 17 checkpoints are iOS `ac5b105`, Android `9d6d1a6` and portal `b533cca`.
 
 - The Guided row uses the Active Issue Notes button and count. Skip and Undo share the same blue button immediately left of Notes. A note belongs to the displayed photo. A new capture or retake gets its own notes. Both apps keep unsent writes in the local note queue and read synced notes from the server.
-- The portal Notes page lists visible Guided photos from ready reports and unresolved Active Issues, including pending review. It supports adding a first note and editing permitted notes. Guided notes use the new `202612170001_guided_photo_notes.sql` migration in this repository. The shared database has not been changed.
+- The portal Notes page groups photos by property, building, elevation, detail and angle. Each row shows the most recent photo with the note history from earlier visits. Edits retain the original target. Incremental visits leave other regular photos in place. The latest issue description appears separately from notes. The next ready session retires resolved rows without requiring a replacement photo. A later capture of the same detail brings the notes back.
 - Local checks passed for 52 iOS simulator tests, 114 Android tests, both app builds, the portal build, note API tests, browser interactions with fixtures and a disposable PostgreSQL migration test with simulated access rules. Four existing tenant-comparison tests also failed on the original website commit. Their fixtures use renderer v2 while the code requires v4.
 
-Keep this item open until a shared test environment has the migration and the three matching builds. Add a note offline, reopen the draft, reconnect, and verify one copy on the correct photo after a draft move in each direction. Confirm Skip and Undo preserve the reference. Add and edit both note types on the portal and check that the apps show the server edits after refresh.
+### Item 13 verification · December 17, 2026
+
+- All 96 migrations ran on a separate local Supabase stack. Authenticated tests covered a legacy Android photo, duplicate retries, invalid targets, access denial for a second account, unpublished photos, and stale edits. The draft recovery RPC blocked a missing checkpoint and then transferred the same draft in both directions with one note on the original shot. All four existing November 30 handoff and occupancy SQL tests passed.
+- A Chrome test signed in to the local stack, added and edited regular and issue notes, reloaded the page, and verified the edits with both mobile API query formats. The website build and 25 targeted tests passed. The full suite had 283 passes and the same four pre-existing tenant comparison failures.
+- With Brian's approval, applied only `202612170001_guided_photo_notes.sql` to shared project `chlvazmtucoszicehtnm`, now named `scout-prod`. A second dry run showed no pending migrations. Verified the ledger, row-level security, both access policies and denial of anonymous reads.
+- On Samsung Debug, added an Active Issue note on QA Flagged Parity 12.15, Overview angle 2, and a Guided note on QA Retake Android 12.15, Overview angle 3. Each was present once on the server. Skip retained the Guided count and Undo restored the same note on angle 3. Exited both sessions as drafts.
+
+- On QA Test 10.32, the first iPhone note stayed queued after reconnect. The queue showed one offline attempt at the correct photo. The updated Debug app uploaded that same note once. A new online note and a new offline note both synced. A session must be opened online for camera access. To test offline notes, disconnect during an open session, save a note and then reconnect.
+- The same QA Test 10.32 draft transferred from BB iPhone to Samsung with all three photos. Android showed all three iPhone notes on Overview angle 1 and zero on angles 2 and 3. Added a fourth note on Samsung, saved and moved the draft back. Brian confirmed the return note on BB iPhone. Server ownership returned to the original device and all four distinct notes remained on the same photo.
+- In the signed-in local portal connected to the shared database, added and edited notes for both regular and flagged photos on QA Flagged Parity 12.15. The separate three-visit integration test confirmed that Pending becomes Resolved, the next ready report retires it even without a retake, and a future regular photo restores its earlier notes.
+- Follow-up corrections cover both phones' checkmarks for synced portal notes, Android's separation of queued notes from capture drafts, and iOS hiding Resume Session during upload or report processing. The standalone iOS status fix is `992fe60` on `codex/ios-upload-status`. No default branch merge or release has been performed.
+- Installed the updated 2.0.6 debug builds in place on BB iPhone (1) and Samsung (15). All 35 focused iOS tests and 118 Android unit tests passed. The iOS tests include the offline-to-online transition without foregrounding, a note already in retry backoff, and a stale checkout during upload and report processing.
+- On the updated Samsung, confirmed the edited portal text on both types of photo and the checked cloud for an existing Portal Note. Added one Guided note on a follow-up visit with no captures, then used Exit. Session View showed no Draft badge. The server showed one copy of the note, idle status, no active session and no local or remote draft reference. Refreshing the portal showed that note and the two earlier notes on the same photo.
+- The new reports for QA Test 10.33, QA Flagged Parity 12.15 and QA Retake Android 12.15 reached ready status. The portal kept earlier photos and notes on QA Flagged Parity and added the new flagged angle from the incremental report.
+- Brian verified both portal edits and blue clouds on the updated BB iPhone. After exit, QA Flagged Parity was idle on the server with no active session or draft. This completes item 13 across the two debug apps and the local portal using the shared database. The separate iOS upload-label change passed its regression test and still needs visual confirmation during a future export.
