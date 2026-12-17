@@ -73,7 +73,7 @@ final class PropertyListUseCaseTests: XCTestCase {
         XCTAssertEqual(repository.numberOfFetches(), 1)
     }
 
-    func testInitialDisplayUsesCompletedEmptyLookup() async throws {
+    func testInitialDisplayConfirmsEmptyLookupBeforeShowingNoProperties() async throws {
         let orgID = UUID()
         let repository = SequencedPropertyListRepository(responses: [[]])
         let useCase = PropertyListUseCase(repository: repository)
@@ -85,7 +85,7 @@ final class PropertyListUseCaseTests: XCTestCase {
         )
 
         XCTAssertTrue(loaded.isEmpty)
-        XCTAssertEqual(repository.numberOfFetches(), 1)
+        XCTAssertEqual(repository.numberOfFetches(), 2)
     }
 
     func testEmptyListWithPositiveServerCountIsNotAccepted() async throws {

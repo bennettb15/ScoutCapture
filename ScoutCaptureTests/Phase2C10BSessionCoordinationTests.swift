@@ -360,10 +360,16 @@ final class Phase2C10BSessionCoordinationTests: XCTestCase {
         XCTAssertNotNil(remoteOccupancy.occupiedAt)
     }
 
-    func testUntouchedLocalSessionOccupancyAllowsDeleteAfterOwnedClaimRelease() async throws {
+    func testUntouchedLocalSessionOccupancyRequiresReleaseBeforeDelete() async throws {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
         try makeSessionUntouched(fixture)
+
+        // Keep release auditing in the fixture instead of contacting an example backend.
+        var releaseCount = 0
+        fixture.appState._debugSetAuditEventEmitOverrideForTests { _, event, _, _, _ in
+            if event == "session.released" { releaseCount += 1 }
+        }
 
         let entryResult = await fixture.appState.evaluateSessionEntryCoordination(
             propertyID: fixture.property.id,
@@ -380,6 +386,21 @@ final class Phase2C10BSessionCoordinationTests: XCTestCase {
             refresh: { true }
         )
 
+        let blocked = await fixture.appState.remoteSoftDeleteProperty(id: fixture.property.id)
+        XCTAssertFalse(blocked)
+        XCTAssertEqual(rpcCallCount, 0)
+        XCTAssertEqual(releaseCount, 0)
+        XCTAssertNotNil(fixture.appState._debugReadRemotePropertySessionOccupancyForTests(
+            propertyID: fixture.property.id
+        ).occupiedAt)
+
+        await fixture.appState.releaseSessionCoordinationAndOccupancyIfOwned(
+            propertyID: fixture.property.id, sessionID: fixture.session.id
+        )
+        XCTAssertNil(fixture.appState._debugReadRemotePropertySessionOccupancyForTests(
+            propertyID: fixture.property.id
+        ).occupiedAt)
+        XCTAssertEqual(releaseCount, 1)
         let deleteResult = await fixture.appState.remoteSoftDeleteProperty(id: fixture.property.id)
 
         XCTAssertTrue(deleteResult)

@@ -48,6 +48,7 @@ final class Phase2C27FECanonicalOrgPersistenceTests: XCTestCase {
             activeOrganizationID: canonicalOrgID,
             authenticatedUserID: UUID()
         )
+        setStatus(in: appState, propertyID: property.id, orgID: canonicalOrgID)
         appState.selectProperty(id: property.id)
 
         return Fixture(
@@ -62,7 +63,51 @@ final class Phase2C27FECanonicalOrgPersistenceTests: XCTestCase {
         )
     }
 
+    private func setStatus(in appState: AppState, propertyID: UUID, orgID: UUID, draftID: UUID? = nil) {
+        appState._debugReplacePropertyStatusCacheForTests([
+            AppState.PropertyStatusRecord(
+                propertyID: propertyID, orgID: orgID, status: draftID == nil ? .idle : .draft,
+                activeSessionID: draftID, draftSessionID: draftID, pendingExportSessionID: nil,
+                lastExportedSessionID: nil,
+                ownerUserID: draftID == nil ? nil : appState.authenticatedSupabaseUser?.id,
+                ownerDeviceID: draftID == nil ? nil : appState._debugCurrentDeviceIdentifierForTests(),
+                heartbeatAt: nil, updatedAt: Date(), updatedBy: appState.authenticatedSupabaseUser?.id,
+                statusReason: "org_persistence_test", revision: draftID == nil ? 1 : 2
+            )
+        ])
+    }
+
+    private func startPersistedSession(_ fixture: Fixture) throws -> Session {
+        let shell = try XCTUnwrap(fixture.appState.startSession())
+        let session = try XCTUnwrap(fixture.appState.persistCurrentSessionType(.fullDocumentation))
+        XCTAssertEqual(session.id, shell.id)
+        return session
+    }
+
+    private func recordPhoto(in session: Session, fixture: Fixture) throws {
+        let store = fixture.store
+        try store.ensureSessionFileStorage(propertyID: session.propertyID, sessionID: session.id)
+        let id = UUID()
+        let filename = id.uuidString + ".jpg"
+        let originals = store.originalsDirectoryURL(propertyID: session.propertyID, sessionID: session.id)
+        try Data([0xFF, 0xD8, 0xFF, 0xD9]).write(to: originals.appendingPathComponent(filename))
+        let captured = session.startedAt.addingTimeInterval(1)
+        try store.upsertShotMetadata(ShotMetadata(
+            shotID: id, propertyID: session.propertyID, sessionID: session.id,
+            createdAt: captured, updatedAt: captured, building: "B1", elevation: "North",
+            detailType: "Overview", angleIndex: 1, shotKey: "b1|north|overview|1",
+            isGuided: true, isFlagged: false, issueID: nil, issueStatus: nil,
+            noteText: nil, noteCategory: nil, originalFilename: filename,
+            originalRelativePath: "Originals/" + filename, originalByteSize: 4,
+            stampedFilename: nil, stampedRelativePath: nil, captureMode: nil, lens: nil,
+            exifOrientation: nil, latitude: nil, longitude: nil, accuracyMeters: nil,
+            imageWidth: 1, imageHeight: 1
+        ))
+        XCTAssertEqual(fixture.appState.materialDraftCaptureCount(for: session), 1)
+    }
+
     private func tearDownFixture(_ fixture: Fixture) {
+        fixture.appState.shutdown()
         fixture.defaults.removePersistentDomain(forName: fixture.suiteName)
         try? FileManager.default.removeItem(at: fixture.root)
     }
@@ -80,9 +125,9 @@ final class Phase2C27FECanonicalOrgPersistenceTests: XCTestCase {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
 
-        let session = try XCTUnwrap(fixture.appState.startSession())
+        let session = try startPersistedSession(fixture)
         let persistedProperty = try XCTUnwrap(try fixture.store.fetchProperties().first { $0.id == fixture.property.id })
-        let metadata = try fixture.store.loadSessionMetadata(propertyID: fixture.property.id, sessionID: session.id)
+        let metadata = try fixture.store.loadSessionMetadataSnapshot(propertyID: fixture.property.id, sessionID: session.id)
 
         XCTAssertEqual(persistedProperty.orgId, fixture.canonicalOrgID)
         XCTAssertEqual(metadata.orgID, fixture.canonicalOrgID)
@@ -93,7 +138,7 @@ final class Phase2C27FECanonicalOrgPersistenceTests: XCTestCase {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
 
-        _ = try fixture.appState.startSession()
+        _ = try XCTUnwrap(fixture.appState.startSession())
 
         let rawProperty = try XCTUnwrap(try rawPersistedProperties(in: fixture.root).first { $0.id == fixture.property.id })
         XCTAssertEqual(rawProperty.orgId, fixture.canonicalOrgID)
@@ -103,14 +148,16 @@ final class Phase2C27FECanonicalOrgPersistenceTests: XCTestCase {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
 
-        let first = try XCTUnwrap(fixture.appState.startSession())
+        let first = try startPersistedSession(fixture)
+        try recordPhoto(in: first, fixture: fixture)
         fixture.appState.clearCurrentSession()
         fixture.appState._debugRefreshPropertiesLocallyForTests()
         fixture.appState.selectProperty(id: fixture.property.id)
+        setStatus(in: fixture.appState, propertyID: fixture.property.id, orgID: fixture.canonicalOrgID, draftID: first.id)
         let reopened = try XCTUnwrap(fixture.appState.startSession())
 
         let rawProperty = try XCTUnwrap(try rawPersistedProperties(in: fixture.root).first { $0.id == fixture.property.id })
-        let metadata = try fixture.store.loadSessionMetadata(propertyID: fixture.property.id, sessionID: reopened.id)
+        let metadata = try fixture.store.loadSessionMetadataSnapshot(propertyID: fixture.property.id, sessionID: reopened.id)
 
         XCTAssertEqual(reopened.id, first.id)
         XCTAssertEqual(rawProperty.orgId, fixture.canonicalOrgID)
@@ -121,8 +168,8 @@ final class Phase2C27FECanonicalOrgPersistenceTests: XCTestCase {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
 
-        let draft = try XCTUnwrap(fixture.appState.startSession())
-        let metadata = try fixture.store.loadSessionMetadata(propertyID: fixture.property.id, sessionID: draft.id)
+        let draft = try startPersistedSession(fixture)
+        let metadata = try fixture.store.loadSessionMetadataSnapshot(propertyID: fixture.property.id, sessionID: draft.id)
         let diagnostics = fixture.appState._debugLocalDiagnosticsForTests().sessionSnapshotUpload
 
         XCTAssertEqual(draft.status, .draft)
@@ -136,7 +183,7 @@ final class Phase2C27FECanonicalOrgPersistenceTests: XCTestCase {
         let fixture = try makeFixture()
         defer { tearDownFixture(fixture) }
 
-        _ = try fixture.appState.startSession()
+        _ = try XCTUnwrap(fixture.appState.startSession())
 
         let organizations = try fixture.store.fetchOrganizations()
         let persistedProperty = try XCTUnwrap(try fixture.store.fetchProperties().first { $0.id == fixture.property.id })

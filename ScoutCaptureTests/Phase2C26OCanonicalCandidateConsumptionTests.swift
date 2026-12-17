@@ -4647,7 +4647,7 @@ final class Phase2C26OCanonicalCandidateConsumptionTests: XCTestCase {
         XCTAssertFalse(activation.allowed)
         XCTAssertEqual(activation.activeSource, .local)
         XCTAssertTrue(activation.blockedReason?.contains("production_canonical_candidate_activation_blocked") == true)
-        XCTAssertTrue(activation.blockedReason?.contains("exact_scope_match_required") == true)
+        XCTAssertTrue(activation.blockedReason?.contains("operator_approval_exact_scope_required") == true)
     }
 
     @MainActor
