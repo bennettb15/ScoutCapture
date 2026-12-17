@@ -9,7 +9,7 @@ This is the complete work list from the earlier 16-item handoff. A short impleme
 - These base commits match the release version/build settings and pre-lock app source. Exact store-binary-to-commit identity has not been independently proved.
 - Each next fix goes on top of the previous checkpoint in these same branches. Do not merge either branch to `main` before Brian directs it. Preserve older branches as references and all phone drafts.
 
-## The original 16 items
+## Checklist in original handoff order
 
 1. **iOS startup/property list — release baseline, regression gate.** The 2.0.5 build 6 startup change addressed Loading / No Properties flashes. Verify it remains stable after later changes, including offline and reconnect behavior; do not redo it without a reproduced defect.
 2. ~~**Residential/Commercial switch — redo on both apps.** Allow switching after photos for future shot lists. Keep earlier photo classifications and report labels. Check that opening/closing camera still works.~~
@@ -24,9 +24,15 @@ This is the complete work list from the earlier 16-item handoff. A short impleme
 11. ~~**Long property names — redo/verify on both apps.** Keep the cloud check visible with a long name in Session View and the camera header; check common text sizes.~~
 12. ~~**Photo orientation — investigate.** Reproduce upside-down upright captures and inspect orientation handling on iOS and Android before changing code.~~
 13. **Guided notes and portal Notes page — implemented on feature branches, live verification pending.** Allow notes on Guided photos; show Guided and Active Issue notes with their photos on a portal Notes page, with add/edit behavior.
-14. **Property briefly disappeared — monitor.** One long-name property vanished from iPhone Session View after the first overview photo and returned after relaunch. Investigate if repeated; collect property/session/network details then.
-15. **Property report improvements — deferred discussion.** Review notes presentation, duplicate angles, and retake/follow-up representation after capture data is stable.
+
+<!-- Original item 14 is now a separate observation. Keep the remaining numbers stable. -->
+
+15. **Property report improvements.** Follow the portal Notes page layout. Give each detail a row with the photo on the left and its notes on the right. Let the row grow for longer notes. Review duplicate angles and how retakes and follow-up photos appear in the report.
 16. ~~**Residential/Commercial plus Move Draft — dedicated regression.** A draft made after switching must transfer both ways with its photos and original labels. This test was explicitly deferred until Move Draft is addressed.~~
+
+## Observation outside the checklist
+
+One long-name property briefly disappeared from iPhone Session View after the first overview photo and returned after relaunch. No action is planned unless it happens again. If it recurs, record the property, session and network conditions.
 
 ## Cross-cutting release checks from the conversation
 
@@ -37,7 +43,7 @@ This is the complete work list from the earlier 16-item handoff. A short impleme
 ## Separate topics, outside this app retackle
 
 - A backup method for uploaded Storage files remains a separate infrastructure decision. Migration rebuilds do not back up customer data or Storage originals.
-- Pilot signup, payments, social materials, and onboarding were discussed separately and are not included in the 16 app/backend items above.
+- Pilot signup, payments, social materials, and onboarding were discussed separately and are outside this checklist.
 
 ## Checkpoint 1 evidence — Residential/Commercial switch
 
