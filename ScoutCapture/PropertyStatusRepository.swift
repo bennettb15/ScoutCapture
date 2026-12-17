@@ -15,6 +15,7 @@ protocol PropertyStatusRepository {
     func occupancies(orgID: UUID) async throws -> [PropertyOccupancySnapshot]
     func entryStatus(propertyID: UUID, sessionID: UUID?, deviceID: String) async throws -> PropertyEntrySnapshot?
     func releaseStaleLock(propertyID: UUID) async throws -> String
+    func discardSavedDraft(propertyID: UUID, sessionID: UUID, deviceID: String) async throws -> PropertyStatusSnapshot
     func releaseLocalDraft(propertyID: UUID, sessionID: UUID, deviceID: String) async throws -> PropertyStatusSnapshot
     func transition(_ operation: PropertyStatusTransition, propertyID: UUID,
         sessionID: UUID?, deviceID: String, reason: String) async throws -> PropertyStatusSnapshot?
@@ -41,6 +42,9 @@ enum CaptureLeaseError: LocalizedError {
 }
 
 extension PropertyStatusRepository {
+    func discardSavedDraft(propertyID: UUID, sessionID: UUID, deviceID: String) async throws -> PropertyStatusSnapshot {
+        throw CaptureLeaseError.unavailable
+    }
     func claimCaptureLease(propertyID: UUID, deviceID: String, deviceLabel: String) async throws -> CaptureLeaseSnapshot {
         throw CaptureLeaseError.unavailable
     }

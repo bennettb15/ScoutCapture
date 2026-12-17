@@ -199,9 +199,10 @@ final class Phase2C14B4SessionRemoteSoftDeleteTests: XCTestCase {
         defer { tearDownFixture(fixture) }
         await prepareRemoteContext(fixture)
         fixture.appState.selectedPropertyID = fixture.propertyID
-        let session = await MainActor.run {
-            fixture.appState.startSession()!
-        }
+        // This exercises deletion of an already-open session. Starting a new
+        // one would require a separate server property-status preflight.
+        let session = try seedSession(fixture, status: .draft)
+        await MainActor.run { fixture.appState.currentSession = session }
         var rpcCount = 0
         await MainActor.run {
             fixture.appState._debugSetSessionSoftDeleteOverridesForTests(

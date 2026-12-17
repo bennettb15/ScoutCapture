@@ -869,6 +869,7 @@ struct SessionHubView: View {
     @State private var showSettingsSheet: Bool = false
     @State private var propertyToArchive: Property? = nil
     @State private var propertyToDelete: Property? = nil
+    @State private var discardTarget: (property: Property, sessionID: UUID)?
     @State private var editContactProperty: Property? = nil
     @State private var manageSessionsProperty: Property? = nil
     @State private var pendingExportPromptSession: Session? = nil
@@ -1261,6 +1262,9 @@ struct SessionHubView: View {
                                     handlePropertyTap(property)
                                 }
                             },
+                            onDiscardDraft: { property, sessionID in
+                                discardTarget = (property, sessionID)
+                            },
                             onManageSessions: { property in
                                 manageSessionsProperty = property
                             },
@@ -1331,24 +1335,7 @@ struct SessionHubView: View {
                     .environmentObject(appState)
             }
             .sheet(item: $pendingExportFile) { file in
-                HubSessionDocumentExportPicker(
-                    fileURL: file.url,
-                    onComplete: { didExport in
-                        print("[DeliverResult] sessionID=\(file.sessionID.uuidString) success=\(didExport)")
-                        if didExport {
-                            _ = appState.markSessionExported(propertyID: file.propertyID, sessionID: file.sessionID)
-                            if let updated = appState.sessions(for: file.propertyID).first(where: { $0.id == file.sessionID }) {
-                                let pending = appState.isPendingDelivery(updated)
-                                let reExportEligible = appState.isReExportEligible(updated)
-                                print("[DeliveryState] sessionID=\(updated.id.uuidString) firstDeliveredAt=\(String(describing: updated.firstDeliveredAt)) reExportExpiresAt=\(String(describing: updated.reExportExpiresAt)) pending=\(pending) reExportEligible=\(reExportEligible)")
-                            }
-                        }
-                        pendingExportFile = nil
-                        isPreparingPendingExport = false
-                        appState.refreshProperties()
-                        appState.triggerBackupForLifecycleEvent()
-                    }
-                )
+                pendingDocumentPicker(file)
             }
             .sheet(isPresented: $showTemporaryMigrationExport) {
                 TemporaryMigrationExportView()
@@ -1530,6 +1517,7 @@ struct SessionHubView: View {
             } message: {
                 Text("This will hide \"\(propertyToArchive?.name ?? "Property")\" from the main list. You can show it again from Archived.")
             }
+            .background { discardConfirmation }
             .alert("Delete Property?", isPresented: Binding(
                 get: { propertyToDelete != nil },
                 set: { if !$0 { propertyToDelete = nil } }
@@ -1956,6 +1944,7 @@ struct SessionHubView: View {
                 title: property.name,
                 subtitle: rowSubtitles[property.id],
                 address: propertyAddressLine(property) ?? property.address,
+                deletionPolicy: appState.captureDeletionPolicy(for: property.id),
                 hasDraft: rowDraftBadges[property.id] == true,
                 hasPendingExport: appState.propertyCardBadgeModel(for: property.id).showPendingExport,
                 isLocked: rowLockBadges[property.id] == true && recoveryLabel == nil &&
@@ -2168,9 +2157,13 @@ struct SessionHubView: View {
                     propertyToArchive = property
                 }
             }
+            if case .discard(let sessionID) = appState.captureDeletionPolicy(for: property.id) {
+                Button("Discard Draft", role: .destructive) { discardTarget = (property, sessionID) }
+            }
             Button("Delete Property", role: .destructive) {
                 requestDeleteProperty(property)
             }
+            .disabled(appState.captureDeletionPolicy(for: property.id) != .deleteProperty || hasDraft || showLock || hasPendingExport)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if hasMapsButton {
@@ -4395,6 +4388,7 @@ struct SessionHubView: View {
     }
 
     private func handlePropertyTap(_ property: Property) {
+        guard appState.discardingDraftID == nil else { return }
         guard !isOpeningProperty else { return }
         guard appState.isNetworkAvailable else {
             showOfflinePropertyEntryAlert = true
@@ -5327,6 +5321,27 @@ struct SessionHubView: View {
         }
     }
 
+    private func pendingDocumentPicker(_ file: PendingExportFile) -> some View {
+        HubSessionDocumentExportPicker(
+            fileURL: file.url,
+            onComplete: { didExport in
+                print("[DeliverResult] sessionID=\(file.sessionID.uuidString) success=\(didExport)")
+                if didExport {
+                    _ = appState.markSessionExported(propertyID: file.propertyID, sessionID: file.sessionID)
+                    if let updated = appState.sessions(for: file.propertyID).first(where: { $0.id == file.sessionID }) {
+                        let pending = appState.isPendingDelivery(updated)
+                        let reExportEligible = appState.isReExportEligible(updated)
+                        print("[DeliveryState] sessionID=\(updated.id.uuidString) firstDeliveredAt=\(String(describing: updated.firstDeliveredAt)) reExportExpiresAt=\(String(describing: updated.reExportExpiresAt)) pending=\(pending) reExportEligible=\(reExportEligible)")
+                    }
+                }
+                pendingExportFile = nil
+                isPreparingPendingExport = false
+                appState.refreshProperties()
+                appState.triggerBackupForLifecycleEvent()
+            }
+        )
+    }
+
     private func beginPendingExport(for property: Property, session: Session) {
         guard !isPreparingPendingExport else { return }
         pendingExportErrorMessage = nil
@@ -5481,6 +5496,21 @@ struct SessionHubView: View {
         return finalURL
     }
 
+    private var discardConfirmation: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .alert("Discard Draft?", isPresented: Binding(
+                get: { discardTarget != nil },
+                set: { if !$0 { discardTarget = nil } }
+            ), presenting: discardTarget) { target in
+                Button("Discard Draft", role: .destructive) {
+                    Task { await appState.discardSavedCaptureDraft(propertyID: target.property.id, sessionID: target.sessionID) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { target in
+                Text("Discard the unfinished session for \(target.property.name)? Its draft photos will be removed. The property and previous reports will stay. This cannot be undone.")
+            }
+    }
+
     private func requestDeleteProperty(_ property: Property) {
         propertyToDelete = property
     }
@@ -5528,6 +5558,7 @@ private struct PropertyListTableRowModel: Identifiable {
     let title: String
     let subtitle: String?
     let address: String?
+    let deletionPolicy: CaptureDeletionPolicy
     let hasDraft: Bool
     let hasPendingExport: Bool
     let isLocked: Bool
@@ -5554,6 +5585,7 @@ extension PropertyListTableRowModel: Equatable {
             lhs.title == rhs.title &&
             lhs.subtitle == rhs.subtitle &&
             lhs.address == rhs.address &&
+            lhs.deletionPolicy == rhs.deletionPolicy &&
             lhs.hasDraft == rhs.hasDraft &&
             lhs.hasPendingExport == rhs.hasPendingExport &&
             lhs.isLocked == rhs.isLocked &&
@@ -5574,6 +5606,7 @@ extension PropertyListTableRowModel: Equatable {
 private struct PropertyListTableView: UIViewRepresentable {
     let sections: [PropertyListTableSection]
     let onTap: (Property) -> Void
+    let onDiscardDraft: (Property, UUID) -> Void
     let onManageSessions: (Property) -> Void
     let onEditContact: (Property) -> Void
     let onArchiveToggle: (Property) -> Void
@@ -5587,6 +5620,7 @@ private struct PropertyListTableView: UIViewRepresentable {
         Coordinator(
             sections: sections,
             onTap: onTap,
+            onDiscardDraft: onDiscardDraft,
             onManageSessions: onManageSessions,
             onEditContact: onEditContact,
             onArchiveToggle: onArchiveToggle,
@@ -5616,6 +5650,7 @@ private struct PropertyListTableView: UIViewRepresentable {
 
     func updateUIView(_ tableView: UITableView, context: Context) {
         context.coordinator.onTap = onTap
+        context.coordinator.onDiscardDraft = onDiscardDraft
         context.coordinator.onManageSessions = onManageSessions
         context.coordinator.onEditContact = onEditContact
         context.coordinator.onArchiveToggle = onArchiveToggle
@@ -5663,6 +5698,7 @@ private struct PropertyListTableView: UIViewRepresentable {
     final class Coordinator: NSObject, UITableViewDataSource, UITableViewDelegate {
         var sections: [PropertyListTableSection]
         var onTap: (Property) -> Void
+        var onDiscardDraft: (Property, UUID) -> Void
         var onManageSessions: (Property) -> Void
         var onEditContact: (Property) -> Void
         var onArchiveToggle: (Property) -> Void
@@ -5675,6 +5711,7 @@ private struct PropertyListTableView: UIViewRepresentable {
         init(
             sections: [PropertyListTableSection],
             onTap: @escaping (Property) -> Void,
+            onDiscardDraft: @escaping (Property, UUID) -> Void,
             onManageSessions: @escaping (Property) -> Void,
             onEditContact: @escaping (Property) -> Void,
             onArchiveToggle: @escaping (Property) -> Void,
@@ -5686,6 +5723,7 @@ private struct PropertyListTableView: UIViewRepresentable {
         ) {
             self.sections = sections
             self.onTap = onTap
+            self.onDiscardDraft = onDiscardDraft
             self.onManageSessions = onManageSessions
             self.onEditContact = onEditContact
             self.onArchiveToggle = onArchiveToggle
@@ -5826,7 +5864,18 @@ private struct PropertyListTableView: UIViewRepresentable {
                 if row.canRetryUpload {
                     menuItems.append(retryUpload)
                 }
-                menuItems.append(contentsOf: [archive, delete])
+                menuItems.append(archive)
+                if case .discard(let sessionID) = row.deletionPolicy {
+                    menuItems.append(UIAction(title: "Discard Draft", image: UIImage(systemName: "trash"),
+                                              attributes: .destructive) { _ in
+                        self.onDiscardDraft(property, sessionID)
+                    })
+                }
+                if row.deletionPolicy != .deleteProperty || row.hasDraft || row.isLocked ||
+                    row.hasPendingExport || row.uploadProgressLabel != nil || row.draftRecoveryLabel != nil {
+                    delete.attributes.insert(.disabled)
+                }
+                menuItems.append(delete)
                 return UIMenu(children: menuItems)
             }
         }

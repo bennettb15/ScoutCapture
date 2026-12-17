@@ -4452,6 +4452,7 @@ final class AppState: ObservableObject {
     @Published private var propertySessionOccupancyByPropertyID: [UUID: PropertySessionOccupancyState] = [:]
     @Published private(set) var restoringDraftPropertyIDs: Set<UUID> = []
     @Published private(set) var claimedDraftAwaitingStatusPropertyIDs: Set<UUID> = []
+    @Published private(set) var discardingDraftID: UUID?
     private var draftRecoveryTasksByPropertyID: [UUID: Task<Bool, Never>] = [:]
     @Published private(set) var propertyStatusByPropertyID: [UUID: PropertyStatusRecord] = [:] {
         didSet {
@@ -34995,11 +34996,10 @@ final class AppState: ObservableObject {
     private func sessionDeletePreflightLockIsOwnedByCurrentActor(
         _ record: RemoteSessionDeletePreflightRecord
     ) -> Bool {
-        if let lockedByUserID = record.lockedByUserID,
-           lockedByUserID == authenticatedSupabaseUser?.id {
-            return true
-        }
-        return normalizedSupabaseText(record.lockedByDeviceID) == currentDeviceIdentifier()
+        // Another phone using the same login must never have its lock cleared.
+        guard let device = normalizedSupabaseText(record.lockedByDeviceID),
+              device == currentDeviceIdentifier() else { return false }
+        return record.lockedByUserID == nil || record.lockedByUserID == authenticatedSupabaseUser?.id
     }
 
     private func sessionDeletePreflightLockIsStale(
@@ -54822,9 +54822,86 @@ final class AppState: ObservableObject {
         }
     }
 
+    @MainActor
+    func captureDeletionPolicy(for propertyID: UUID) -> CaptureDeletionPolicy {
+        let summary = fastRuntimeDraftsByPropertyID[propertyID]
+        let status = propertyStatusByPropertyID[propertyID]
+        let busy = currentSession?.propertyID == propertyID || discardingDraftID != nil ||
+            restoringDraftPropertyIDs.contains(propertyID) || claimedDraftAwaitingStatusPropertyIDs.contains(propertyID) ||
+            fastRuntimeDraftStatusPublishingPropertyIDs.contains(propertyID) ||
+            hasPendingFastRuntimeOriginalUpload(propertyID: propertyID)
+        return CaptureDeletionPolicy.resolve(
+            status: status, local: summary, orgID: activeOrganizationID,
+            userID: authenticatedSupabaseUser?.id, deviceID: currentDeviceIdentifier(), busy: busy
+        )
+    }
+
+    @MainActor
+    func discardSavedCaptureDraft(propertyID: UUID, sessionID: UUID) async {
+        guard isNetworkAvailable, let repository = propertyStatusRepository else {
+            hubTransientStatusMessage = "Connect to discard this draft."
+            return
+        }
+        guard captureDeletionPolicy(for: propertyID) == .discard(sessionID),
+              let draft = fastRuntimeDraftResumeState(for: propertyID), draft.canResume,
+              let context = draft.context, context.sessionID == sessionID, context.propertyID == propertyID,
+              let summary = draft.summary, let root = draft.storageRoot,
+              let draftsRoot = try? Self.fastRuntimeDraftsRootURL(),
+              !activeFastRuntimeCompletionUploadSessionIDs.contains(sessionID),
+              !inFlightDraftCheckpointSessionIDs.contains(sessionID) else {
+            hubTransientStatusMessage = "Draft unavailable or still syncing. Refresh and try again."
+            return
+        }
+        discardingDraftID = sessionID
+        defer { discardingDraftID = nil }
+        let device = currentDeviceIdentifier()
+        let result: PropertyStatusRecord
+        do {
+            result = try await repository.discardSavedDraft(propertyID: propertyID, sessionID: sessionID, deviceID: device)
+        } catch {
+            hubTransientStatusMessage = "Could not confirm discard. Your local photos were kept. Refresh and try again."
+            return
+        }
+        guard result.propertyID == propertyID, result.orgID == context.orgID,
+              result.status == .idle || result.status == .exported,
+              result.draftSessionID == nil, result.pendingExportSessionID == nil,
+              result.activeSessionID == nil, activeOrganizationID == context.orgID,
+              authenticatedSupabaseUser?.id == context.ownerUserID,
+              fastRuntimeDraftsByPropertyID[propertyID] == summary,
+              currentSession?.propertyID != propertyID else {
+            hubTransientStatusMessage = "Draft changed. Refresh to check the current status."
+            return
+        }
+        draftCheckpointTasksBySessionID.removeValue(forKey: sessionID)?.cancel()
+        pendingDraftCheckpointSessionIDs.remove(sessionID)
+        var remaining = fastRuntimeDraftsByPropertyID
+        remaining.removeValue(forKey: propertyID)
+        let tempRoot = Self.fastRuntimePrototypeTempRootURL()
+        let tempSession = tempRoot.appendingPathComponent(propertyID.uuidString)
+            .appendingPathComponent(sessionID.uuidString)
+        // The cleaner validates both IDs and refuses paths outside the draft and temp roots.
+        _ = fastRuntimeDraftStorageCleaner.removeCompletionRoots(storageRoot: tempSession, summary: summary,
+            context: context, draftsRoot: draftsRoot, tempRoot: tempRoot)
+        let removed = !fastRuntimeDraftStorageCleaner.exists(at: root) &&
+            !fastRuntimeDraftStorageCleaner.exists(at: tempSession)
+        let saved = (try? fastRuntimeDraftIndexStore.save(Array(remaining.values))) != nil
+        fastRuntimeDraftsByPropertyID = remaining
+        if let local = (try? sessionCatalogReader.fetchSessionsIndexOnly(propertyID: propertyID))?
+            .first(where: { $0.id == sessionID && $0.status == .draft }) {
+            applyRemoteSoftDeletedSessionLocally(local, deletedAt: Date())
+        }
+        _ = updateLocalPropertyStatusCacheAfterRelease(result, propertyID: propertyID,
+            deviceID: device, reason: "capture_draft_discarded")
+        hubTransientStatusMessage = removed && saved ? "Draft discarded." :
+            "Draft discarded in the cloud. Some local files could not be cleaned up."
+    }
+
     private func performRemoteSoftDeleteProperty(id: UUID) async throws {
         guard currentSession?.propertyID != id else {
             throw PropertySoftDeleteError.activeSession
+        }
+        guard captureDeletionPolicy(for: id) == .deleteProperty else {
+            throw PropertySoftDeleteError.remoteOccupancy
         }
         guard canAccessProperty(id),
               let existing = allProperties.first(where: { $0.id == id }) ?? properties.first(where: { $0.id == id }) else {
@@ -54884,28 +54961,12 @@ final class AppState: ObservableObject {
             occupiedByDeviceID: normalizedSupabaseText(occupancy?.occupiedByDeviceID),
             occupiedAt: occupancy?.occupiedAt.flatMap(parseSupabaseDateString)
         )
+        // Deleting is never permission to release an open camera.
         if propertySessionOccupancyIsActive(occupancy) {
-            let didReleaseOwnedOccupancy = await releasePropertySessionOccupancyIfOwned(
-                propertyID: propertyID,
-                ownershipState: PropertySessionOccupancyState(
-                    occupiedByUserID: occupancy?.occupiedByUserID,
-                    occupiedByDeviceID: normalizedSupabaseText(occupancy?.occupiedByDeviceID),
-                    occupiedAt: occupancy?.occupiedAt.flatMap(parseSupabaseDateString)
-                )
+            return PropertyDeletePreflightSnapshot(
+                occupancyCount: 1, lockCount: 0,
+                isBlocked: true, blockedReason: "occupancy"
             )
-            if didReleaseOwnedOccupancy {
-                print(
-                    "[PropertySoftDelete] event=released_owned_occupancy_before_delete " +
-                    "propertyID=\(propertyID.uuidString)"
-                )
-            } else {
-                return PropertyDeletePreflightSnapshot(
-                    occupancyCount: 1,
-                    lockCount: 0,
-                    isBlocked: true,
-                    blockedReason: "occupancy"
-                )
-            }
         } else if occupancy != nil {
             setPropertySessionOccupancyState(
                 propertyID: propertyID,
@@ -55108,31 +55169,12 @@ final class AppState: ObservableObject {
             occupiedByDeviceID: normalizedSupabaseText(occupancy?.occupiedByDeviceID),
             occupiedAt: occupancy?.occupiedAt.flatMap(parseSupabaseDateString)
         )
+        // Deleting is never permission to release an open camera.
         if propertySessionOccupancyIsActive(occupancy) {
-            let didReleaseOwnedOccupancy = await releasePropertySessionOccupancyIfOwned(
-                propertyID: propertyID,
-                sessionID: sessionID,
-                ownershipState: PropertySessionOccupancyState(
-                    occupiedByUserID: occupancy?.occupiedByUserID,
-                    occupiedByDeviceID: normalizedSupabaseText(occupancy?.occupiedByDeviceID),
-                    occupiedAt: occupancy?.occupiedAt.flatMap(parseSupabaseDateString)
-                )
+            return SessionDeletePreflightSnapshot(
+                deletedAt: sessionRecord.deletedAt, occupancyCount: 1, lockCount: 0,
+                isBlocked: true, blockedReason: "occupancy"
             )
-            if didReleaseOwnedOccupancy {
-                print(
-                    "[SessionSoftDelete] event=released_owned_occupancy_before_delete " +
-                    "propertyID=\(propertyID.uuidString) " +
-                    "sessionID=\(sessionID.uuidString)"
-                )
-            } else {
-                return SessionDeletePreflightSnapshot(
-                    deletedAt: sessionRecord.deletedAt,
-                    occupancyCount: 1,
-                    lockCount: sessionDeletePreflightLockFieldsPresent(sessionRecord) ? 1 : 0,
-                    isBlocked: true,
-                    blockedReason: "property_occupancy"
-                )
-            }
         } else if occupancy != nil {
             setPropertySessionOccupancyState(
                 propertyID: propertyID,

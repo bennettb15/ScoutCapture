@@ -188,6 +188,13 @@ struct SupabasePropertyStatusRepository: PropertyStatusRepository {
             .execute().value as String
     }
 
+    func discardSavedDraft(propertyID: UUID, sessionID: UUID, deviceID: String) async throws -> PropertyStatusSnapshot {
+        let params = LocalDraftReleaseRPCPayload(targetPropertyID: propertyID,
+            targetSessionID: sessionID, targetDeviceID: deviceID)
+        return try await (try client.rpc("discard_saved_capture_draft", params: params))
+            .execute().value as PropertyStatusSnapshot
+    }
+
     func releaseLocalDraft(propertyID: UUID, sessionID: UUID, deviceID: String) async throws -> PropertyStatusSnapshot {
         let params = LocalDraftReleaseRPCPayload(targetPropertyID: propertyID,
             targetSessionID: sessionID, targetDeviceID: deviceID)
