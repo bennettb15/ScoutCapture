@@ -1,7 +1,44 @@
 import XCTest
+import SwiftUI
 @testable import ScoutCapture
 
 final class GuidedSkipEditorTests: XCTestCase {
+    @MainActor
+    func testGuidedActionsFitCompactRows() throws {
+        let sessionID = UUID()
+        let cache = AssetImageCache()
+        for width: CGFloat in [296, 369, 416] {
+            let rows = VStack(spacing: 10) {
+                ForEach(0..<3) { index in
+                    GuidedChecklistRow(
+                        guidedShot: GuidedShot(title: "North overview", building: "B1",
+                            targetElevation: "North", detailType: "Overview", angleIndex: 1,
+                            skipReason: index == 1 ? .obstructed : nil, skipSessionID: sessionID),
+                        resolvedThumbnailPath: nil, referencePath: nil, currentSessionID: sessionID,
+                        isBaselineSession: false, allowReferenceFallback: true,
+                        isCapturedInCurrentSession: index == 2, uploadState: nil,
+                        canRetire: true, isInteractionEnabled: true, onTapRow: {},
+                        refreshToken: sessionID, cache: cache,
+                        thumbnailAvailabilityRequester: NoopCameraThumbnailAvailabilityRequester(),
+                        noteCount: index, onNote: {}, onTapSkip: {}, onTapRetake: {},
+                        onTapUndoSkip: {}, onTapViewReferenceImage: {}, onTapViewCapturedImage: {},
+                        onTapRetire: {}, onTapReclassify: {}, compactContextAngle: true)
+                }
+            }
+            .background(Color(white: 0.14))
+            .environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: rows)
+            renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.uiImage)
+            XCTAssertEqual(image.size.width, width, accuracy: 1)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Guided actions at \(Int(width)) points"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     private enum StoreFailure: Error { case failed }
 
     private final class FakeRepository: GuidedShotRepository {

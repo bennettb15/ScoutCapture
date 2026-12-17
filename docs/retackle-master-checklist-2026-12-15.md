@@ -196,7 +196,7 @@ Keep this order. A source change or successful build does not check off a phone 
 
 All three local branches are named `codex/guided-notes`. The iOS branch starts at `93b404a` (2.0.6 build 1), Android at `ca3582f` (2.0.6 build 15), and the website at `c5b9952`. The Android checkpoint is `dee80ce` and the portal checkpoint is `acbbde0`.
 
-- The Guided row uses the Active Issue Notes button and count. Skip and Undo Skip remain visible below the details. A note belongs to the displayed photo. A new capture or retake gets its own notes. Both apps keep unsent writes in the local note queue and read synced notes from the server.
+- The Guided row uses the Active Issue Notes button and count. Skip and Undo Skip sit immediately left of the Notes button on the right. Narrow rows shorten Undo Skip to Undo. A note belongs to the displayed photo. A new capture or retake gets its own notes. Both apps keep unsent writes in the local note queue and read synced notes from the server.
 - The portal Notes page lists visible Guided photos from ready reports and unresolved Active Issues, including pending review. It supports adding a first note and editing permitted notes. Guided notes use the new `202612170001_guided_photo_notes.sql` migration in this repository. The shared database has not been changed.
 - Local checks passed for 52 iOS simulator tests, 114 Android tests, both app builds, the portal build, note API tests, browser interactions with fixtures and a disposable PostgreSQL migration test with simulated access rules. Four existing tenant-comparison tests also failed on the original website commit. Their fixtures use renderer v2 while the code requires v4.
 

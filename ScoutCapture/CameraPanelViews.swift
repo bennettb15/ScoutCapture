@@ -1763,11 +1763,28 @@ struct GuidedChecklistRow: View {
     }
 
     private var rowContent: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             thumbnailView
                 .onTapGesture { selectPendingPhoto() }
-            textView
-            Spacer(minLength: 0)
+            if isInteractionEnabled && !isBaselineSession && status != .captured {
+                if status == .skipped {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            textView.frame(minWidth: 112, idealWidth: 112, maxWidth: .infinity)
+                            skipButton("Undo Skip")
+                        }
+                        HStack(spacing: 8) {
+                            textView
+                            skipButton("Undo").accessibilityLabel("Undo Skip")
+                        }
+                    }
+                } else {
+                    textView
+                    skipButton("Skip")
+                }
+            } else {
+                textView
+            }
             if let onNote, isInteractionEnabled {
                 PhotoNotesButton(portalNoteCount: noteCount, label: "Guided photo notes", onTapPortalNotes: onNote)
             }
@@ -1828,48 +1845,50 @@ struct GuidedChecklistRow: View {
         }
     }
 
+    private func skipButton(_ title: String) -> some View {
+        Button(action: status == .skipped ? onTapUndoSkip : onTapSkip) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Color(red: 0.40, green: 0.73, blue: 1))
+                .padding(.horizontal, 8)
+                .frame(minWidth: 44, minHeight: 32)
+                .background(Color.blue.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
     private func selectPendingPhoto() {
         if isInteractionEnabled && status == .pending { onTapRow() }
     }
 
     private var textView: some View {
         VStack(alignment: .leading, spacing: 4) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(primaryContextLabel)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundColor(status == .captured ? .white : .primary)
-                    .lineLimit(1)
+            Text(primaryContextLabel)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(status == .captured ? .white : .primary)
+                .lineLimit(2)
 
-                if !compactContextAngle {
-                    Text(angleLabel)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.white.opacity(0.86))
-                }
-
-                HStack(spacing: 6) {
-                    Text(statusLabel)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(statusColor)
-                    if status == .captured {
-                        PhotoUploadStatusBadge(state: uploadState)
-                    }
-                }
+            if !compactContextAngle {
+                Text(angleLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.white.opacity(0.86))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { selectPendingPhoto() }
 
-            if isInteractionEnabled && !isBaselineSession && status != .captured {
-                Button(action: status == .skipped ? onTapUndoSkip : onTapSkip) {
-                    Text(status == .skipped ? "Undo Skip" : "Skip")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.blue)
-                        .frame(minWidth: 44, minHeight: 28, alignment: .leading)
-                        .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                Text(statusLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(statusColor)
+                if status == .captured {
+                    PhotoUploadStatusBadge(state: uploadState)
                 }
-                .buttonStyle(.plain)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { selectPendingPhoto() }
     }
 
     private func loadThumbnailIfNeeded() {
