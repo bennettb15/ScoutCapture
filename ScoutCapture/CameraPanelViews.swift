@@ -1766,24 +1766,9 @@ struct GuidedChecklistRow: View {
         HStack(spacing: 8) {
             thumbnailView
                 .onTapGesture { selectPendingPhoto() }
+            textView
             if isInteractionEnabled && !isBaselineSession && status != .captured {
-                if status == .skipped {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
-                            textView.frame(minWidth: 112, idealWidth: 112, maxWidth: .infinity)
-                            skipButton("Undo Skip")
-                        }
-                        HStack(spacing: 8) {
-                            textView
-                            skipButton("Undo").accessibilityLabel("Undo Skip")
-                        }
-                    }
-                } else {
-                    textView
-                    skipButton("Skip")
-                }
-            } else {
-                textView
+                skipButton
             }
             if let onNote, isInteractionEnabled {
                 PhotoNotesButton(portalNoteCount: noteCount, label: "Guided photo notes", onTapPortalNotes: onNote)
@@ -1845,9 +1830,9 @@ struct GuidedChecklistRow: View {
         }
     }
 
-    private func skipButton(_ title: String) -> some View {
+    private var skipButton: some View {
         Button(action: status == .skipped ? onTapUndoSkip : onTapSkip) {
-            Text(title)
+            Text(status == .skipped ? "Undo" : "Skip")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(Color(red: 0.40, green: 0.73, blue: 1))
                 .padding(.horizontal, 8)
@@ -1856,6 +1841,7 @@ struct GuidedChecklistRow: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
+        .accessibilityLabel(status == .skipped ? "Undo Skip" : "Skip")
         .buttonStyle(.plain)
         .fixedSize()
     }
