@@ -5471,6 +5471,7 @@ final class AppState: ObservableObject {
     private var lastSupabaseMediaBackfillTriggerReason: String?
     private var isSyncDeltaPullInFlight: Bool = false
     private var isOfflineReplayInFlight: Bool = false
+    @MainActor private var deferredNoteReplay: String?
     private var isSessionSnapshotUploadRetryInFlight: Bool = false
     private var sessionArchiveSnapshotSchedulingKeys: Set<String> = []
     private var sessionCoordinationStateBySessionID: [UUID: SessionCoordinationState] = [:]
@@ -6498,6 +6499,9 @@ final class AppState: ObservableObject {
                     waiters.forEach { $0.resume() }
                 }
                 if isAvailable && !wasAvailable {
+                    Task { @MainActor [weak self] in
+                        await self?.retryPendingNotes(source: OfflineReplaySelectionPolicy.noteReconnectSource)
+                    }
                     self.scheduleAutomaticFastRuntimeCompletionRecoveryAfterReconnect()
                     self.scheduleAllDraftCheckpoints()
                 }
@@ -9040,6 +9044,8 @@ final class AppState: ObservableObject {
             }
             draftCheckpointFingerprintStore.save(fingerprint, sessionID: sessionID)
             draftCheckpointRetryCountBySessionID.removeValue(forKey: sessionID)
+            // Notes for a new capture need its server shot row before they can sync.
+            await retryPendingNotes(source: "app_issue_note_checkpoint")
             print("[DraftCheckpoint] result=uploaded sessionID=\(sessionID.uuidString) snapshotID=\(result.snapshotID?.uuidString ?? "nil")")
         } catch {
             let attempts = (draftCheckpointRetryCountBySessionID[sessionID] ?? 0) + 1
@@ -10023,7 +10029,13 @@ final class AppState: ObservableObject {
         }
 
         let startedAt = Date()
-        defer { endOfflineReplayRun() }
+        defer {
+            endOfflineReplayRun()
+            if let retry = deferredNoteReplay {
+                deferredNoteReplay = nil
+                Task { @MainActor [weak self] in await self?.retryPendingNotes(source: retry) }
+            }
+        }
 
         var normalizedInFlightCount = 0
         do {
@@ -51278,6 +51290,21 @@ final class AppState: ObservableObject {
         return "Originals/\(shotID.uuidString).jpg"
     }
 
+    @MainActor
+    func retryPendingNotes(source: String) async {
+        guard isNetworkAvailable, hasPendingAppIssueNotes() else { return }
+        // A request started offline may still be unwinding when the path changes.
+        // Coalesce wakeups and let that writer finish before retrying the same ID.
+        if offlineReplayStateQueue.sync(execute: { isOfflineReplayInFlight }) {
+            if deferredNoteReplay != OfflineReplaySelectionPolicy.noteReconnectSource {
+                deferredNoteReplay = source
+            }
+            return
+        }
+        _ = await performOfflineReplay(source: source)
+    }
+
+    @MainActor
     private func hasPendingAppIssueNotes() -> Bool {
         guard let organizationID = activeOrganizationID else { return false }
         return ((try? offlineMutationQueueStore.fetchQueuedMutations()) ?? []).contains {
@@ -51343,7 +51370,7 @@ final class AppState: ObservableObject {
         try offlineMutationQueueStore.appendQueuedMutation(queued)
         refreshOfflineQueueDiagnostics()
         Task { [weak self] in
-            _ = await self?.performOfflineReplay(source: "app_issue_note_created")
+            await self?.retryPendingNotes(source: "app_issue_note_created")
         }
         return PortalPunchlistNote(
             id: payload.id.uuidString,

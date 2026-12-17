@@ -74,6 +74,25 @@ final class OfflineReplaySelectionPolicyTests: XCTestCase {
         XCTAssertEqual(result.replayable.map(\.id), [note.id])
     }
 
+    func testReconnectImmediatelyRetriesOnlyUnsentNotesEvenDuringBackoff() {
+        var failed = mutation(id: "00000000-0000-0000-0000-000000000001",
+                              operation: "add_issue_note", status: .failed)
+        failed.entityType = "guided_photo_notes"
+        failed.nextAttemptAt = now.addingTimeInterval(30)
+        let completed = mutation(id: "00000000-0000-0000-0000-000000000002",
+                                 operation: "add_issue_note", status: .completed)
+        let other = mutation(id: "00000000-0000-0000-0000-000000000003")
+        let queue = [completed, failed, other]
+        let normal = OfflineReplaySelectionPolicy.select(queue, source: "app_issue_note_guided_open",
+                                                        now: now, automaticLaunchAttemptLimit: 5)
+        XCTAssertTrue(normal.replayable.isEmpty)
+        let reconnect = OfflineReplaySelectionPolicy.select(
+            queue, source: OfflineReplaySelectionPolicy.noteReconnectSource,
+            now: now, automaticLaunchAttemptLimit: 5
+        )
+        XCTAssertEqual(reconnect.replayable, [failed])
+    }
+
     func testRetryIntervalsMatchSavedQueueSchedule() {
         XCTAssertEqual((-1...5).map { OfflineReplaySelectionPolicy.backoffInterval(forAttemptCount: $0) },
                        [0, 0, 30, 120, 600, 1800, 1800])

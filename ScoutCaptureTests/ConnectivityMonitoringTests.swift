@@ -1,7 +1,7 @@
 import XCTest
 @testable import ScoutCapture
 
-private final class FakeConnectivityMonitor: ConnectivityMonitoring {
+final class FakeConnectivityMonitor: ConnectivityMonitoring {
     private var onChange: (@Sendable (Bool) -> Void)?
     private(set) var started = false
     private(set) var cancelled = false

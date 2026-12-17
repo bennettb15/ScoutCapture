@@ -1,6 +1,8 @@
 import Foundation
 
 struct OfflineReplaySelectionPolicy {
+    static let noteReconnectSource = "app_issue_note_reconnect"
+
     struct Selection {
         let replayable: [OfflineQueuedMutation]
         let eligibleCount: Int
@@ -24,6 +26,7 @@ struct OfflineReplaySelectionPolicy {
                 return false
             }
             if mutation.status == .failed,
+               source != noteReconnectSource,
                let nextAttemptAt = mutation.nextAttemptAt,
                now < nextAttemptAt {
                 skippedBackoffCount += 1

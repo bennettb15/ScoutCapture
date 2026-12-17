@@ -45,6 +45,10 @@ struct GuidedNotesService {
     let propertyID: UUID
     let sessionID: UUID
 
+    func retryPendingNotes() async {
+        await appState.retryPendingNotes(source: "app_issue_note_guided_open")
+    }
+
     func load(_ ids: Set<UUID>) async -> [UUID: [PortalPunchlistNote]] {
         await appState.guidedPhotoNotes(propertyID: propertyID, shotIDs: ids)
     }

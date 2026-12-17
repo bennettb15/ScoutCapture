@@ -877,7 +877,10 @@ struct GuidedChecklistOverlay: View {
                     }
                     }
                 }
-                .task(id: guidedShots.map(\.noteShotID)) { await refreshNoteCounts() }
+                .task(id: guidedShots.map(\.noteShotID)) {
+                    await guidedNotes?.retryPendingNotes()
+                    await refreshNoteCounts()
+                }
                 .onChange(of: noteRevision) { _, _ in Task { await refreshNoteCounts() } }
                 .sheet(item: $notesTarget) { target in
                     if let guidedNotes {
@@ -2686,17 +2689,15 @@ struct ActiveIssuesSheet: View {
 
                                         Spacer(minLength: 0)
 
-                                        if note.isAppNote {
-                                            if note.isPendingUpload {
-                                                Text("Saved on device · Pending cloud")
-                                                    .font(.system(size: 11, weight: .medium))
-                                                    .foregroundColor(.orange)
-                                            } else {
-                                                Image(systemName: "checkmark.icloud.fill")
-                                                    .font(.system(size: 18, weight: .medium))
-                                                    .foregroundColor(.blue)
-                                                    .accessibilityLabel("Uploaded")
-                                            }
+                                        if note.isPendingUpload {
+                                            Text("Saved on device · Pending cloud")
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundColor(.orange)
+                                        } else {
+                                            Image(systemName: "checkmark.icloud.fill")
+                                                .font(.system(size: 18, weight: .medium))
+                                                .foregroundColor(.blue)
+                                                .accessibilityLabel("Synced")
                                         }
 
                                         if let createdAt = note.createdAt {

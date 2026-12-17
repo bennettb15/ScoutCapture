@@ -32,6 +32,51 @@ private final class FakeIssueWriteRepository: IssueWriteRepository {
 
 @MainActor
 final class IssueWriteRepositoryTests: XCTestCase {
+    func testGuidedNoteSavedOfflineReplaysOnceOnReconnectWithoutForegrounding() async throws {
+        let suite = "GuidedReconnect-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        defaults.set(true, forKey: "supabase_enabled")
+        defaults.set(true, forKey: "shadow_write_enabled")
+        let store = LocalStore(testStorageRootURL: root)
+        let org = UUID(), author = UUID(), shot = UUID()
+        _ = try store.createOrganization(Organization(id: org, name: "Test"))
+        let property = try store.createProperty(Property(orgId: org, name: "Test property"))
+        let monitor = FakeConnectivityMonitor()
+        let writer = FakeIssueWriteRepository()
+        let app = AppState(localStore: store, userDefaults: defaults, connectivityMonitor: monitor,
+                           environment: [:], issueWriteRepository: writer, disableCloudBackupForTests: true)
+        defer { app.shutdown() }
+        monitor.emit(false)
+        for _ in 0..<100 where app.isNetworkAvailable { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(app.isNetworkAvailable)
+        app._debugSetOrganizationContextForTests(
+            memberships: [ActiveOrganizationMembership(id: org, name: "Test", role: "owner")],
+            activeOrganizationID: org, ready: true
+        )
+        app._debugSetOfflineReplayEnvironmentForTests(activeOrganizationID: org, clientConfigured: true,
+                                                      authenticatedUserID: author)
+        app.properties = [property]
+        let note = try app.enqueueNote("Check seal", propertyID: property.id, sessionID: UUID(),
+                                       targetID: shot, guidedPhoto: true)
+        await Task.yield()
+        XCTAssertTrue(writer.notes.isEmpty)
+        XCTAssertEqual(try store.fetchQueuedMutations().first?.status, .pending)
+        monitor.emit(true)
+        for _ in 0..<100 where writer.notes.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(writer.notes.count, 1)
+        await app.retryPendingNotes(source: "app_issue_note_guided_open")
+        XCTAssertEqual(writer.notes.map(\.id), [note.sourceActivityID])
+        XCTAssertEqual(writer.notes.first?.issueID, shot)
+        XCTAssertEqual(writer.notes.first?.createdBy, author)
+        XCTAssertEqual(try store.fetchQueuedMutations().first?.status, .completed)
+    }
+
     func testQueuedNoteUsesInjectedWriterWithStableIdentityOffline() async throws {
         let writer = FakeIssueWriteRepository()
         let suite = "IssueWriteRepositoryTests-\(UUID().uuidString)"
