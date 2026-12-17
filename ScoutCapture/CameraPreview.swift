@@ -312,7 +312,6 @@ final class CameraManager: NSObject, ObservableObject {
     private var previewRestartAttempt = 0
     private var previewRestartGeneration: UInt64 = 0
     private var videoDevice: AVCaptureDevice?
-    private var photoRotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var defaultFormatByDeviceID: [String: AVCaptureDevice.Format] = [:]
     private let photoOutput = AVCapturePhotoOutput()
 
@@ -586,11 +585,10 @@ final class CameraManager: NSObject, ObservableObject {
                 return
             }
 
-            // Use the active camera's gravity-based rotation. UIDevice.orientation can be
-            // stale at shutter time, especially while the phone is held upright or flat.
+            // The app and preview stay portrait even when the device tilts. Keep the
+            // saved photo aligned with that preview rather than rotating it from gravity.
             if let conn = self.photoOutput.connection(with: .video) {
-                let angle = self.photoRotationCoordinator?.videoRotationAngleForHorizonLevelCapture
-                    ?? (self.currentPosition == .front ? 0 : 90)
+                let angle: CGFloat = self.currentPosition == .front ? 0 : 90
                 if conn.isVideoRotationAngleSupported(angle) {
                     conn.videoRotationAngle = angle
                 }
@@ -942,7 +940,6 @@ final class CameraManager: NSObject, ObservableObject {
             return
         }
         videoDevice = device
-        photoRotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         configureDefaultContinuousFocus(on: device)
         DispatchQueue.main.async {
             self.hdSupported = self.deviceSupportsHDCapture(device, position: self.currentPosition)
@@ -1005,7 +1002,6 @@ final class CameraManager: NSObject, ObservableObject {
             return
         }
         videoDevice = device
-        photoRotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         configureDefaultContinuousFocus(on: device)
         DispatchQueue.main.async {
             self.hdSupported = self.deviceSupportsHDCapture(device, position: self.currentPosition)
@@ -1516,7 +1512,6 @@ final class CameraManager: NSObject, ObservableObject {
 
             // Update the active device reference.
             videoDevice = device
-            photoRotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
             rememberDefaultFormatIfNeeded(for: device)
             configureDefaultContinuousFocus(on: device)
             // When HD is enabled on the back camera, force the device into the format

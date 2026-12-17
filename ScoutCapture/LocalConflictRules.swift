@@ -118,6 +118,42 @@ enum LocalConflictRules {
         return applyResolvedGuidedPrecedence(mergedByID)
     }
 
+    /// A transferred retake can arrive under both the original checklist ID
+    /// and the predecessor photo ID. They are one completed task when they
+    /// point to the same current photo and the same angle. Keep the stable
+    /// checklist ID; leave pending and retired tasks untouched.
+    static func collapseDuplicateCapturedGuidedRows(
+        _ guidedShots: [GuidedShot], shots: [ShotMetadata]
+    ) -> [GuidedShot] {
+        let supersededIDByShotID = shots.reduce(into: [UUID: UUID]()) { result, shot in
+            if let predecessorID = shot.supersedesShotID {
+                result[shot.shotID] = predecessorID
+            }
+        }
+        var result: [GuidedShot] = []
+        for guided in guidedShots {
+            guard guided.status == .active, !guided.isRetired,
+                  guided.isCompleted, let photoID = guided.shot?.id,
+                  let key = guidedShotIdentityKey(guided) else {
+                result.append(guided)
+                continue
+            }
+            guard let existingIndex = result.firstIndex(where: { existing in
+                existing.status == .active && !existing.isRetired &&
+                    existing.isCompleted && existing.shot?.id == photoID &&
+                    guidedShotIdentityKey(existing) == key
+            }) else {
+                result.append(guided)
+                continue
+            }
+            let predecessorID = supersededIDByShotID[photoID]
+            if result[existingIndex].id == predecessorID && guided.id != predecessorID {
+                result[existingIndex] = guided
+            }
+        }
+        return result
+    }
+
     static func guidedShotIdentityKey(_ guidedShot: GuidedShot) -> String? {
         guidedShotIdentityKey(
             building: guidedShot.building,

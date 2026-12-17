@@ -530,7 +530,6 @@ private struct AppRootView: View {
     @State private var didStartWarmup: Bool = false
     @State private var didStartLocalWarmup: Bool = false
     @State private var didCompleteLocalWarmup: Bool = false
-    @State private var didPrewarmSessionTools: Bool = false
     @State private var propertyListReadinessTimedOut: Bool = false
     @State private var homePropertyListReady: Bool = false
     @State private var didStartHomePropertyListReadiness: Bool = false
@@ -618,11 +617,6 @@ private struct AppRootView: View {
         .onChange(of: sessionHubReady) { _, _ in
             startHomePropertyListReadinessIfNeeded()
         }
-        .onChange(of: homePropertyListReady) { _, isReady in
-            if isReady {
-                prewarmSessionToolsAfterHomeAppears()
-            }
-        }
         .onChange(of: appState.isNetworkAvailable) { _, isAvailable in
             handleNetworkAvailabilityChange(isAvailable)
         }
@@ -665,16 +659,6 @@ private struct AppRootView: View {
             propertyListReadinessTimedOut = false
             didCompleteLocalWarmup = true
             startHomePropertyListReadinessIfNeeded()
-        }
-    }
-
-    private func prewarmSessionToolsAfterHomeAppears() {
-        guard !didPrewarmSessionTools else { return }
-        didPrewarmSessionTools = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            CameraManager.prewarm()
-            AddPropertyWarmup.prewarm()
-            OptionalDetailNoteWarmup.prewarm()
         }
     }
 
@@ -1404,6 +1388,7 @@ struct SessionHubView: View {
                     hasPriorPropertySession: request.hasPriorPropertySession,
                     storageRoot: request.storageRoot,
                     isDraftResume: request.isDraftResume,
+                    initialCaptureLeaseGeneration: request.initialCaptureLeaseGeneration,
                     initialLocationMode: request.initialLocationMode,
                     initialMetadataContext: request.initialMetadataContext,
                     initialProfileLocked: request.initialProfileLocked,
@@ -1419,6 +1404,13 @@ struct SessionHubView: View {
                         fastLanePreviewRequest = nil
                         fastLaneOpeningProperty = nil
                         isOpeningProperty = false
+                        if closeResult.lockAction.hasPrefix("claim_transferred") {
+                            Task {
+                                await appState.refreshPropertyStatusAfterClaimTransfer(
+                                    propertyID: closeResult.propertyID
+                                )
+                            }
+                        }
                     }
                 )
                 .environmentObject(appState)
@@ -1476,7 +1468,6 @@ struct SessionHubView: View {
                     fastLaneOpeningProperty == nil && fastLanePreviewRequest == nil && !isOpeningProperty else { return }
                 await appState.refreshVisiblePropertyStatusForHome(reason: "home_visible")
                 guard !Task.isCancelled else { return }
-                prefetchLocalDraftReferences()
                 while !Task.isCancelled {
                     do {
                         try await Task.sleep(for: .seconds(
@@ -1947,6 +1938,7 @@ struct SessionHubView: View {
                 ?? (uploadingElsewhere ? "Uploading elsewhere" : nil)
             let pendingUploadCount = uploadProgressLabel == nil
                 ? appState.ownedFastRuntimeCaptureRetryCount(propertyID: property.id) : 1
+            let checkoutLabel = appState.propertyCheckoutLabel(for: property.id)
             let recoveryLabel: String? = {
                 if appState.restoringDraftPropertyIDs.contains(property.id) ||
                     appState.claimedDraftAwaitingStatusPropertyIDs.contains(property.id) {
@@ -1971,6 +1963,7 @@ struct SessionHubView: View {
                      (appState.propertyStatusByPropertyID[property.id]?.status == .occupied &&
                       appState.propertyStatusByPropertyID[property.id]?.draftSessionID != nil)) &&
                     uploadProgressLabel == nil && !uploadingElsewhere,
+                checkoutLabel: checkoutLabel,
                 draftRecoveryLabel: recoveryLabel,
                 isArchived: property.isArchived,
                 cloudGlyph: cloudGlyph,
@@ -2065,7 +2058,8 @@ struct SessionHubView: View {
         let propertyStatus = appState.propertyStatusByPropertyID[property.id]
         let isDraftLocked = showLock && (propertyStatus?.status == .draft ||
             (propertyStatus?.status == .occupied && propertyStatus?.draftSessionID != nil))
-        let hasStatusRow = hasDraft || showLock || isRestoringDraft || isReadyToRestoreDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
+        let checkoutLabel = appState.propertyCheckoutLabel(for: property.id)
+        let hasStatusRow = hasDraft || showLock || checkoutLabel != nil || isRestoringDraft || isReadyToRestoreDraft || hasPendingExport || hasReExportGlyph || uploadStatusChip != nil || pendingUploadCount > 0 || uploadProgressLabel != nil
         Button {
             handlePropertyTap(property)
         } label: {
@@ -2116,7 +2110,7 @@ struct SessionHubView: View {
                     if hasStatusRow {
                         VStack(alignment: .trailing, spacing: 4) {
                             HStack(spacing: 8) {
-                                if hasDraft && !showLock && !isRestoringDraft && !isReadyToRestoreDraft {
+                                if hasDraft && !showLock && checkoutLabel == nil && !isRestoringDraft && !isReadyToRestoreDraft {
                                     chipLabel("Draft", tint: .orange)
                                 }
                                 if isRestoringDraft {
@@ -2125,7 +2119,9 @@ struct SessionHubView: View {
                                 if isReadyToRestoreDraft {
                                     chipLabel("Move Draft", tint: .teal)
                                 }
-                                if showLock {
+                                if let checkoutLabel, !isRestoringDraft, !isReadyToRestoreDraft {
+                                    chipLabel(checkoutLabel, tint: checkoutLabel == "Checked Out" ? .red : .orange)
+                                } else if showLock {
                                     chipLabel(isDraftLocked ? "Draft Locked" : "Locked", tint: .red)
                                 }
 
@@ -2363,7 +2359,6 @@ struct SessionHubView: View {
         }
         appState.triggerBackupForLifecycleEvent(after: 8.0)
         selectionHaptic.prepare()
-        prefetchLocalDraftReferences()
     }
 
     private var countersHeader: some View {
@@ -4420,18 +4415,6 @@ struct SessionHubView: View {
         }
     }
 
-    private func prefetchLocalDraftReferences() {
-        guard appState.isNetworkAvailable else { return }
-        // A draft is the most likely property to reopen after cold launch.
-        // Warm only local drafts with prior sessions, not the whole org list.
-        for property in activeProperties.filter({
-            appState.fastRuntimeDraftsByPropertyID[$0.id] != nil &&
-                appState.propertyStatusRecord(for: $0.id)?.lastExportedSessionID != nil
-        }).prefix(3) {
-            prefetchFastLaneReferences(for: property)
-        }
-    }
-
     private func prefetchFastLaneReferences(for property: Property) {
         guard let organizationID = appState.activeOrganizationID,
               !appState.hasRecentVerifiedFastRuntimeReferences(
@@ -4495,6 +4478,28 @@ struct SessionHubView: View {
                     isOpeningProperty = false
                     fastLaneOpeningProperty = nil
                     stalePropertyLockMessage = nil
+                    do {
+                        // A busy account camera takes precedence over both a property
+                        // lock and Move Draft. Release this short preflight claim;
+                        // entering capture or confirming a move claims again.
+                        let lease = try await appState.claimUserCaptureLease(propertyID: property.id)
+                        guard tapToken == propertyTapToken else {
+                            if lease.granted {
+                                await appState.releaseUserCaptureLease(generation: lease.generation)
+                            }
+                            return
+                        }
+                        guard lease.granted else {
+                            cameraSlotBlockedNotice = cameraSlotBlockedMessage(lease)
+                            pressedPropertyID = nil
+                            return
+                        }
+                        await appState.releaseUserCaptureLease(generation: lease.generation)
+                    } catch {
+                        cameraSlotBlockedNotice = "Connect to check camera access before opening this property."
+                        pressedPropertyID = nil
+                        return
+                    }
                     propertyEntryLockPrompt = PropertyEntryLockPrompt(
                         propertyID: property.id,
                         propertyName: property.name,
@@ -4729,7 +4734,12 @@ struct SessionHubView: View {
                 return
             }
             fastLaneOpeningProperty = property
-            let claimed = await appState.claimOpenFastRuntimeDraftCapture(context: context)
+            // An interrupted empty session has no cloud draft row to claim.
+            // Keep its existing property checkout and verify that this exact
+            // session still belongs to this device before reopening capture.
+            let claimed = summary.photoCount == 0
+                ? await appState.verifyFastRuntimeClaim(context: context) == .owned
+                : await appState.claimOpenFastRuntimeDraftCapture(context: context)
             guard fastLaneOpeningProperty?.id == property.id else {
                 await appState.releaseUserCaptureLease(generation: lease.generation)
                 return
@@ -4744,9 +4754,13 @@ struct SessionHubView: View {
                 await appState.refreshVisiblePropertyStatusForHome(reason: "draft_active_claim_denied")
                 return
             }
+            await appState.repairMissingFastRuntimeDraftCaptureProfileFromServer(
+                propertyID: property.id, sessionID: context.sessionID
+            )
             presentFastLaneDraftResume(
                 property: property, context: context,
-                summary: summary, storageRoot: storageRoot
+                summary: summary, storageRoot: storageRoot,
+                leaseGeneration: lease.generation
             )
         }
     }
@@ -4755,8 +4769,15 @@ struct SessionHubView: View {
         property: Property,
         context: ActiveCaptureContext,
         summary: FastRuntimeSavedDraftSummary,
-        storageRoot: URL
+        storageRoot: URL,
+        leaseGeneration: Int64
     ) {
+        let savedProfile = appState.fastRuntimeDraftSelectedCaptureProfile(
+            propertyID: property.id, sessionID: summary.sessionID
+        )
+        let resumeMetadata = summary.lastMetadataContext.map { context in
+            savedProfile.map { context.withCaptureProfile($0) } ?? context
+        }
         let buttonTappedAt = Date()
         fastLaneCloseResult = nil
         fastLaneOpeningProperty = property
@@ -4799,8 +4820,9 @@ struct SessionHubView: View {
             ),
             storageRoot: storageRoot,
             isDraftResume: true,
-            initialLocationMode: CameraChromeLocationMode(fastRuntimeRawValue: summary.lastMetadataContext?.locationMode ?? summary.lastLocationMode),
-            initialMetadataContext: summary.lastMetadataContext,
+            initialCaptureLeaseGeneration: leaseGeneration,
+            initialLocationMode: CameraChromeLocationMode(fastRuntimeRawValue: resumeMetadata?.locationMode ?? summary.lastLocationMode),
+            initialMetadataContext: resumeMetadata,
             initialProfileLocked: summary.photoCount > 0 || appState.fastRuntimeCaptureProfileShouldLock(propertyID: property.id)
         )
     }
@@ -4836,7 +4858,8 @@ struct SessionHubView: View {
                 .contentShape(Rectangle())
 
             VStack(spacing: 14) {
-                Text(canMoveDraft ? "Move Draft to This Device?" : "Session Locked")
+                Text(canMoveDraft ? "Move Draft to This Device?" :
+                     prompt.block.blockContext == "occupied" ? "Checked Out" : "Session Locked")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundColor(.white)
 
@@ -4847,6 +4870,8 @@ struct SessionHubView: View {
 
                 Text(canMoveDraft
                      ? "The cloud draft and photos will be verified before this device takes over. The other device will then be read-only for this draft."
+                     : prompt.block.blockContext == "occupied"
+                     ? "This property is open on another device. Finish that session there before opening it here."
                      : lockPromptMessage(for: prompt.block))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.white.opacity(0.86))
@@ -4863,8 +4888,7 @@ struct SessionHubView: View {
                     ) {
                         confirmDraftMove(prompt)
                     }
-                } else if prompt.block.blockContext == "occupied" ||
-                            prompt.block.blockContext == "draft" {
+                } else if prompt.block.blockContext == "draft" {
                     Text("Only release this lock if no one is capturing or has unsent photos on another device.")
                         .font(.system(size: 13))
                         .foregroundColor(.white.opacity(0.72))
@@ -4942,7 +4966,8 @@ struct SessionHubView: View {
             }
             guard lease.granted else {
                 isMovingDraft = false
-                stalePropertyLockMessage = "This account’s camera is in use on another device."
+                propertyEntryLockPrompt = nil
+                cameraSlotBlockedNotice = cameraSlotBlockedMessage(lease)
                 return
             }
             let moved = await appState.tryRecoverVerifiedDraftForPropertyTap(propertyID: prompt.propertyID)
@@ -5195,6 +5220,7 @@ struct SessionHubView: View {
                     return
                 }
 
+                let initialLeaseGeneration = sessionViewCaptureLease?.generation
                 sessionViewCaptureLease = nil
                 fastLanePreviewRequest = FastRuntimeCameraPreviewRequest(
                     context: context,
@@ -5211,6 +5237,7 @@ struct SessionHubView: View {
                     ),
                     storageRoot: result.tempStorageRoot,
                     isDraftResume: false,
+                    initialCaptureLeaseGeneration: initialLeaseGeneration,
                     initialLocationMode: .exterior,
                     initialMetadataContext: nil,
                     initialProfileLocked: appState.fastRuntimeCaptureProfileShouldLock(propertyID: property.id)
@@ -5501,6 +5528,7 @@ private struct PropertyListTableRowModel: Identifiable {
     let hasPendingExport: Bool
     let isLocked: Bool
     let isDraftLocked: Bool
+    let checkoutLabel: String?
     let draftRecoveryLabel: String?
     let isArchived: Bool
     let cloudGlyph: PropertyCloudGlyphState?
@@ -5526,6 +5554,7 @@ extension PropertyListTableRowModel: Equatable {
             lhs.hasPendingExport == rhs.hasPendingExport &&
             lhs.isLocked == rhs.isLocked &&
             lhs.isDraftLocked == rhs.isDraftLocked &&
+            lhs.checkoutLabel == rhs.checkoutLabel &&
             lhs.draftRecoveryLabel == rhs.draftRecoveryLabel &&
             lhs.isArchived == rhs.isArchived &&
             lhs.cloudGlyph == rhs.cloudGlyph &&
@@ -5817,12 +5846,15 @@ private final class PropertyListTableCell: UITableViewCell {
     static let reuseIdentifier = "PropertyListTableCell"
 
     private let titleLabel = UILabel()
+    private let cloudGlyphLabel = UILabel()
     private let subtitleLabel = UILabel()
     private let addressLabel = UILabel()
     private let draftLabel = UILabel()
     private let uploadRetryLabel = PropertyStatusPillLabel()
     private let lockLabel = PropertyStatusPillLabel()
     private let archivedLabel = UILabel()
+    private let titleRow = UIStackView()
+    private let titleTrailingSpacer = UIView()
     private let textStack = UIStackView()
     private let rootStack = UIStackView()
 
@@ -5838,7 +5870,10 @@ private final class PropertyListTableCell: UITableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        titleLabel.attributedText = nil
+        titleLabel.text = nil
+        cloudGlyphLabel.attributedText = nil
+        cloudGlyphLabel.text = nil
+        cloudGlyphLabel.isHidden = true
         subtitleLabel.text = nil
         addressLabel.text = nil
         draftLabel.isHidden = true
@@ -5848,19 +5883,21 @@ private final class PropertyListTableCell: UITableViewCell {
     }
 
     func configure(_ row: PropertyListTableRowModel) {
-        titleLabel.attributedText = attributedTitle(row.title, cloudGlyph: row.cloudGlyph)
+        titleLabel.text = row.title
+        configureCloudGlyph(row.cloudGlyph)
         subtitleLabel.text = row.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
         subtitleLabel.isHidden = (subtitleLabel.text ?? "").isEmpty
         addressLabel.text = row.address?.trimmingCharacters(in: .whitespacesAndNewlines)
         addressLabel.isHidden = (addressLabel.text ?? "").isEmpty
-        lockLabel.isHidden = !row.isLocked && row.draftRecoveryLabel == nil
-        lockLabel.text = row.draftRecoveryLabel ?? (row.isDraftLocked ? "Draft Locked" : "Locked")
-        let lockTint: UIColor = row.draftRecoveryLabel == nil ? .systemRed : .systemTeal
+        lockLabel.isHidden = !row.isLocked && row.draftRecoveryLabel == nil && row.checkoutLabel == nil
+        lockLabel.text = row.draftRecoveryLabel ?? row.checkoutLabel ?? (row.isDraftLocked ? "Draft Locked" : "Locked")
+        let lockTint: UIColor = row.draftRecoveryLabel != nil ? .systemTeal :
+            row.checkoutLabel == "Resume Session" ? .systemOrange : .systemRed
         lockLabel.textColor = lockTint
         lockLabel.backgroundColor = lockTint.withAlphaComponent(0.15)
         lockLabel.layer.borderColor = lockTint.withAlphaComponent(0.32).cgColor
         archivedLabel.isHidden = !row.isArchived
-        draftLabel.isHidden = row.isLocked || row.draftRecoveryLabel != nil ||
+        draftLabel.isHidden = row.isLocked || row.draftRecoveryLabel != nil || row.checkoutLabel != nil ||
             row.isArchived || !row.hasDraft || row.uploadProgressLabel != nil
         uploadRetryLabel.text = row.uploadProgressLabel ??
             (row.pendingUploadCount > 0 ? "\(row.pendingUploadCount) to upload" : "Retry Export")
@@ -5884,6 +5921,9 @@ private final class PropertyListTableCell: UITableViewCell {
         titleLabel.textColor = .label
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.numberOfLines = 1
+        cloudGlyphLabel.font = .systemFont(ofSize: 18, weight: .semibold)
+        cloudGlyphLabel.numberOfLines = 1
+        cloudGlyphLabel.isHidden = true
 
         [subtitleLabel, addressLabel].forEach { label in
             label.font = .systemFont(ofSize: 13, weight: .medium)
@@ -5935,11 +5975,18 @@ private final class PropertyListTableCell: UITableViewCell {
         archivedLabel.layer.masksToBounds = true
         archivedLabel.isHidden = true
 
+        titleRow.axis = .horizontal
+        titleRow.alignment = .center
+        titleRow.spacing = 6
+        titleRow.addArrangedSubview(titleLabel)
+        titleRow.addArrangedSubview(cloudGlyphLabel)
+        titleRow.addArrangedSubview(titleTrailingSpacer)
+
         textStack.axis = .vertical
         textStack.alignment = .fill
         textStack.spacing = 4
         textStack.translatesAutoresizingMaskIntoConstraints = false
-        textStack.addArrangedSubview(titleLabel)
+        textStack.addArrangedSubview(titleRow)
         textStack.addArrangedSubview(subtitleLabel)
         textStack.addArrangedSubview(addressLabel)
 
@@ -5962,6 +6009,12 @@ private final class PropertyListTableCell: UITableViewCell {
         lockLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         archivedLabel.setContentHuggingPriority(.required, for: .horizontal)
         archivedLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        cloudGlyphLabel.setContentHuggingPriority(.required, for: .horizontal)
+        cloudGlyphLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleTrailingSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        titleTrailingSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         NSLayoutConstraint.activate([
@@ -5980,50 +6033,37 @@ private final class PropertyListTableCell: UITableViewCell {
         ])
     }
 
-    private func attributedTitle(
-        _ title: String,
-        cloudGlyph: PropertyCloudGlyphState?
-    ) -> NSAttributedString {
-        let result = NSMutableAttributedString(
-            string: title,
-            attributes: [
-                .font: UIFont.systemFont(ofSize: 18, weight: .semibold),
-                .foregroundColor: UIColor.label
-            ]
-        )
-
-        guard let cloudGlyph else { return result }
-        let glyphColor: UIColor
-        let glyph: String
+    private func configureCloudGlyph(_ cloudGlyph: PropertyCloudGlyphState?) {
+        cloudGlyphLabel.attributedText = nil
+        cloudGlyphLabel.text = nil
+        guard let cloudGlyph else {
+            cloudGlyphLabel.isHidden = true
+            return
+        }
+        cloudGlyphLabel.isHidden = false
         switch cloudGlyph {
         case .current:
-            glyph = " ✓"
-            glyphColor = .systemBlue
+            cloudGlyphLabel.text = "✓"
+            cloudGlyphLabel.textColor = .systemBlue
+            cloudGlyphLabel.accessibilityLabel = "Completed export"
         case .uploading, .uploadingElsewhere:
-            result.append(NSAttributedString(string: " "))
             if let image = UIImage(systemName: "icloud.and.arrow.up",
                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))?
                 .withTintColor(.systemBlue, renderingMode: .alwaysOriginal) {
                 let attachment = NSTextAttachment()
                 attachment.image = image
                 attachment.bounds = CGRect(x: 0, y: -2, width: 19, height: 19)
-                result.append(NSAttributedString(attachment: attachment))
+                cloudGlyphLabel.attributedText = NSAttributedString(attachment: attachment)
+            } else {
+                cloudGlyphLabel.text = "↑"
+                cloudGlyphLabel.textColor = .systemBlue
             }
-            return result
+            cloudGlyphLabel.accessibilityLabel = "Uploading"
         case .warning:
-            glyph = " !"
-            glyphColor = .systemOrange
+            cloudGlyphLabel.text = "!"
+            cloudGlyphLabel.textColor = .systemOrange
+            cloudGlyphLabel.accessibilityLabel = "Upload needs attention"
         }
-        result.append(
-            NSAttributedString(
-                string: glyph,
-                attributes: [
-                    .font: UIFont.systemFont(ofSize: 18, weight: .semibold),
-                    .foregroundColor: glyphColor
-                ]
-            )
-        )
-        return result
     }
 }
 
@@ -7570,7 +7610,6 @@ private final class AddressAutocompleteModel: NSObject, ObservableObject, MKLoca
 
     @Published private(set) var completions: [CompletionItem] = []
     private let completer: MKLocalSearchCompleter
-    private static var warmupRetainer: [AddressAutocompleteModel] = []
 
     init(resultTypes: MKLocalSearchCompleter.ResultType) {
         let completer = MKLocalSearchCompleter()
@@ -7620,37 +7659,6 @@ private final class AddressAutocompleteModel: NSObject, ObservableObject, MKLoca
         completions = []
     }
 
-    static func prewarm() {
-        guard warmupRetainer.isEmpty else { return }
-        let propertyName = AddressAutocompleteModel(resultTypes: [.pointOfInterest, .address])
-        let address = AddressAutocompleteModel(resultTypes: .address)
-        propertyName.update(query: "")
-        address.update(query: "")
-        warmupRetainer = [propertyName, address]
-    }
-}
-
-private enum AddPropertyWarmup {
-    private static var didPrewarm = false
-
-    static func prewarm() {
-        guard !didPrewarm else { return }
-        didPrewarm = true
-        DispatchQueue.main.async {
-            AddressAutocompleteModel.prewarm()
-        }
-    }
-}
-
-private enum OptionalDetailNoteWarmup {
-    private static var didPrewarm = false
-
-    static func prewarm() {
-        guard !didPrewarm else { return }
-        didPrewarm = true
-        // Detail note sheet does not require heavy setup today.
-        // Keep this as a no-op hook so it never blocks launch.
-    }
 }
 
 struct AddressAutocompleteComponents {
@@ -13545,6 +13553,7 @@ private struct FastRuntimeCameraPreviewRequest: Identifiable {
     let hasPriorPropertySession: Bool
     let storageRoot: URL?
     let isDraftResume: Bool
+    let initialCaptureLeaseGeneration: Int64?
     let initialLocationMode: CameraChromeLocationMode?
     let initialMetadataContext: FastRuntimeCaptureMetadata?
     let initialProfileLocked: Bool
@@ -13773,6 +13782,7 @@ private struct DebugFastRuntimePrototypeView: View {
                     hasPriorPropertySession: request.hasPriorPropertySession,
                     storageRoot: request.storageRoot,
                     isDraftResume: request.isDraftResume,
+                    initialCaptureLeaseGeneration: request.initialCaptureLeaseGeneration,
                     initialLocationMode: request.initialLocationMode,
                     initialMetadataContext: request.initialMetadataContext,
                     initialProfileLocked: request.initialProfileLocked,
@@ -13847,6 +13857,7 @@ private struct DebugFastRuntimePrototypeView: View {
                     ),
                     storageRoot: prototypeResult.tempStorageRoot,
                     isDraftResume: false,
+                    initialCaptureLeaseGeneration: nil,
                     initialLocationMode: .exterior,
                     initialMetadataContext: nil,
                     initialProfileLocked: appState.fastRuntimeCaptureProfileShouldLock(propertyID: selectedPropertyID)
@@ -14349,6 +14360,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     let hasPriorPropertySession: Bool
     let storageRoot: URL?
     let isDraftResume: Bool
+    let initialCaptureLeaseGeneration: Int64?
     let initialLocationMode: CameraChromeLocationMode?
     let initialMetadataContext: FastRuntimeCaptureMetadata?
     let initialProfileLocked: Bool
@@ -14378,6 +14390,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @State private var fastLaneExitIntentActive: Bool = false
     @State private var isSavingFastCapture: Bool = false
     @State private var captureLeaseGeneration: Int64?
+    @State private var captureLeaseHeldByOtherDevice = false
     @State private var isCheckingCaptureLease = false
     @State private var captureFlashVisible: Bool = false
     @State private var focusTap: FocusTap?
@@ -14641,6 +14654,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             if isAvailable, !isFastLaneExiting, !isFastLaneInitialReferenceSyncPending {
                 refreshFastLaneSideControlCounts(force: true)
             }
+            if isAvailable, !isFastLaneExiting {
+                Task {
+                    await refreshCaptureLease()
+                    await verifyClaimAndCloseIfTransferred()
+                }
+            }
         }
         .onChange(of: scenePhase) { oldPhase, newPhase in
             if oldPhase != .active, newPhase == .active, !isFastLaneExiting {
@@ -14731,7 +14750,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             }
         }
         .task(id: context.sessionID) {
-            captureErrorMessage = "Checking camera access…"
+            if let initialCaptureLeaseGeneration {
+                captureLeaseGeneration = initialCaptureLeaseGeneration
+                captureErrorMessage = nil
+            } else {
+                captureErrorMessage = "Checking camera access…"
+            }
             await refreshCaptureLease()
             while !Task.isCancelled && !isFastLaneExiting {
                 try? await Task.sleep(for: .seconds(20))
@@ -15278,7 +15302,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             profileTitle: profile.title,
             profileSystemImage: profile == .residential ? "house.fill" : "building.2.fill",
             profileAccentColor: accent,
-            isProfileLocked: isFastLaneCaptureProfileLocked,
+            isProfileLocked: false,
             liveElevationReference: fastLaneLiveElevationReference,
             propertyName: propertyName,
             cloudStatus: fastLaneChromeCloudStatus,
@@ -15513,8 +15537,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         recordFastLaneReadyEvent("end_summary_replacements_ready")
         let retakenPhotoCount = followUpShots.filter {
             guard let metadata = $0.metadataContext else { return false }
-            return metadata.captureIntentSource?.lowercased() == "retake" ||
-                guidedReplacementShotIDs.contains($0.id) ||
+            return guidedReplacementShotIDs.contains($0.id) ||
                 appState.fastRuntimeCaptureUpdatesPriorGuidedPhoto(
                     metadata,
                     priorGuidedShotKeys: priorPhotoIdentities.guidedShotKeys
@@ -15610,10 +15633,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             .residential
     }
 
-    private var isFastLaneCaptureProfileLocked: Bool {
-        fastLaneCaptureProfileHistoryLocked || capturedCount > 0
-    }
-
     private var fastLaneCaptureProfileAccentColor: Color {
         switch fastLaneCaptureProfile {
         case .residential:
@@ -15624,7 +15643,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func toggleFastLaneCaptureProfileIfAllowed() {
-        guard !isFastLaneCaptureProfileLocked else { return }
+        guard !isSavingFastCapture && !camera.isCapturing else { return }
         let targetProfile: CaptureProfile = fastLaneCaptureProfile == .residential ? .commercial : .residential
         fastLaneCaptureProfileState = targetProfile
         fastDetailTypesModel.resetSelectionsToOverview(for: targetProfile)
@@ -15647,6 +15666,13 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             priority: fastMetadataContext.priority,
             angleIndex: fastMetadataContext.angleIndex
         ))
+        if fastLaneCaptureProfileHistoryLocked {
+            _ = appState.setSessionCaptureProfileSnapshot(
+                propertyID: context.propertyID,
+                sessionID: context.sessionID,
+                profile: targetProfile
+            )
+        }
     }
 
     private var fastLaneChromeSideControls: [CameraChromeSideControl] {
@@ -16296,7 +16322,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     private var canUseFastShutter: Bool {
         context.canCapture &&
             captureLeaseGeneration != nil &&
-            appState.isNetworkAvailable &&
             !isCheckingCaptureLease &&
             !isVerifyingClaim &&
             camera.isPreviewRunning &&
@@ -16643,15 +16668,26 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func refreshCaptureLease() async {
         guard !isFastLaneExiting, !isClosing, !isCheckingCaptureLease else { return }
+        guard appState.isNetworkAvailable else {
+            if captureLeaseGeneration != nil {
+                captureErrorMessage = nil
+            } else {
+                captureErrorMessage = "Connect to check camera access before resuming."
+            }
+            return
+        }
         isCheckingCaptureLease = true
         defer { isCheckingCaptureLease = false }
         if let generation = captureLeaseGeneration {
             do {
                 if try await appState.renewUserCaptureLease(generation: generation) {
+                    if captureErrorMessage == "Checking camera access…" ||
+                       captureErrorMessage?.hasPrefix("Capture paused") == true {
+                        captureErrorMessage = nil
+                    }
                     return
                 }
             } catch {
-                captureLeaseGeneration = nil
                 captureErrorMessage = "Capture paused. Connect to renew camera access."
                 return
             }
@@ -16665,12 +16701,14 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     return
                 }
                 captureLeaseGeneration = lease.generation
+                captureLeaseHeldByOtherDevice = false
                 if captureErrorMessage?.hasPrefix("Capture paused") == true ||
                    captureErrorMessage?.hasPrefix("This account’s camera is in use") == true ||
                    captureErrorMessage == "Checking camera access…" {
                     captureErrorMessage = nil
                 }
             } else {
+                captureLeaseHeldByOtherDevice = true
                 captureErrorMessage = "This account’s camera is in use on another device."
             }
         } catch {
@@ -16680,6 +16718,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
 
     private func beginFastLaneShutter() {
         guard canUseFastShutter, let generation = captureLeaseGeneration else { return }
+        if !appState.isNetworkAvailable {
+            captureFastLanePhoto()
+            return
+        }
         isCheckingCaptureLease = true
         Task { @MainActor in
             defer { isCheckingCaptureLease = false }
@@ -16692,7 +16734,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 isCheckingCaptureLease = false
                 captureFastLanePhoto()
             } catch {
-                captureLeaseGeneration = nil
                 captureErrorMessage = "Capture paused. Connect to renew camera access."
             }
         }
@@ -16787,7 +16828,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             await reloadFastLaneSideControlPayloadAfterReferenceRefresh()
             guard !Task.isCancelled, !isFastLaneExiting else { return }
             let latestPreviousSessionID = fastLanePreviousGallerySession()?.id
-            if latestPreviousSessionID != fastLanePreviousGallerySessionID ||
+            if didVerifyReferences || latestPreviousSessionID != fastLanePreviousGallerySessionID ||
                 (latestPreviousSessionID != nil && fastLanePreviousGalleryAssets.isEmpty) {
                 reloadFastLaneGalleryAssets()
             }
@@ -18784,7 +18825,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             propertyID: context.propertyID,
             sessionID: context.sessionID,
             issueID: issueID,
-            keepingShotID: keepingShotID
+            keepingShotID: keepingShotID,
+            durableOriginalsDirectory: appState.cameraOriginalsFolderURL(
+                propertyID: context.propertyID, sessionID: context.sessionID
+            )
         )
         let pruner = appState.makeFastRuntimeRetakeRecordPruner()
         _ = await Task.detached(priority: .utility) {
@@ -18809,7 +18853,10 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             building: metadata.building,
             elevation: metadata.elevation,
             detailType: metadata.detailType,
-            angleIndex: metadata.angleIndex
+            angleIndex: metadata.angleIndex,
+            durableOriginalsDirectory: appState.cameraOriginalsFolderURL(
+                propertyID: context.propertyID, sessionID: context.sessionID
+            )
         )
         let pruner = appState.makeFastRuntimeRetakeRecordPruner()
         _ = await Task.detached(priority: .utility) {
@@ -18842,6 +18889,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         let activeGuidedRows = fastLaneSideControlPayload.guidedShots
             .filter { !$0.isRetired && $0.status != .retired }
         let activeGuidedShotIDs = Set(activeGuidedRows.compactMap { $0.shot?.id })
+        let serverGuidedShotIDs = appState.completedPreviousGuidedShotIDs(propertyID: context.propertyID)
         DispatchQueue.global(qos: .utility).async {
             let observationByIssueID = appState.localObservations(propertyID: context.propertyID)
                 .reduce(into: [UUID: Observation]()) { partial, observation in
@@ -18891,6 +18939,15 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                     previousGalleryRead.items.map { ($0.asset.localIdentifier, $0.shot.shotID) },
                     uniquingKeysWith: { _, last in last }
                 ),
+                guidedShotIDByAssetID: Dictionary(
+                    previousGalleryRead.items.compactMap { item -> (String, UUID)? in
+                        guard item.shot.isGuided, !item.shot.isFlagged, item.shot.issueID == nil else {
+                            return nil
+                        }
+                        return (item.asset.localIdentifier, item.shot.shotID)
+                    },
+                    uniquingKeysWith: { _, last in last }
+                ),
                 requests: previousGalleryRead.hydrationRequests.map { request in
                     FastLaneMediaRestoreRequest(
                         propertyID: request.propertyID,
@@ -18904,19 +18961,22 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 guidedShots: activeGuidedRows,
                 observations: projectedObservations
             )
+            let canonicalFilter = FastLanePreviousGalleryCanonicalGuidedFilter()
             let mergedPreviousGallery = previousGalleryMerger.merge(
-                primary: FastLanePreviousGalleryGroup(
+                primary: canonicalFilter.filter(FastLanePreviousGalleryGroup(
                     assets: previousGallery.assets,
                     metadata: previousGallery.metadata,
                     requests: previousGallery.requests,
-                    shotIDByAssetID: previousGallery.shotIDByAssetID
-                ),
-                fallback: FastLanePreviousGalleryGroup(
+                    shotIDByAssetID: previousGallery.shotIDByAssetID,
+                    guidedShotIDByAssetID: previousGallery.guidedShotIDByAssetID
+                ), allowedShotIDs: serverGuidedShotIDs),
+                fallback: canonicalFilter.filter(FastLanePreviousGalleryGroup(
                     assets: projectedPreviousGallery.assets,
                     metadata: projectedPreviousGallery.metadata,
                     requests: projectedPreviousGallery.requests,
-                    shotIDByAssetID: projectedPreviousGallery.shotIDByAssetID
-                )
+                    shotIDByAssetID: projectedPreviousGallery.shotIDByAssetID,
+                    guidedShotIDByAssetID: projectedPreviousGallery.guidedShotIDByAssetID
+                ), allowedShotIDs: serverGuidedShotIDs)
             )
 
             DispatchQueue.main.async {
@@ -18946,14 +19006,20 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         assets: [ReportAsset],
         metadata: [String: FastLaneGalleryMetadata],
         requests: [FastLaneMediaRestoreRequest],
-        shotIDByAssetID: [String: UUID]
+        shotIDByAssetID: [String: UUID],
+        guidedShotIDByAssetID: [String: UUID]
     ) {
         let items = projectedReferenceGalleryProjector.project(
             sessionType: context.sessionType,
             guidedShots: guidedShots,
             observations: observations,
             guidedReferencePath: { guidedShot in
-                fastLaneGuidedReferencePathByID[guidedShot.id] ??
+                // A server-selected replacement may still be downloading.
+                // Never display an older cached angle as that newer photo.
+                if guidedShot.shot != nil {
+                    return fastLaneGuidedDisplayImagePath(for: guidedShot)
+                }
+                return fastLaneGuidedReferencePathByID[guidedShot.id] ??
                     fastLaneGuidedReferencePathByKey[fastLaneGuidedComparisonKey(guidedShot)] ??
                     fastLaneHistoricalGuidedReferenceDisplayImagePath(for: guidedShot) ??
                     fastLaneGuidedReferenceDisplayImagePath(for: guidedShot)
@@ -18964,10 +19030,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         )
         var metadataByPath: [String: FastLaneGalleryMetadata] = [:]
         var shotIDByAssetID: [String: UUID] = [:]
+        var guidedShotIDByAssetID: [String: UUID] = [:]
         for item in items {
             switch item.source {
             case .guided(let shot):
                 shotIDByAssetID[item.asset.localIdentifier] = item.shotID
+                guidedShotIDByAssetID[item.asset.localIdentifier] = item.shotID
                 metadataByPath[item.asset.localIdentifier] = FastLaneGalleryMetadata(
                     propertyName: propertyName,
                     building: shot.building,
@@ -18991,7 +19059,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 )
             }
         }
-        return (items.map(\.asset), metadataByPath, [], shotIDByAssetID)
+        return (items.map(\.asset), metadataByPath, [], shotIDByAssetID, guidedShotIDByAssetID)
     }
 
     private func fastLanePathBelongsToCurrentSession(_ path: String) -> Bool {
@@ -19377,7 +19445,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
               !isSavingFastCapture, !camera.isCapturing,
               !productionCompleteState.isRunning else { return }
         isVerifyingClaim = true
-        let verification = await appState.verifyFastRuntimeClaim(context: context)
+        let verification: AppState.FastRuntimeClaimVerification
+        if captureLeaseHeldByOtherDevice {
+            verification = .transferred
+        } else {
+            verification = await appState.verifyFastRuntimeClaim(context: context)
+        }
         guard verification == .transferred else {
             isVerifyingClaim = false
             return
@@ -23252,6 +23325,7 @@ private struct DebugToolsView: View {
                     hasPriorPropertySession: request.hasPriorPropertySession,
                     storageRoot: request.storageRoot,
                     isDraftResume: request.isDraftResume,
+                    initialCaptureLeaseGeneration: request.initialCaptureLeaseGeneration,
                     initialLocationMode: request.initialLocationMode,
                     initialMetadataContext: request.initialMetadataContext,
                     initialProfileLocked: request.initialProfileLocked,
@@ -23556,6 +23630,7 @@ private struct DebugToolsView: View {
                     ),
                     storageRoot: result.tempStorageRoot,
                     isDraftResume: false,
+                    initialCaptureLeaseGeneration: nil,
                     initialLocationMode: .exterior,
                     initialMetadataContext: nil,
                     initialProfileLocked: appState.fastRuntimeCaptureProfileShouldLock(propertyID: propertyID)

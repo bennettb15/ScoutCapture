@@ -2890,6 +2890,14 @@ final class LocalStore {
             return try readSessions(propertyID: propertyID)
         }
     }
+
+    // Badge checks only need the existing session lifecycle index. Recovery
+    // rewrites local files and belongs in the full cache-build read above.
+    func fetchSessionsIndexOnly(propertyID: UUID) throws -> [Session] {
+        try performFileIOSync {
+            try readSessions(propertyID: propertyID)
+        }
+    }
     
     @discardableResult
     func upsertSession(_ session: Session) throws -> Session {
@@ -2932,6 +2940,19 @@ final class LocalStore {
             sessionID: sessionID,
             observations: observations
         )
+    }
+
+    /// Reads saved status and shot fields without running legacy recovery or
+    /// rewriting the property index while Session View renders its badges.
+    func loadSessionMetadataSnapshot(propertyID: UUID, sessionID: UUID) throws -> SessionMetadata {
+        let url = sessionMetadataFileURL(propertyID: propertyID, sessionID: sessionID)
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var metadata = try decoder.decode(SessionMetadata.self, from: data)
+        metadata.propertyID = propertyID
+        metadata.sessionID = sessionID
+        return metadata
     }
 
     func fetchSessionMetadataIDs(propertyID: UUID) throws -> [UUID] {
@@ -3161,6 +3182,8 @@ final class LocalStore {
             metadata.shots[predecessorIndex].lifecycleState = .superseded
             metadata.shots[predecessorIndex].supersededByShotID = shot.shotID
             metadata.shots[predecessorIndex].supersedesShotID = nil
+            metadata.shots[predecessorIndex].hiddenFromGallery = true
+            metadata.shots[predecessorIndex].hiddenFromReports = true
             metadata.shots[predecessorIndex].lifecycleUpdatedAt = shot.updatedAt
         }
 

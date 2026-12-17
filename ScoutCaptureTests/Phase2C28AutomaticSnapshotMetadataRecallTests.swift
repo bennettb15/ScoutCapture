@@ -36,6 +36,49 @@ private final class DraftStartSessionReader: SessionReadRepository {
 
 @MainActor
 final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
+    func testCompletedGuidedHistoryKeepsLatestServerPhotoPerAngleAndExcludesDrafts() throws {
+        let baseline = UUID()
+        let followUp = UUID()
+        let draft = UUID()
+        let firstAngle = UUID()
+        let secondAngle = UUID()
+        let replacement = UUID()
+        let retired = UUID()
+        let uncompleted = UUID()
+        let data = Data("""
+            [
+              {"id":"\(firstAngle)","session_id":"\(baseline)","created_at":"2026-12-01T10:00:00Z",
+               "building":"B1","elevation":"North","detail_type":"Overview","angle_index":1,
+               "is_guided":true,"is_flagged":false},
+              {"id":"\(secondAngle)","session_id":"\(followUp)","created_at":"2026-12-02T10:00:00Z",
+               "building":"B1","elevation":"North","detail_type":"Overview","angle_index":2,
+               "is_guided":true,"is_flagged":false},
+              {"id":"\(replacement)","session_id":"\(followUp)","created_at":"2026-12-02T11:00:00Z",
+               "building":"B1","elevation":"North","detail_type":"Overview","angle_index":1,
+               "is_guided":true,"is_flagged":false,"supersedes_shot_id":"\(firstAngle)"},
+              {"id":"\(retired)","session_id":"\(followUp)","created_at":"2026-12-02T12:00:00Z",
+               "building":"B1","elevation":"South","detail_type":"Overview","angle_index":1,
+               "is_guided":true,"is_flagged":false,"lifecycle_state":"retired","hidden_from_gallery":true},
+              {"id":"\(uncompleted)","session_id":"\(draft)","created_at":"2026-12-03T10:00:00Z",
+               "building":"B1","elevation":"North","detail_type":"Overview","angle_index":3,
+               "is_guided":true,"is_flagged":false}
+            ]
+            """.utf8)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let rows = try decoder.decode([RemoteShotMetadataRecord].self, from: data)
+        XCTAssertEqual(
+            AppState.completedGuidedRemoteShotIDs(rows, completedSessionIDs: [baseline, followUp]),
+            Set([replacement, secondAngle, retired])
+        )
+        XCTAssertEqual(
+            AppState.completedGuidedRemoteShotIDs(
+                rows, completedSessionIDs: [baseline, followUp], includeRetired: false
+            ),
+            Set([replacement, secondAngle])
+        )
+    }
+
     func testRetakePredecessorUsesPersistedGuidedPhotoAcrossScopedCameraView() throws {
         let fixture = try makeFixture()
         let previousShotID = UUID()
@@ -160,6 +203,7 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         draftOriginalDownloadError: Error? = nil,
         draftOriginalDownloadOverride: AppState.SessionSnapshotMediaDownloadOverride? = nil,
         ordinaryGuided: Bool = false,
+        sourceCaptureProfile: CaptureProfile? = nil,
         sessionReadRepository: (any SessionReadRepository)? = nil
     ) throws -> Fixture {
         let orgID = UUID()
@@ -201,6 +245,15 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
             guidedTitle: "North overview",
             ordinaryGuided: ordinaryGuided
         )
+        if let sourceCaptureProfile {
+            var metadata = try deviceAStore.loadSessionMetadata(
+                propertyID: propertyID, sessionID: sessionID
+            )
+            metadata.captureProfile = sourceCaptureProfile.rawValue
+            try deviceAStore.saveSessionMetadataAtomically(
+                propertyID: propertyID, sessionID: sessionID, metadata: metadata
+            )
+        }
         if let draftOriginalData {
             let original = deviceAStore.sessionFolderURL(
                 propertyID: propertyID, sessionID: sessionID
@@ -683,6 +736,20 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         ))
         XCTAssertEqual(resumed.startedAt, fixture.session.startedAt)
         XCTAssertEqual(fixture.appState.materialDraftCaptureCount(for: resumed), 1)
+    }
+
+    func testVerifiedDraftMoveCarriesSourceCaptureProfile() async throws {
+        let fixture = try makeFixture(
+            draftOriginalData: Data("verified draft original".utf8),
+            sourceCaptureProfile: .commercial
+        )
+        let result = await fixture.appState.hydrateMetadataFromLatestVerifiedSessionSnapshotForPropertyOpen(
+            propertyID: fixture.property.id,
+            activeOrganizationID: fixture.orgID,
+            allowVerifiedDraftMoveReplacement: true
+        )
+        XCTAssertTrue(result.allowed, result.blockedReason ?? "")
+        XCTAssertEqual(result.captureProfile, CaptureProfile.commercial.rawValue)
     }
 
     func testRecoveredDraftRepairsResetStartBeforeGuidedEntry() async throws {
@@ -2045,7 +2112,8 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         ))
         XCTAssertTrue(selected.contains(missingID), "cloud selection should include omitted angle")
         let mergedCount = await fixture.appState.mergeRemoteOrdinaryGuidedReferences(
-            remote, propertyID: property.id, activeOrganizationID: fixture.orgID
+            remote, propertyID: property.id, activeOrganizationID: fixture.orgID,
+            completedServerSessionIDs: [baseline.id, followUp.id]
         )
         XCTAssertGreaterThan(mergedCount, 0)
         let restored = try fixture.deviceBStore.fetchGuidedShots(propertyID: property.id)
@@ -2271,7 +2339,10 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         )
         XCTAssertGreaterThan(mergedCount, 0)
         let rows = try fixture.deviceBStore.fetchGuidedShots(propertyID: fixture.property.id)
-        XCTAssertEqual(Set(rows.compactMap { $0.shot?.id }), Set([entryID, sidewalkID]))
+        XCTAssertEqual(
+            Set(rows.compactMap { $0.shot?.id }), Set([entryID, sidewalkID]),
+            "entry=\(entryID) foundation=\(foundationID) copiedOld=\(copiedOldID) oldSidewalk=\(oldSidewalkID) sidewalk=\(sidewalkID) orphan=\(orphanID)"
+        )
         XCTAssertFalse(rows.contains { $0.shot?.id == orphanID })
     }
 

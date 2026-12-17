@@ -31,12 +31,14 @@ final class SessionUploadIntentRepositoryTests: XCTestCase {
 
         let intent = SessionUploadIntent(
             organizationID: UUID(), propertyID: UUID(), sessionID: UUID(),
-            sessionType: .fullDocumentation, reportMode: "all", expectedShotCount: 3
+            sessionType: .fullDocumentation, reportMode: "all", expectedShotCount: 3,
+            currentShotIDs: [UUID(), UUID(), UUID()]
         )
         try await app._debugSessionUploadIntentForTests(intent)
         XCTAssertEqual(repository.registered.count, 1)
         XCTAssertEqual(repository.registered.first?.sessionID, intent.sessionID)
         XCTAssertEqual(repository.registered.first?.expectedShotCount, 3)
+        XCTAssertEqual(repository.registered.first?.currentShotIDs, intent.currentShotIDs)
 
         let completedID = UUID()
         repository.completedID = completedID
