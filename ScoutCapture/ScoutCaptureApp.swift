@@ -2080,10 +2080,15 @@ struct SessionHubView: View {
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         if let sessionUploadStatus {
                             sessionSnapshotCloudIcon(sessionUploadStatus)
+                                .fixedSize(horizontal: true, vertical: false)
                         } else if uploadingElsewhere {
-                            Image(systemName: "icloud.and.arrow.up").foregroundColor(.blue)
+                            Image(systemName: "icloud.and.arrow.up")
+                                .foregroundColor(.blue)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
 
@@ -2103,8 +2108,7 @@ struct SessionHubView: View {
                             .truncationMode(.tail)
                     }
                 }
-
-                Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .trailing, spacing: 6) {
                     if hasStatusRow {
@@ -2145,6 +2149,7 @@ struct SessionHubView: View {
 
                 }
                 .frame(minHeight: (addressLine != nil ? (clientLine != nil ? 58 : 40) : 24), alignment: .top)
+                .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 10)
