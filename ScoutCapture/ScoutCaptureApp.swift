@@ -4511,6 +4511,8 @@ struct SessionHubView: View {
 
                 _ = await baselineCheck.value
                 guard tapToken == propertyTapToken else { return }
+                await appState.reconcileSavedDrafts(propertyIDs: [property.id])
+                guard tapToken == propertyTapToken else { return }
                 await repairFastDraftStartBeforeEntry(propertyID: property.id)
                 guard tapToken == propertyTapToken else { return }
                 if appState.hasTransferredFastRuntimeDraftMarker(propertyID: property.id),

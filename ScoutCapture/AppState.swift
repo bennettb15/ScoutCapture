@@ -38028,6 +38028,9 @@ final class AppState: ObservableObject {
             if propertyStatusByPropertyID != nextCache {
                 propertyStatusByPropertyID = nextCache
             }
+            await reconcileSavedDrafts(propertyIDs: propertyIDs)
+            guard isCurrentAuthenticatedAccessContext(userID: requestedUserID,
+                organizationID: activeOrganizationID, generation: requestedContextGeneration) else { return }
             await reconcileDeliveredOriginalUploadProgress(propertyIDs: propertyIDs)
             lastPropertyStatusRefreshAt = Date()
             // Expiry is time based, so badges must update even when the row is unchanged.
@@ -45368,7 +45371,71 @@ final class AppState: ObservableObject {
         return true
     }
 
+    // The property may already be idle or have a newer visit. Only a positive
+    // result for the original session authorizes retiring this device's copy.
+    @MainActor
+    func reconcileSavedDrafts(propertyIDs: [UUID]) async {
+        guard isNetworkAvailable, let org = activeOrganizationID,
+              let user = authenticatedSupabaseUser?.id, let repository = propertyStatusRepository,
+              let root = try? Self.fastRuntimeDraftsRootURL() else { return }
+        let requested = Set(propertyIDs)
+        let generation = authenticatedAccessContextGeneration
+        let local = fastRuntimeDraftsByPropertyID.filter { id, summary in
+            requested.contains(id) && id == summary.propertyID && summary.orgID == org &&
+            summary.ownerUserID == user && canAccessProperty(id) && currentSession?.propertyID != id &&
+            propertyStatusByPropertyID[id]?.draftSessionID != summary.sessionID
+        }
+        let keys = local.values.map { DraftIdentity(propertyID: $0.propertyID, sessionID: $0.sessionID) }
+        guard !keys.isEmpty,
+              let terminal = try? await repository.terminalDrafts(orgID: org, drafts: keys),
+              !Task.isCancelled, isCurrentAuthenticatedAccessContext(
+                userID: user, organizationID: org, generation: generation) else { return }
+        for row in terminal {
+            let pid = row.propertyID, sid = row.sessionID
+            guard let summary = local[pid], row.matches(summary, orgID: org, userID: user),
+                  fastRuntimeDraftsByPropertyID[pid] == summary, canAccessProperty(pid),
+                  currentSession?.propertyID != pid, discardingDraftID == nil,
+                  !restoringDraftPropertyIDs.contains(pid), !claimedDraftAwaitingStatusPropertyIDs.contains(pid),
+                  !fastRuntimeDraftStatusPublishingPropertyIDs.contains(pid),
+                  !activeFastRuntimeCompletionUploadSessionIDs.contains(sid),
+                  !inFlightDraftCheckpointSessionIDs.contains(sid),
+                  !hasPendingFastRuntimeOriginalUpload(propertyID: pid) else { continue }
+            let status = propertyStatusByPropertyID[pid]
+            guard status?.draftSessionID != sid, status?.activeSessionID != sid,
+                  status?.pendingExportSessionID != sid else { continue }
+            let key = DraftIdentity(propertyID: pid, sessionID: sid)
+            let folder = root.appendingPathComponent("Drafts").appendingPathComponent(pid.uuidString)
+                .appendingPathComponent(sid.uuidString)
+            let records = fastRuntimeDraftResumeReader.loadShots(at: folder.appendingPathComponent("Metadata/fast-lane-shots.json"))
+            let uploads = operationalMediaUploadStates(propertyID: pid, sessionID: sid)
+            let originals = (try? FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("Originals").path)) ?? []
+            let verified = !records.isEmpty && records.count == summary.photoCount &&
+                Set(originals) == Set(records.map { URL(fileURLWithPath: $0.originalRelativePath).lastPathComponent }) &&
+                records.allSatisfy { $0.sessionID == sid && $0.propertyID == pid && uploads[$0.id] == "uploaded" }
+            do {
+                try RetiredDraftFiles.retire(root: root, identity: key, verified: verified)
+                var remaining = fastRuntimeDraftsByPropertyID
+                remaining.removeValue(forKey: pid)
+                try fastRuntimeDraftIndexStore.save(Array(remaining.values))
+                draftCheckpointTasksBySessionID.removeValue(forKey: sid)?.cancel()
+                pendingDraftCheckpointSessionIDs.remove(sid)
+                retiredDraftSessionIDs.insert(sid)
+                fastRuntimeDraftsByPropertyID = remaining
+                if row.outcome == .discarded,
+                   let draft = persistedSessionIndexIncludingDeleted(propertyID: pid, sessionID: sid),
+                   draft.status == .draft, draft.deletedAt == nil {
+                    applyRemoteSoftDeletedSessionLocally(draft, deletedAt: Date())
+                }
+            } catch {
+                print("[DraftReconcile] Could not retire local copy; will retry on refresh.")
+            }
+        }
+    }
+
+    private var retiredDraftSessionIDs: Set<UUID> = []
+
     private func fastRuntimeDraftSessionWasFinalized(propertyID: UUID, sessionID: UUID) -> Bool {
+        if retiredDraftSessionIDs.contains(sessionID) { return true }
         if Self.fastRuntimeCompletionWasRequested(
             propertyID: propertyID,
             sessionID: sessionID,
@@ -45377,7 +45444,7 @@ final class AppState: ObservableObject {
             return true
         }
         if let status = propertyStatusByPropertyID[propertyID] {
-            if status.status == .exported && status.lastExportedSessionID == sessionID {
+            if status.lastExportedSessionID == sessionID {
                 return true
             }
             if status.status == .pendingExport && status.pendingExportSessionID == sessionID {
@@ -45801,6 +45868,7 @@ final class AppState: ObservableObject {
                 return records.map(\.capturedAt).max() ?? summary.createdAt
             } ?? .distantPast
             for draft in drafts {
+                guard !fastRuntimeDraftSessionWasFinalized(propertyID: propertyID, sessionID: draft.id) else { continue }
                 let metadata = try sessionMetadataReader.loadSessionMetadata(propertyID: propertyID, sessionID: draft.id)
                 guard let captured = legacyDraftRecoveryCandidateSelector.capturedShots(
                     session: draft,
