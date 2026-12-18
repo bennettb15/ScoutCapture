@@ -886,7 +886,7 @@ struct GuidedChecklistOverlay: View {
                     if let guidedNotes {
                         let id = target.noteShotID
                         ActiveIssuesSheet.PhotoNotesSheet(
-                            targetID: id, title: guidedDisplayLabel(for: target),
+                            targetID: id, heading: PhotoNotesHeading(guided: target),
                             resolvedThumbnailPath: target.shot?.imageLocalIdentifier ??
                                 resolvedThumbnailPathByID[target.id] ?? referencePathByID[target.id],
                             cache: cache,
@@ -2266,10 +2266,9 @@ struct ActiveIssuesSheet: View {
                     ))
                 }
                 .sheet(item: $portalNotesTargetObservation) { target in
-                    let label = CaptureContextLabel.concise(building: target.building,
-                        elevation: target.targetElevation, detailType: target.detailType)
                     PhotoNotesSheet(
-                        targetID: target.id, title: label.isEmpty ? "Portal Notes" : label,
+                        targetID: target.id,
+                        heading: PhotoNotesHeading(issue: target, displayAngle: angleIndexByIssueID[target.id]),
                         resolvedThumbnailPath: resolvedThumbnailPathByID[target.id],
                         cache: cache,
                         load: {
@@ -2545,7 +2544,7 @@ struct ActiveIssuesSheet: View {
     struct PhotoNotesSheet: View {
         @Environment(\.dismiss) private var dismiss
         let targetID: UUID
-        let title: String
+        let heading: PhotoNotesHeading
         let resolvedThumbnailPath: String?
         let cache: AssetImageCache
         let load: () async -> [PortalPunchlistNote]
@@ -2590,9 +2589,28 @@ struct ActiveIssuesSheet: View {
                         .background(Color(uiColor: .secondarySystemGroupedBackground))
                     }
                 }
-                .navigationTitle(title)
+                .navigationTitle(heading.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        ViewThatFits(in: .horizontal) {
+                            Text(heading.title)
+                                .font(.headline)
+                                .fixedSize()
+                            VStack(spacing: 0) {
+                                Text(heading.context)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Text(heading.angleLabel)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(heading.title)
+                        .accessibilityAddTraits(.isHeader)
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Done") { dismiss() }
                     }
