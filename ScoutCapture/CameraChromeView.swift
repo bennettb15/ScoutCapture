@@ -892,17 +892,11 @@ struct CameraChromeView<PreviewContent: View, OverlayContent: View>: View {
     }
 
     private func locationModeSlider() -> some View {
-        CameraChromeLocationModeSegmentedControl(
-            selection: Binding(
-                get: { display.locationMode },
-                set: { actions.onLocationModeChanged($0) }
-            ),
-            isEnabled: display.isLocationModeEnabled
+        CameraChromeLocationModeControl(
+            selection: display.locationMode,
+            isEnabled: display.isLocationModeEnabled,
+            onSelect: actions.onLocationModeChanged
         )
-        .frame(width: 190)
-        .frame(height: 44)
-        .opacity(display.isLocationModeEnabled ? 1.0 : 0.45)
-        .disabled(!display.isLocationModeEnabled)
     }
 
     private func ellipsisCircle(size: CGFloat) -> some View {
@@ -934,75 +928,58 @@ private struct CameraChromeRefreshBadge: View {
     }
 }
 
-private struct CameraChromeLocationModeSegmentedControl: UIViewRepresentable {
-    @Binding var selection: CameraChromeLocationMode
-    var isEnabled: Bool = true
+/// Keep both titles in the camera's first SwiftUI render, even while capture is locked.
+struct CameraChromeLocationModeControl: View {
+    let selection: CameraChromeLocationMode
+    let isEnabled: Bool
+    let onSelect: (CameraChromeLocationMode) -> Void
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let width: CGFloat = 190
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
-
-    func makeUIView(context: Context) -> UISegmentedControl {
-        let control = FixedHeightSegmentedControl(items: CameraChromeLocationMode.allCases.map(\.rawValue))
-        control.forcedHeight = 44
-        control.selectedSegmentIndex = index(for: selection)
-        control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
-        control.selectedSegmentTintColor = UIColor.systemBlue
-        control.isEnabled = isEnabled
-        control.setTitleTextAttributes([
-            .foregroundColor: UIColor.white.withAlphaComponent(0.92),
-            .font: UIFont.systemFont(ofSize: 19, weight: .medium)
-        ], for: .normal)
-        control.setTitleTextAttributes([
-            .foregroundColor: UIColor.white,
-            .font: UIFont.systemFont(ofSize: 19, weight: .medium)
-        ], for: .selected)
-        return control
-    }
-
-    func updateUIView(_ uiView: UISegmentedControl, context _: Context) {
-        let selectedIndex = index(for: selection)
-        if uiView.selectedSegmentIndex != selectedIndex {
-            uiView.selectedSegmentIndex = selectedIndex
-        }
-        if uiView.isEnabled != isEnabled {
-            uiView.isEnabled = isEnabled
+    // Apply locked-state contrast once to the whole control.
+    private struct ModeButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.opacity(configuration.isPressed ? 0.8 : 1)
         }
     }
 
-    private func index(for mode: CameraChromeLocationMode) -> Int {
-        switch mode {
-        case .interior:
-            return 0
-        case .exterior:
-            return 1
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(CameraChromeLocationMode.allCases) { mode in
+                Button { select(mode) } label: {
+                    Text(verbatim: mode.rawValue)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(.white.opacity(selection == mode ? 1 : 0.92))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ModeButtonStyle())
+                .accessibilityAddTraits(selection == mode ? .isSelected : [])
+            }
         }
+        .frame(width: width, height: 44)
+        .background(alignment: selection == .interior ? .leading : .trailing) {
+            Capsule().fill(Color(uiColor: .systemBlue))
+                .frame(width: width / 2 - 4).padding(2)
+        }
+        .background(Color(white: 0.11), in: Capsule())
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: selection)
+        .highPriorityGesture(DragGesture(minimumDistance: 10).onEnded { drag in
+            guard abs(drag.translation.width) > abs(drag.translation.height),
+                  (0...width).contains(drag.location.x) else { return }
+            let left = drag.location.x < width / 2
+            select(left == (direction == .leftToRight) ? .interior : .exterior)
+        })
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.65)
     }
 
-    private final class FixedHeightSegmentedControl: UISegmentedControl {
-        var forcedHeight: CGFloat = 44
-
-        override var intrinsicContentSize: CGSize {
-            let size = super.intrinsicContentSize
-            return CGSize(width: size.width, height: forcedHeight)
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            invalidateIntrinsicContentSize()
-        }
-    }
-
-    final class Coordinator: NSObject {
-        var parent: CameraChromeLocationModeSegmentedControl
-
-        init(parent: CameraChromeLocationModeSegmentedControl) {
-            self.parent = parent
-        }
-
-        @objc func changed(_ sender: UISegmentedControl) {
-            parent.selection = sender.selectedSegmentIndex == 0 ? .interior : .exterior
-        }
+    func select(_ mode: CameraChromeLocationMode) {
+        guard isEnabled, mode != selection else { return }
+        onSelect(mode)
     }
 }
 
