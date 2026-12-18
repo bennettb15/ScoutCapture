@@ -3,6 +3,7 @@ import Foundation
 /// Server-backed status and occupancy for property entry, drafts, and export.
 /// Presentation, authorization, and local cache decisions stay with callers.
 protocol PropertyStatusRepository {
+    func terminalDrafts(orgID: UUID, drafts: [DraftIdentity]) async throws -> [TerminalDraft]
     func claimCaptureLease(propertyID: UUID, deviceID: String, deviceLabel: String) async throws -> CaptureLeaseSnapshot
     func renewCaptureLease(deviceID: String, generation: Int64) async throws -> Bool
     func releaseCaptureLease(deviceID: String, generation: Int64) async throws -> Bool
@@ -42,6 +43,7 @@ enum CaptureLeaseError: LocalizedError {
 }
 
 extension PropertyStatusRepository {
+    func terminalDrafts(orgID: UUID, drafts: [DraftIdentity]) async throws -> [TerminalDraft] { [] }
     func discardSavedDraft(propertyID: UUID, sessionID: UUID, deviceID: String) async throws -> PropertyStatusSnapshot {
         throw CaptureLeaseError.unavailable
     }

@@ -24,23 +24,20 @@ enum CaptureContextLabel {
 struct PhotoNotesHeading {
     let context: String
     let angle: Int
-
     var angleLabel: String { "Angle \(angle)" }
     var title: String { "\(context) - \(angleLabel)" }
 
-    init(guided: GuidedShot) {
-        let label = CaptureContextLabel.concise(
-            building: guided.building, elevation: guided.targetElevation, detailType: guided.detailType
-        )
-        let fallback = guided.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        context = label.isEmpty ? (fallback.isEmpty ? "Guided" : fallback) : label
-        angle = max(1, guided.angleIndex ?? 1)
+    init(guided shot: GuidedShot) {
+        let label = CaptureContextLabel.concise(building: shot.building,
+            elevation: shot.targetElevation, detailType: shot.detailType)
+        let fallback = shot.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        context = label.isEmpty ? (fallback.isEmpty ? "Guided Shot" : fallback) : label
+        angle = max(1, shot.angleIndex ?? 1)
     }
 
     init(issue: Observation, displayAngle: Int?) {
-        let label = CaptureContextLabel.concise(
-            building: issue.building, elevation: issue.targetElevation, detailType: issue.detailType
-        )
+        let label = CaptureContextLabel.concise(building: issue.building,
+            elevation: issue.targetElevation, detailType: issue.detailType)
         context = label.isEmpty ? "Flagged Issue" : label
         angle = max(1, issue.targetAngleIndex ?? displayAngle ?? 1)
     }

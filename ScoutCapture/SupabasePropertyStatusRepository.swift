@@ -188,6 +188,21 @@ struct SupabasePropertyStatusRepository: PropertyStatusRepository {
             .execute().value as String
     }
 
+    func terminalDrafts(orgID: UUID, drafts: [DraftIdentity]) async throws -> [TerminalDraft] {
+        struct Request: Encodable {
+            let target_org_id: UUID
+            let target_drafts: [DraftIdentity]
+        }
+        var rows: [TerminalDraft] = []
+        for start in stride(from: 0, to: drafts.count, by: 100) {
+            let params = Request(target_org_id: orgID, target_drafts: Array(drafts.dropFirst(start).prefix(100)))
+            let batch: [TerminalDraft] = try await client.rpc("terminal_capture_drafts", params: params)
+                .execute().value
+            rows.append(contentsOf: batch)
+        }
+        return rows
+    }
+
     func discardSavedDraft(propertyID: UUID, sessionID: UUID, deviceID: String) async throws -> PropertyStatusSnapshot {
         let params = LocalDraftReleaseRPCPayload(targetPropertyID: propertyID,
             targetSessionID: sessionID, targetDeviceID: deviceID)

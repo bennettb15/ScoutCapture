@@ -28,22 +28,6 @@ final class GuidedShotLabelEditPolicyTests: XCTestCase {
         ))
     }
 
-    func testGuidedNotesUseTheSelectedAngle() {
-        let row = GuidedShot(title: "Overview", building: "B1", targetElevation: "North",
-                             detailType: "Overview", angleIndex: 2)
-        XCTAssertEqual(PhotoNotesHeading(guided: row).title, "B1 N Overview - Angle 2")
-        XCTAssertEqual(PhotoNotesHeading(guided: GuidedShot(title: "Roof")).title, "Roof - Angle 1")
-    }
-
-    func testFlaggedNotesPreferTheIssueAngleThenUseTheChecklistAngle() {
-        var issue = Observation(propertyID: UUID(), building: "B1", targetElevation: "North",
-                                detailType: "Overview", targetAngleIndex: 3)
-        XCTAssertEqual(PhotoNotesHeading(issue: issue, displayAngle: 4).title, "B1 N Overview - Angle 3")
-        issue.targetAngleIndex = nil
-        XCTAssertEqual(PhotoNotesHeading(issue: issue, displayAngle: 4).title, "B1 N Overview - Angle 4")
-        XCTAssertEqual(PhotoNotesHeading(issue: issue, displayAngle: nil).angleLabel, "Angle 1")
-    }
-
     func testSharedContextLabelKeepsExistingShortElevationRules() {
         XCTAssertEqual(CaptureContextLabel.concise(
             building: " B2 ", elevation: "South Elevation", detailType: " Sidewalk "
@@ -52,5 +36,21 @@ final class GuidedShotLabelEditPolicyTests: XCTestCase {
         XCTAssertEqual(CaptureContextLabel.concise(
             building: nil, elevation: nil, detailType: "Overview"
         ), "Overview")
+    }
+
+    func testNotesTitleFollowsSelectedGuidedShot() {
+        let shot = GuidedShot(title: "Overview", building: "B1", targetElevation: "North",
+                              detailType: "Overview", angleIndex: 2)
+        XCTAssertEqual(PhotoNotesHeading(guided: shot).title, "B1 N Overview - Angle 2")
+        XCTAssertEqual(PhotoNotesHeading(guided: GuidedShot(title: "Roof")).title, "Roof - Angle 1")
+    }
+
+    func testFlaggedNotesUseTheIssueAngleBeforeTheComputedAngle() {
+        var item = Observation(propertyID: UUID(), building: "B1", targetElevation: "North",
+                               detailType: "Overview", targetAngleIndex: 3)
+        XCTAssertEqual(PhotoNotesHeading(issue: item, displayAngle: 8).title, "B1 N Overview - Angle 3")
+        item.targetAngleIndex = nil
+        XCTAssertEqual(PhotoNotesHeading(issue: item, displayAngle: 12).title, "B1 N Overview - Angle 12")
+        XCTAssertEqual(PhotoNotesHeading(issue: item, displayAngle: nil).angle, 1)
     }
 }
