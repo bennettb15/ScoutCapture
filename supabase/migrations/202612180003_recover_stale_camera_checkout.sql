@@ -226,5 +226,3 @@ begin
 end;
 $$;
 revoke all on function public.recover_expired_camera_checkouts() from public, anon, authenticated, service_role;
-select cron.schedule('recover-expired-camera-checkouts','* * * * *',
-    'select public.recover_expired_camera_checkouts()');
