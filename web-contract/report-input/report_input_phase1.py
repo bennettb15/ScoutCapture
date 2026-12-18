@@ -1049,6 +1049,75 @@ def full_documentation_mode(metadata: dict[str, Any]) -> str:
     return "complete_capture"
 
 
+def replace_promoted_guided_entries(
+    entries: list[dict[str, Any]],
+    shots: list[dict[str, Any]],
+    issue_photos: dict[str, list[dict[str, Any]]],
+    visits: dict[str, int],
+) -> list[dict[str, Any]]:
+    """Replace a Guided reference in the Property Report only, preserving issue history."""
+    displayed = {e["shot_id"].lower() for e in entries if e.get("kind") == "photo"}
+    guided = {s["shot_id"].lower(): s for s in shots if s["shot_id"].lower() in displayed
+              and s.get("is_guided") and not s.get("is_flagged") and not s.get("issue_id")}
+    if not guided:
+        return entries
+
+    def view_key(shot: dict[str, Any]) -> tuple[str, str, str, int] | None:
+        building, elevation, detail = (case_key(shot.get(k)) for k in ("building", "elevation", "detail_type"))
+        if building and elevation and detail:
+            return building, elevation, detail, shot["angle_index"]
+        return None
+
+    moved = {}
+    for history in issue_photos.values():
+        latest = history[-1]["shot_id"]
+        if latest.lower() not in displayed:
+            continue
+        # Follow the original promotion even if a subsequent Punch List shot
+        # is flagged-only. A standalone issue never consumes a Guided view.
+        promotion = next((s for s in history if s.get("is_guided") and s.get("is_flagged")
+                          and s["source_shot_session_id"].lower() in visits), None)
+        if not promotion:
+            continue
+        predecessor = (trim(promotion.get("supersedes_shot_id")) or "").lower()
+        if predecessor:
+            # An explicit link must win over a coincidentally identical label.
+            if predecessor not in guided:
+                continue
+        else:
+            # Some captures have no predecessor ID. Only accept a unique
+            # earlier Guided row, never a newly documented view after the flag.
+            visit = visits[promotion["source_shot_session_id"].lower()]
+            prior = {sid: s for sid, s in guided.items()
+                     if visits.get(s["source_shot_session_id"].lower(), visit) < visit}
+            row = (trim(promotion.get("guided_row_id")) or "").lower()
+            matches = [sid for sid, s in prior.items()
+                       if row and row in (sid, (trim(s.get("guided_row_id")) or "").lower())]
+            if not matches:
+                key = view_key(promotion)
+                matches = [sid for sid, s in prior.items() if key and view_key(s) == key]
+            if len(matches) != 1:
+                continue
+            predecessor = matches[0]
+        moved.setdefault(predecessor, latest)
+
+    # Reuse the selected issue photo, including its stored angle and capture
+    # date. Do not copy the old caption or append the same issue a second time.
+    if not moved:
+        return entries
+    relocated = {sid.lower() for sid in moved.values()}
+    placed = set()
+    result = []
+    for entry in entries:
+        sid = (trim(entry.get("shot_id")) or "").lower()
+        if entry.get("kind") != "photo" or (sid not in moved and sid not in relocated):
+            result.append(entry)
+        elif sid in moved and sid not in placed:
+            result.append({"kind": "photo", "shot_id": moved[sid]})
+            placed.add(sid)
+    return result
+
+
 def compose_punchlist_history(
     sources: list[dict[str, Any]], storage: StorageProbe, *, include_prior_issues: bool = False,
     guided_lineage: dict[str, dict[str, Any]] | None = None,
@@ -1206,8 +1275,8 @@ def compose_punchlist_history(
             all_shots.append(shot)
             seen.add(shot_id)
     baseline_ids = {shot["shot_id"].lower() for shot in baseline_shots}
-    since_baseline = {str(source["row"].get("session_id") or "").lower()
-                      for source in sources[sources.index(baseline):]} if baseline else set()
+    since_baseline = {str(source["row"].get("session_id") or "").lower(): index
+                      for index, source in enumerate(sources[sources.index(baseline):])} if baseline else {}
     replacements = {shot["issue_id"].lower(): shot for shot in latest_shots
                     if (baseline and (include_prior_issues or shot["session_id"].lower() in since_baseline) and
                         shot["shot_id"].lower() not in baseline_ids)}
@@ -1298,6 +1367,7 @@ def compose_punchlist_history(
             continue
         entries.append({"kind": "photo", "shot_id": shot["shot_id"]})
         placed_shot_ids.add(shot_id)
+    entries = replace_promoted_guided_entries(entries, all_shots, issue_photos, since_baseline)
     current_ids = {shot["shot_id"].lower() for shot in (all_shots if baseline else latest_shots)}
     original_cover = next((shot for shot in historical_cover_shots
                            if shot["shot_id"].lower() not in current_ids

@@ -589,6 +589,88 @@ class SelectiveHistoryTests(unittest.TestCase):
         previous = next(item for item in result['comparisons'] if item['issue_id'] == 'issue-0')
         self.assertEqual(previous['previous_shot_id'], 'photo-0-visit1')
 
+    def test_guided_promotion_replaces_reclassified_retake_through_punchlist(self):
+        # QA 10.30: an Overview retake was relabeled Pool before it was flagged.
+        original = dict(shot(1, 'full', 1, guided=True), issueID=None, isFlagged=False)
+        other = dict(shot(2, 'full', 1, guided=True), issueID=None, isFlagged=False)
+        retake = dict(shot(1, 'retake', 2, guided=True, kind='retake'), issueID=None,
+                      isFlagged=False, supersedesShotID=original['shotID'])
+        flag = dict(shot(1, 'flag', 3, guided=True), detailType='Pool / Outdoor Amenities',
+                    supersedesShotID=retake['shotID'],
+                    logicalShotIdentity='session-flag|flagged|issue-1|b1|north|overview|1')
+        full = source('full', 1, 'full_documentation', [original, other])
+        follow = source('retake', 2, 'full_documentation', [retake])
+        promotion = source('flag', 3, 'full_documentation', [flag], [issue(1)])
+        for visit in (follow, promotion):
+            visit['metadata']['fullDocumentationMode'] = 'follow_up'
+        visits = [full, follow, promotion]
+        live = {retake['shotID']: {'detail_type': flag['detailType'], 'angle_index': 1}}
+        result = report_input.compose_punchlist_history(visits, Storage())
+        report_input.apply_operational_guided_shots(result, live)
+        self.assertEqual([e['shot_id'] for e in result['entries']], [flag['shotID'], other['shotID']])
+        self.assertEqual(result['punchlist_shots'][0]['angle_index'], 1)
+        self.assertIn(retake['shotID'], {s['shot_id'] for s in result['shots']})
+        for status in ('pending_review', 'resolved'):
+            update = dict(shot(1, 'update', 4, status=status, kind='resolved_capture'),
+                          detailType=flag['detailType'])
+            punch = source('update', 4, 'punchlist_visit', [update], [issue(1, status)])
+            result = report_input.compose_punchlist_history(visits + [punch], Storage())
+            self.assertEqual([e['shot_id'] for e in result['entries']], [update['shotID'], other['shotID']])
+            self.assertEqual(result['comparisons'][0]['previous_shot_id'], flag['shotID'])
+        old = report_input.compose_punchlist_history([full, follow], Storage())
+        self.assertEqual(old['entries'][0]['shot_id'], retake['shotID'])
+
+    def test_promoted_follow_up_addition_keeps_independent_issue_and_newer_guided_photo(self):
+        full = source('full', 1, 'full_documentation', [dict(shot(2, 'full', 1, True),
+                                                           issueID=None, isFlagged=False)])
+        regular = dict(shot(1, 'added', 2, True), issueID=None, isFlagged=False)
+        flag = dict(shot(1, 'flag', 3, True), supersedesShotID=regular['shotID'])
+        separate = dict(shot(8, 'flag', 3), angleIndex=1)
+        new = dict(shot(1, 'fresh', 4, True), issueID=None, isFlagged=False)
+        visits = [source('added', 2, 'full_documentation', [regular]),
+                  source('flag', 3, 'full_documentation', [flag, separate], [issue(1), issue(8)]),
+                  source('fresh', 4, 'full_documentation', [new])]
+        for visit in visits:
+            visit['metadata']['fullDocumentationMode'] = 'follow_up'
+        for count in (2, 3):
+            result = report_input.compose_punchlist_history([full] + visits[:count], Storage())
+            ids = [entry['shot_id'] for entry in result['entries']]
+            self.assertCountEqual(ids, ['photo-2-full', flag['shotID'], separate['shotID']]
+                                  + ([new['shotID']] if count == 3 else []))
+
+    def test_guided_promotion_without_predecessor_requires_unambiguous_guided_match(self):
+        regular = dict(shot(1, 'full', 1, True), issueID=None, isFlagged=False)
+        full = source('full', 1, 'full_documentation', [regular])
+        flag = shot(1, 'flag', 2, True)
+        follow = source('flag', 2, 'full_documentation', [flag], [issue(1)])
+        follow['metadata']['fullDocumentationMode'] = 'follow_up'
+        def ids():
+            return [e['shot_id'] for e in report_input.compose_punchlist_history(
+                [full, follow], Storage())['entries']]
+        self.assertEqual(ids(), [flag['shotID']])
+        flag['supersedesShotID'] = 'unrelated-id'
+        self.assertCountEqual(ids(), [regular['shotID'], flag['shotID']])
+        flag.pop('supersedesShotID')
+        flag['isGuided'] = False
+        self.assertCountEqual(ids(), [regular['shotID'], flag['shotID']])
+        flag['isGuided'] = True
+        full['metadata']['shots'].append(dict(regular, shotID='ambiguous'))
+        self.assertCountEqual(ids(), [regular['shotID'], 'ambiguous', flag['shotID']])
+
+    def test_guided_promotion_preserves_nonconsecutive_angle_in_property_index_and_photo(self):
+        regular = dict(shot(7, 'full', 1, True), issueID=None, isFlagged=False)
+        flag = dict(shot(7, 'follow', 2, True), supersedesShotID=regular['shotID'])
+        full = source('full', 1, 'full_documentation', [regular])
+        follow = source('follow', 2, 'full_documentation', [flag], [issue(7)])
+        follow['metadata']['fullDocumentationMode'] = 'follow_up'
+        result = report_input.compose_punchlist_history([full, follow], Storage())
+        validation = {'inputs': {'ordered_shots': result['shots'],
+                                 'property_report_entries': result['entries']}}
+        entries = report_renderer.property_entries(validation, report_renderer.MediaLookup({}, [], []))
+        self.assertEqual([(s['shot_id'], s['angle_index'], s['visual_state']) for s in entries],
+                         [(flag['shotID'], 7, 'flagged')])
+        self.assertTrue(entries[0]['caption'].endswith('ANGLE 7'))
+
     def test_new_issue_is_added_without_replacing_an_unrelated_guided_photo(self):
         new_issue = source('new', 4, 'punchlist_visit',
                            [shot(8, 'new', 4, kind='follow_up_capture')], [issue(8)])
