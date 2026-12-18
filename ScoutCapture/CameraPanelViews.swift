@@ -2557,6 +2557,40 @@ struct ActiveIssuesSheet: View {
         @State private var draftNote = ""
         @State private var noteSaveError: String? = nil
 
+        private var doneButton: some View {
+            Button("Done") { dismiss() }
+                .font(.body)
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .fixedSize()
+        }
+
+        private var notesHeader: some View {
+            HStack(spacing: 8) {
+                // Match the actual button width so both lines stay on the sheet centerline.
+                doneButton.hidden().accessibilityHidden(true).allowsHitTesting(false)
+                ViewThatFits(in: .horizontal) {
+                    Text(heading.title).font(.headline).fixedSize()
+                    VStack(spacing: 0) {
+                        Text(heading.context).font(.subheadline.weight(.semibold))
+                            .minimumScaleFactor(0.8)
+                            .truncationMode(.middle)
+                        Text(heading.angleLabel).font(.caption.weight(.medium))
+                    }
+                    .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(heading.title)
+                .accessibilityAddTraits(.isHeader)
+                doneButton
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Color(uiColor: .systemBackground))
+        }
+
         var body: some View {
             NavigationStack {
                 GeometryReader { geo in
@@ -2589,27 +2623,8 @@ struct ActiveIssuesSheet: View {
                         .background(Color(uiColor: .secondarySystemGroupedBackground))
                     }
                 }
-                .navigationTitle(heading.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        ViewThatFits(in: .horizontal) {
-                            Text(heading.title).font(.headline).fixedSize()
-                            VStack(spacing: 0) {
-                                Text(heading.context).font(.subheadline.weight(.semibold))
-                                    .truncationMode(.middle)
-                                Text(heading.angleLabel).font(.caption.weight(.medium))
-                            }
-                            .lineLimit(1)
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(heading.title)
-                        .accessibilityAddTraits(.isHeader)
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { dismiss() }
-                    }
-                }
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) { notesHeader }
             }
             .sheet(isPresented: $showingNoteComposer) {
                 NavigationStack {
