@@ -5,6 +5,13 @@ import XCTest
 final class FastLaneNextCaptureDecisionPlannerTests: XCTestCase {
     private let generatedIssueID = UUID()
 
+    func testCameraProfileAndLocationLockOnlyForArmedShots() {
+        XCTAssertFalse(FastLaneCaptureIntent.free.locksCameraSelection)
+        XCTAssertTrue(FastLaneCaptureIntent.guided(UUID()).locksCameraSelection)
+        XCTAssertTrue(FastLaneCaptureIntent.flagged(UUID()).locksCameraSelection)
+        XCTAssertTrue(FastLaneCaptureIntent.retake(UUID()).locksCameraSelection)
+    }
+
     private var planner: FastLaneNextCaptureDecisionPlanner {
         FastLaneNextCaptureDecisionPlanner(newIssueID: { self.generatedIssueID })
     }

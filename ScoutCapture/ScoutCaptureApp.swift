@@ -14446,7 +14446,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     @State private var isSavingFastCapture: Bool = false
     @State private var captureLeaseGeneration: Int64?
     @State private var captureLeaseHeldByOtherDevice = false
-    @State private var isCheckingCaptureLease = false
+    @StateObject private var shutterAccess = FastLaneShutterAccess()
     @State private var captureFlashVisible: Bool = false
     @State private var focusTap: FocusTap?
     @State private var capturedCount: Int = 0
@@ -14710,18 +14710,13 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
                 refreshFastLaneSideControlCounts(force: true)
             }
             if isAvailable, !isFastLaneExiting {
-                Task {
-                    await refreshCaptureLease()
-                    await verifyClaimAndCloseIfTransferred()
-                }
+                Task { await checkCameraAccess(.required) }
             }
         }
         .onChange(of: scenePhase) { oldPhase, newPhase in
+            if newPhase != .active { shutterAccess.cancelTap() }
             if oldPhase != .active, newPhase == .active, !isFastLaneExiting {
-                Task {
-                    await refreshCaptureLease()
-                    await verifyClaimAndCloseIfTransferred()
-                }
+                Task { await checkCameraAccess(.required) }
             }
             guard oldPhase != .active,
                   newPhase == .active,
@@ -14811,20 +14806,12 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             } else {
                 captureErrorMessage = "Checking camera access…"
             }
-            await refreshCaptureLease()
+            await shutterAccess.check(.required) { await refreshCaptureLease() }
             while !Task.isCancelled && !isFastLaneExiting {
                 try? await Task.sleep(for: .seconds(20))
                 guard !Task.isCancelled else { break }
                 if scenePhase == .active {
-                    await refreshCaptureLease()
-                    if isDraftResume {
-                        let stillOwned = await appState.claimOpenFastRuntimeDraftCapture(context: context)
-                        if !stillOwned {
-                            await verifyClaimAndCloseIfTransferred()
-                            continue
-                        }
-                    }
-                    await verifyClaimAndCloseIfTransferred()
+                    await checkCameraAccess(.heartbeat)
                 }
             }
         }
@@ -14847,6 +14834,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             refreshFastLaneSideControlCountsIfNeeded()
         }
         .onDisappear {
+            shutterAccess.cancelTap()
             if let generation = captureLeaseGeneration {
                 captureLeaseGeneration = nil
                 Task { await appState.releaseUserCaptureLease(generation: generation) }
@@ -15359,7 +15347,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             profileTitle: profile.title,
             profileSystemImage: profile == .residential ? "house.fill" : "building.2.fill",
             profileAccentColor: accent,
-            isProfileLocked: false,
+            isProfileLocked: isFastLaneCaptureIntentArmed,
             liveElevationReference: fastLaneLiveElevationReference,
             propertyName: propertyName,
             cloudStatus: fastLaneChromeCloudStatus,
@@ -15564,7 +15552,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private var isFastLaneCaptureIntentArmed: Bool {
-        fastLaneCaptureIntent != .free
+        fastLaneCaptureIntent.locksCameraSelection
     }
 
     private var fastLaneArmedReferenceModel: CameraChromeArmedReferenceModel? {
@@ -15700,7 +15688,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func toggleFastLaneCaptureProfileIfAllowed() {
-        guard !isSavingFastCapture && !camera.isCapturing else { return }
+        guard !isFastLaneCaptureIntentArmed, !isSavingFastCapture, !camera.isCapturing else { return }
         let targetProfile: CaptureProfile = fastLaneCaptureProfile == .residential ? .commercial : .residential
         fastLaneCaptureProfileState = targetProfile
         fastDetailTypesModel.resetSelectionsToOverview(for: targetProfile)
@@ -16377,10 +16365,13 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private var canUseFastShutter: Bool {
+        shutterAccess.canTap(generation: captureLeaseGeneration) && cameraReadyForShot
+    }
+
+    private var cameraReadyForShot: Bool {
         context.canCapture &&
             captureLeaseGeneration != nil &&
-            !isCheckingCaptureLease &&
-            !isVerifyingClaim &&
+            scenePhase == .active &&
             camera.isPreviewRunning &&
             !camera.isCapturing &&
             !isSavingFastCapture &&
@@ -16482,7 +16473,7 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func captureFastLanePhoto() {
-        guard canUseFastShutter else { return }
+        guard cameraReadyForShot else { return }
         let shutterTappedAt = Date()
         captureErrorMessage = nil
         captureWarningText = nil
@@ -16723,8 +16714,20 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
         }
     }
 
+    private func checkCameraAccess(_ kind: FastLaneShutterAccess.Check) async {
+        await shutterAccess.check(kind) {
+            await refreshCaptureLease()
+            guard !Task.isCancelled, !isFastLaneExiting else { return }
+            if kind == .heartbeat, isDraftResume {
+                _ = await appState.claimOpenFastRuntimeDraftCapture(context: context)
+            }
+            guard !Task.isCancelled, !isFastLaneExiting else { return }
+            await verifyClaimAndCloseIfTransferred()
+        }
+    }
+
     private func refreshCaptureLease() async {
-        guard !isFastLaneExiting, !isClosing, !isCheckingCaptureLease else { return }
+        guard !isFastLaneExiting else { return }
         guard appState.isNetworkAvailable else {
             if captureLeaseGeneration != nil {
                 captureErrorMessage = nil
@@ -16733,8 +16736,6 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
             }
             return
         }
-        isCheckingCaptureLease = true
-        defer { isCheckingCaptureLease = false }
         if let generation = captureLeaseGeneration {
             do {
                 if try await appState.renewUserCaptureLease(generation: generation) {
@@ -16774,25 +16775,33 @@ private struct DebugFastRuntimePrototypeCameraPreviewView: View {
     }
 
     private func beginFastLaneShutter() {
-        guard canUseFastShutter, let generation = captureLeaseGeneration else { return }
-        if !appState.isNetworkAvailable {
-            captureFastLanePhoto()
-            return
-        }
-        isCheckingCaptureLease = true
-        Task { @MainActor in
-            defer { isCheckingCaptureLease = false }
+        guard canUseFastShutter else { return }
+        let intent = fastLaneCaptureIntent
+        let metadata = fastMetadataContext
+        let online = appState.isNetworkAvailable
+        shutterAccess.tap(generation: captureLeaseGeneration) { generation in
+            cameraReadyForShot && captureLeaseGeneration == generation &&
+                !captureLeaseHeldByOtherDevice && !isVerifyingClaim &&
+                !showFastLaneSessionActionsSheet && fastLaneSideControlSheetMode == nil &&
+                !showFastLaneGallery && !showFastLaneControlsMenu &&
+                !showFastLaneDetailNoteOverlay && !isShowingFastMetadataPicker &&
+                fastLaneCaptureIntent == intent && fastMetadataContext == metadata
+        } authorize: { generation in
+            if !online && !appState.isNetworkAvailable { return true }
             do {
-                guard try await appState.renewUserCaptureLease(generation: generation) else {
-                    captureLeaseGeneration = nil
-                    captureErrorMessage = "Camera access moved or expired. Connect and reopen this capture."
-                    return
-                }
-                isCheckingCaptureLease = false
-                captureFastLanePhoto()
+                let granted = try await appState.renewUserCaptureLease(generation: generation)
+                guard !Task.isCancelled, captureLeaseGeneration == generation else { return false }
+                if granted { return true }
+                captureLeaseGeneration = nil
+                captureErrorMessage = "Camera access moved or expired. Connect and reopen this capture."
             } catch {
-                captureErrorMessage = "Capture paused. Connect to renew camera access."
+                if !Task.isCancelled {
+                    captureErrorMessage = "Capture paused. Connect to renew camera access."
+                }
             }
+            return false
+        } capture: {
+            captureFastLanePhoto()
         }
     }
 

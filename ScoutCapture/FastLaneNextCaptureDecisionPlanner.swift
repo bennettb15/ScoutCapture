@@ -6,6 +6,8 @@ enum FastLaneCaptureIntent: Equatable {
     case flagged(UUID)
     case retake(UUID)
 
+    var locksCameraSelection: Bool { self != .free }
+
     var source: String {
         switch self {
         case .free:

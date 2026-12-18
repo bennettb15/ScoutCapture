@@ -462,6 +462,7 @@ struct CameraChromeView<PreviewContent: View, OverlayContent: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(display.isProfileLocked)
         .opacity(display.isProfileLocked ? 0.76 : 1.0)
         .rotationEffect(usesLandscapeChrome ? display.glyphRotationAngle : .zero)
         .animation(glyphRotationAnimation, value: glyphRotationDegrees)
