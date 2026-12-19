@@ -6,6 +6,8 @@ Every minute the database checks occupied properties whose heartbeat and last st
 
 If the checkout has an owner and device but no draft, session row, original, snapshot or upload in progress, the job preserves the checkout in `paused_capture_checkouts` with `automatic=true`. The property returns to its previous exported state or to idle. A new visit gets its own session ID. Deleted properties are skipped.
 
+A recovery marker for the current session prevents this release. A marker for an earlier session also blocks release unless the server confirms a completed discard or an exported session for the same property. The old discard record or export remains intact.
+
 The phone may still have offline photos. The server keeps the original session ID separate from any new visit. The original account and device can claim that exact session or publish its draft again when the property is free. A competing camera lease or occupancy blocks the return. If another visit is underway, finish it before reconnecting the original phone. Separate visits are never merged automatically. Property deletion stays blocked while a checkout is preserved.
 
 ## Saved drafts

@@ -412,4 +412,42 @@ begin
     raise notice 'PASS first visit released, competing lease protected, original camera reclaimed';
 end;
 $$;
+do $$
+declare
+    org uuid := '18120300-0000-0000-0000-000000000002';
+    pid uuid := gen_random_uuid();
+    sid uuid := gen_random_uuid();
+    previous uuid := gen_random_uuid();
+    prior timestamptz := now()-interval '5 hours';
+begin
+    insert into public.properties(id,org_id,name,updated_by) values(pid,org,'QA earlier recovery',auth.uid());
+    insert into public.property_status(property_id,org_id,status,active_session_id,owner_user_id,owner_device_id,
+        updated_by,heartbeat_at,updated_at,recovered_checkout_session_id)
+    values(pid,org,'occupied',sid,auth.uid(),'phone-A',auth.uid(),prior,prior,previous);
+    assert public.recover_expired_camera_checkouts()=0,'unresolved marker must stay protected';
+    insert into public.discarded_capture_drafts(session_id,property_id,device_id,discarded_by)
+        values(previous,pid,'phone-A',auth.uid());
+    assert exists(select from public.discarded_capture_drafts where session_id=previous and property_id is null);
+    assert public.recover_expired_camera_checkouts()=1,'already discarded previous recovery blocked a different visit';
+    assert exists(select from public.paused_capture_checkouts where session_id=sid and automatic);
+    assert exists(select from public.discarded_capture_drafts where session_id=previous);
+    assert not exists(select from public.discarded_capture_drafts where session_id=sid);
+    assert exists(select from public.property_status where property_id=pid and status='idle'
+                  and recovered_checkout_session_id is null);
+    raise notice 'PASS previous completed discard verified, unresolved recovery protected';
+    pid := gen_random_uuid();
+    previous := gen_random_uuid();
+    sid := gen_random_uuid();
+    insert into public.properties(id,org_id,name,updated_by) values(pid,org,'QA earlier export',auth.uid());
+    insert into public.sessions(id,org_id,property_id,title,status,started_at,completed_at,exported_at,updated_by)
+    values(previous,org,pid,'Completed QA visit','completed',prior,prior,prior,auth.uid());
+    insert into public.property_status(property_id,org_id,status,active_session_id,owner_user_id,owner_device_id,
+        updated_by,heartbeat_at,updated_at,recovered_checkout_session_id,last_exported_session_id)
+    values(pid,org,'occupied',sid,auth.uid(),'phone-A',auth.uid(),prior,prior,previous,previous);
+    assert public.recover_expired_camera_checkouts()=1;
+    assert exists(select from public.property_status where property_id=pid and status='exported'
+                  and last_exported_session_id=previous and recovered_checkout_session_id is null);
+    raise notice 'PASS prior completed export retained';
+end;
+$$;
 rollback;
