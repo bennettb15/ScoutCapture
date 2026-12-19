@@ -45441,7 +45441,7 @@ final class AppState: ObservableObject {
             clearOriginalUploadProgress(propertyID: pid, sessionID: sid)
             fastRuntimeDraftsByPropertyID = remaining
             galleryRecoveryWaiting.remove(sid)
-            showHubTransientStatusMessage("Previous session recovered. \(summary.photoCount) \(summary.photoCount == 1 ? "photo" : "photos") saved to Gallery.")
+            showHubTransientStatusMessage("Previous session recovered. \(summary.photoCount) \(summary.photoCount == 1 ? "photo" : "photos") saved to the web portal Gallery.")
         } catch {
             if galleryRecoveryWaiting.contains(sid), unchanged(), !Task.isCancelled {
                 showHubTransientStatusMessage("Photos saved on this device. Refresh online to retry Gallery recovery.")
