@@ -259,7 +259,8 @@ declare
     snap uuid := '18120300-0000-0000-0000-000000000005';
     p public.property_status%rowtype;
 begin
-    assert public.recover_expired_camera_checkouts()=1;
+    -- Exercise the legacy personal handoff separately from the new pause scheduler.
+    assert public.restore_stale_camera_draft(pid);
     select * into p from public.property_status where property_id=pid;
     assert p.status='draft' and p.draft_session_id=sid and p.owner_device_id='ipad-test-device'
         and p.owner_user_id=auth.uid() and p.active_session_id=sid;
@@ -291,7 +292,7 @@ rollback to restored;
 -- Finish recovery of the saved draft, with no outstanding lease for this QA user.
 do $$
 begin
-    assert public.recover_expired_camera_checkouts()=1;
+    assert public.restore_stale_camera_draft('18120300-0000-0000-0000-000000000003');
 end;
 $$;
 
@@ -325,7 +326,7 @@ begin
            (property_id,org_id,occupied_by_user_id,occupied_by_device_id,occupied_at,updated_at,updated_by)
            values($1,$3,auth.uid(),''phone-B'',$4,$4,auth.uid())',
         'insert into public.sessions(id,org_id,property_id,title,status,started_at,updated_by,is_sealed,updated_at)
-           values($2,$3,$1,''QA unsaved'',''draft'',$4,auth.uid(),false,$4)',
+           values($2,$3,$1,''QA unsaved'',''draft'',$4,auth.uid(),false,now())',
         'with uploading as (
             insert into public.sessions(id,org_id,property_id,title,status,started_at,updated_by,is_sealed,updated_at)
             values(gen_random_uuid(),$3,$1,''QA upload'',''draft'',$4,auth.uid(),false,$4) returning id)

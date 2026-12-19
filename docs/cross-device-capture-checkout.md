@@ -12,16 +12,15 @@ The iOS and Android 2.0.6 integration builds add one camera checkout per signed-
 - Save Draft & Exit releases the account checkout after saving the local draft. Existing Move Draft verification still checks the cloud checkpoint and originals. The receiving device claims the account checkout before changing property draft ownership.
 - The server lease never copies local-only photos. The existing verified draft handoff remains the condition for transfer.
 
-## Property checkout after lost connection or force-close
+## Organization handoff and interrupted visits
 
-- If a camera that was opened online stops checking in because of lost internet or a force-close, the account camera checkout expires after two minutes. Other properties can then be opened on a second device.
-- The original property remains occupied until the original device reconnects, confirms its local photos have synced, and finishes the session. Reconnection by itself does not release the property.
-- On Session View, the originating device shows **Resume Session** for an occupied property. Other devices show **Checked Out**. Tapping Checked Out explains that the session must be finished on the original device. The other device cannot see or count device-only photos. After the original device reconnects, syncs, and chooses Save Draft & Exit, a verified cloud draft may show Move Draft on the other device. If another device currently holds the account camera checkout, the original device waits for that checkout to be released before reopening capture.
-- A connected, heartbeating session remains Occupied and locked elsewhere. A force-close does not release the property, including a session with no photos. The originating device must reopen it and exit explicitly. A zero-photo server count cannot authorize release, because offline photos would be invisible there.
-- Do not automatically release an occupied property because the server sees no photo rows. Photos captured offline are invisible to that check. Do not offer cloud recovery for a draft whose photos are only on the original device.
-- The server keeps an occupied property with an active session checked out after its heartbeat stops. The originating device may resume that session. Both clients keep the other device blocked before the session picker.
+A writer with access to the property can move a fully synced draft after an explicit online **Save Draft & Exit**. The server checks role, property access, device, lease, latest snapshot and complete photo inventory on each move. The receiving phone verifies the originals before claiming. The session ID stays the same and the previous phone loses write access. A field user who receives another person's draft cannot permanently discard it. The original creator or a manager or owner must hold the draft to discard it.
 
-## Current verification
+The account lease and the property checkout have separate timers. After three minutes of inactivity the next recovery pass may pause an interrupted visit, including a partially uploaded one. The original phone can resume it online when the property is free. A teammate can start a separate visit. An empty exit, a force-close or another saved draft does not supersede the first visit.
+
+Only a later completed and exported visit redirects the earlier phone to Gallery recovery. Uploaded originals appear in the web portal Gallery while paused. The phone verifies already uploaded originals and sends missing files on return. Photos that never left the device require that device. See [checkout operations](../supabase/ops/expired-camera-checkouts.md).
+
+## Earlier device verification
 
 - Android Debug reopened an interrupted draft as **Resume Session**, then an explicit online Save Draft & Exit changed it to **Draft**. iPhone Debug showed **Checked Out** while Android had that camera open.
 - The updated iPhone Debug 2.0.5 build 6 passed Brian's offline force-close, online force-close, and offline Save Draft & Exit checks on QA Test 10.32: it showed **Resume Session** and reopened the camera without a stuck camera-access message.

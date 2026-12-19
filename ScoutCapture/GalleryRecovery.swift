@@ -46,7 +46,25 @@ nonisolated struct GalleryOriginal: Equatable, Encodable, Sendable {
     }
 }
 
-extension SupabasePropertyStatusRepository {
+protocol GalleryRecoveryServing {
+    func preservedOriginals(_ key: DraftIdentity, device: String) async throws -> [String: String]
+    func galleryRecovery(_ key: DraftIdentity, device: String, action: String,
+                         photos: [GalleryOriginal]?) async throws -> String
+}
+
+extension GalleryRecoveryServing {
+    func galleryRecovery(_ key: DraftIdentity, device: String, action: String) async throws -> String {
+        try await galleryRecovery(key, device: device, action: action, photos: nil)
+    }
+}
+
+extension SupabasePropertyStatusRepository: GalleryRecoveryServing {
+    func preservedOriginals(_ key: DraftIdentity, device: String) async throws -> [String: String] {
+        try await client.rpc("recovery_originals", params: [
+            "pid": key.propertyID.uuidString, "sid": key.sessionID.uuidString, "device": device
+        ]).execute().value
+    }
+
     private struct Request: Encodable {
         let pid: UUID
         let sid: UUID
@@ -89,6 +107,7 @@ enum GalleryRecovery {
     }
 
     static func archive(folder: URL, key: DraftIdentity, count: Int,
+                        preserved: [String: String] = [:],
                         request: (String, [GalleryOriginal]) async throws -> String,
                         upload: (String, URL) async throws -> Void,
                         download: (String) async throws -> Data) async throws {
@@ -100,8 +119,15 @@ enum GalleryRecovery {
         guard result == "staged" || result == "stored" else { throw CocoaError(.fileWriteUnknown) }
         for (url, photo) in files {
             try Task.checkCancellation()
-            let path = "\(key.sessionID.uuidString.lowercased())/\(photo.id)-\(photo.sha256).jpg"
-            if result == "staged" {
+            let sid = key.sessionID.uuidString.lowercased()
+            let identity = "\(photo.id)-\(photo.sha256)"
+            let existing = preserved[identity]
+            if let existing {
+                guard existing.hasPrefix("sessions/\(sid)/shots/\(photo.id)/"),
+                      !existing.split(separator: "/").contains("..") else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            let path = existing ?? "\(sid)/\(identity).jpg"
+            if existing == nil && result == "staged" {
                 // Immutable object. A retry may find the previous upload already there.
                 do { try await upload(path, url) } catch { try Task.checkCancellation() }
             }

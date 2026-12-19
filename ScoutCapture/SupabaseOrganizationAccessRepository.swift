@@ -190,7 +190,10 @@ struct SupabaseOrganizationAccessRepository: OrganizationAccessRepository {
         let (memberships, organizations) = try await (membershipRows, orgRows)
         let namesByID = Dictionary(uniqueKeysWithValues: organizations
             .filter { $0.deletedAt == nil }.map { ($0.id, $0.name) })
-        return memberships.filter { $0.deletedAt == nil && $0.userID == userID }
+        return memberships.filter {
+            $0.deletedAt == nil && $0.userID == userID &&
+                ["owner", "manager", "field"].contains($0.role.lowercased())
+        }
             .compactMap { row in
                 namesByID[row.orgID].map {
                     ActiveOrganizationMembership(id: row.orgID, name: $0, role: row.role,

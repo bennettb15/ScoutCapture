@@ -190,6 +190,7 @@ final class DraftCheckpointRepositoryTests: XCTestCase {
             draftID: UUID? = nil,
             ownerID: UUID? = nil,
             deviceID: String? = "ipad-installation",
+            reason: String = "saved_draft",
             updatedBy: UUID? = nil
         ) -> PropertyStatusSnapshot {
             PropertyStatusSnapshot(
@@ -198,13 +199,19 @@ final class DraftCheckpointRepositoryTests: XCTestCase {
                 pendingExportSessionID: nil, lastExportedSessionID: nil,
                 ownerUserID: ownerID, ownerDeviceID: deviceID,
                 heartbeatAt: Date(), updatedAt: Date(), updatedBy: updatedBy,
-                statusReason: "saved_draft", revision: 1
+                statusReason: reason, revision: 1
             )
         }
         func eligible(_ status: PropertyStatusSnapshot) -> Bool {
             policy.canMove(record: status, organizationID: organizationID,
                            actorID: actorID, deviceID: "iphone-installation")
         }
+        XCTAssertTrue(eligible(record(organization: organizationID, draftID: sessionID,
+                                      ownerID: UUID(), reason: "team_draft_ready")))
+        XCTAssertFalse(eligible(record(organization: organizationID, draftID: sessionID,
+                                       ownerID: actorID, reason: "team_draft_saving")))
+        XCTAssertFalse(eligible(record(organization: UUID(), draftID: sessionID,
+                                       ownerID: UUID(), reason: "team_draft_ready")))
         XCTAssertTrue(eligible(record(organization: organizationID, draftID: sessionID,
                                       ownerID: actorID)))
         XCTAssertTrue(eligible(record(organization: organizationID, draftID: sessionID,

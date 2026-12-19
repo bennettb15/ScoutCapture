@@ -9028,7 +9028,17 @@ final class AppState: ObservableObject {
                 notes: session.notes,
                 sha256Hex: Self.sessionSnapshotSHA256Hex(for:)
             )
-            guard draftCheckpointFingerprintStore.load(sessionID: sessionID) != fingerprint else { return }
+            if draftCheckpointFingerprintStore.load(sessionID: sessionID) == fingerprint {
+                // An unchanged draft may already have uploaded before Save Draft & Exit.
+                if let publisher = draftCheckpointRepository as? DraftHandoffPublishing,
+                   let row = try await draftCheckpointRepository?.fetch(snapshotID: nil, propertyID: propertyID,
+                        sessionID: sessionID, limit: 1, offset: 0).first,
+                   row.rawSessionJSONSHA256 == build.envelope.rawSessionJSONSHA256 {
+                    _ = try await publisher.confirmExit(DraftIdentity(propertyID: propertyID, sessionID: sessionID),
+                        device: currentDeviceIdentifier(), snapshot: row.id)
+                }
+                return
+            }
             try await ensureSupabaseSessionPrerequisites(
                 propertyID: propertyID, sessionID: sessionID,
                 metadata: metadata, orgID: orgID
@@ -9043,6 +9053,10 @@ final class AppState: ObservableObject {
             )
             guard result.outcome == .succeeded else {
                 throw SessionSnapshotUploadError.notPreviewable(result.message ?? "draft_checkpoint_upload_failed")
+            }
+            if let snapshot = result.snapshotID, let publisher = draftCheckpointRepository as? DraftHandoffPublishing {
+                _ = try await publisher.confirmExit(DraftIdentity(propertyID: propertyID, sessionID: sessionID),
+                    device: currentDeviceIdentifier(), snapshot: snapshot)
             }
             draftCheckpointFingerprintStore.save(fingerprint, sessionID: sessionID)
             draftCheckpointRetryCountBySessionID.removeValue(forKey: sessionID)
@@ -15601,10 +15615,7 @@ final class AppState: ObservableObject {
               let actorID = authenticatedSupabaseUser?.id,
               let record = propertyStatusByPropertyID[propertyID],
               let sessionID = record.draftSessionID,
-              draftMoveEligibility.canMove(
-                  record: record, organizationID: organizationID,
-                  actorID: actorID, deviceID: currentDeviceIdentifier()
-              ),
+              isHomeDraftOwnedOnOtherDevice(record),
               let draftCheckpointRepository else { return false }
 
         do {
@@ -15627,7 +15638,7 @@ final class AppState: ObservableObject {
                         Set($0.manifest.media.map(\.id)) == currentCloudShotIDs
                 },
                 organizationID: organizationID, propertyID: propertyID,
-                sessionID: sessionID, actorID: actorID
+                sessionID: sessionID, actorID: record.ownerUserID ?? actorID
             ) else {
                 print("[DraftRecovery] propertyID=\(propertyID) no_checkpoint_for_cloud_shots=\(currentCloudShotIDs.count)")
                 return false
@@ -15640,6 +15651,8 @@ final class AppState: ObservableObject {
                 allowVerifiedDraftMoveReplacement: true
             )
             guard restore.allowed, restore.sessionID == sessionID,
+                  record.statusReason != "team_draft_ready" || restore.missingOriginalShotCount == 0,
+                  authenticatedSupabaseUser?.id == actorID, activeOrganizationID == organizationID,
                   restore.sourceSnapshotID == checkpoint.id,
                   restore.hydratedShotCount + restore.missingOriginalShotCount == checkpoint.shotCount else {
                 print("[DraftRecovery] propertyID=\(propertyID) restore=\(restore.blockedReason ?? "count_or_snapshot_mismatch")")
@@ -37981,6 +37994,9 @@ final class AppState: ObservableObject {
               let actorID = authenticatedSupabaseUser?.id,
               let orgID = activeOrganizationID,
               isNetworkAvailable else { return false }
+        if let local = fastRuntimeDraftBadgeSummary(for: record.propertyID,
+                currentUserID: actorID, currentDeviceID: currentDeviceIdentifier()),
+           local.sessionID != record.draftSessionID { return false }
         return draftMoveEligibility.canMove(
             record: record, organizationID: orgID,
             actorID: actorID, deviceID: currentDeviceIdentifier()
@@ -41444,7 +41460,7 @@ final class AppState: ObservableObject {
                 // is offline. Only an exact server match can distinguish it
                 // from an explicit transfer of this same draft.
                 let key = DraftIdentity(propertyID: context.propertyID, sessionID: context.sessionID)
-                let server = propertyStatusRepository as? SupabasePropertyStatusRepository
+                let server = propertyStatusRepository as? GalleryRecoveryServing
                 let disposition = try? await server?.galleryRecovery(key, device: currentDeviceIdentifier(), action: "status")
                 var nextDrafts = fastRuntimeDraftsByPropertyID
                 if disposition == "paused" || disposition == "history" {
@@ -41506,7 +41522,7 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled else { return true }
         guard let draftCheckpointRepository else { return false }
         do {
-            if let server = propertyStatusRepository as? SupabasePropertyStatusRepository,
+            if let server = propertyStatusRepository as? GalleryRecoveryServing,
                let local = fastRuntimeDraftsByPropertyID[context.propertyID],
                local.sessionID == context.sessionID,
                propertyStatusByPropertyID[context.propertyID]?.draftSessionID != context.sessionID {
@@ -41712,6 +41728,10 @@ final class AppState: ObservableObject {
             let didReleaseCheckout: Bool
             if didPublish {
                 didReleaseCheckout = await releaseSavedFastRuntimeDraftOccupancy(context: context)
+                if didReleaseCheckout, let publisher = draftCheckpointRepository as? DraftHandoffPublishing,
+                   (try? await publisher.registerExit(summary, device: currentDeviceIdentifier())) == true {
+                    scheduleDraftCheckpoint(propertyID: summary.propertyID, sessionID: summary.sessionID)
+                }
             } else {
                 didReleaseCheckout = false
             }
@@ -45439,7 +45459,7 @@ final class AppState: ObservableObject {
         let pid = summary.propertyID, sid = summary.sessionID
         let key = DraftIdentity(propertyID: pid, sessionID: sid)
         let device = currentDeviceIdentifier()
-        guard let server = propertyStatusRepository as? SupabasePropertyStatusRepository,
+        guard let server = propertyStatusRepository as? GalleryRecoveryServing,
               let media = mediaTransferRepository, summary.photoCount > 0,
               summary.ownerDeviceID == device, visibleFastCaptureID != sid,
               propertyStatusByPropertyID[pid]?.activeSessionID != sid,
@@ -45457,7 +45477,9 @@ final class AppState: ObservableObject {
                   unchanged() else { return }
             galleryRecoveryWaiting.insert(sid)
             let folder = try Self.stableFastRuntimeDraftRoot(propertyID: pid, sessionID: sid)
+            let preserved = try await server.preservedOriginals(key, device: device)
             try await GalleryRecovery.archive(folder: folder, key: key, count: summary.photoCount,
+                preserved: preserved,
                 request: { action, photos in
                     guard unchanged() else { throw CancellationError() }
                     return try await server.galleryRecovery(key, device: device, action: action, photos: photos)
@@ -45465,7 +45487,7 @@ final class AppState: ObservableObject {
                     try await media.uploadFile(bucket: GalleryRecovery.bucket, path: path, fileURL: file,
                                                contentType: "image/jpeg", upsert: false)
                 }, download: { path in
-                    try await media.download(bucket: GalleryRecovery.bucket, path: path)
+                    try await media.download(bucket: path.hasPrefix("sessions/") ? "scoutcapture-originals" : GalleryRecovery.bucket, path: path)
                 })
             guard unchanged(), !Task.isCancelled else { return }
             var remaining = fastRuntimeDraftsByPropertyID
@@ -45606,6 +45628,8 @@ final class AppState: ObservableObject {
     ) -> FastRuntimeDraftSummary? {
         guard let summary = fastRuntimeDraftsByPropertyID[propertyID],
               summary.photoCount > 0,
+              summary.ownerUserID == nil || summary.ownerUserID == currentUserID,
+              summary.ownerDeviceID == nil || summary.ownerDeviceID == currentDeviceID,
               !fastRuntimeClaimTransferMarkerStore.exists(at: summary.draftRootPath),
               !fastRuntimeDraftSessionWasFinalized(propertyID: propertyID, sessionID: summary.sessionID) else {
             return nil
@@ -45661,7 +45685,7 @@ final class AppState: ObservableObject {
             propertyID: propertyID,
             sessionID: summary.sessionID,
             deviceID: deviceID,
-            reason: "fast_local_draft_saved"
+            reason: "team_draft_saving"
         )
         if !didPublish {
             print("[FastLaneDraftStatus] retry_needed propertyID=\(propertyID.uuidString) sessionID=\(summary.sessionID.uuidString)")

@@ -32,6 +32,13 @@ final class GalleryRecoveryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), bytes)
         try await run(bytes)
         XCTAssertEqual(actions, ["stage","stage","finish"])
+        let hash = GalleryOriginal.hash(bytes)
+        let path = "sessions/\(key.sessionID.uuidString.lowercased())/shots/\(photo.id.uuidString.lowercased())/test.jpg"
+        try await GalleryRecovery.archive(folder: root, key: key, count: 1,
+            preserved: ["\(photo.id.uuidString.lowercased())-\(hash)": path],
+            request: { action, _ in action == "stage" ? "staged" : "stored" },
+            upload: { _, _ in XCTFail("Already uploaded original must be reused") },
+            download: { requested in XCTAssertEqual(requested, path); return bytes })
         try bytes.write(to: root.appendingPathComponent("Originals/extra.jpg"))
         XCTAssertThrowsError(try GalleryRecovery.inventory(folder: root, key: key, expected: 1))
     }

@@ -21,7 +21,9 @@ struct SavedDraftMoveEligibility: DraftMoveEligibilityChecking {
               !ownerDeviceID.isEmpty else { return false }
         return record.orgID == organizationID && record.status == .draft &&
             record.draftSessionID != nil &&
-            (record.ownerUserID ?? record.updatedBy) == actorID &&
+            record.statusReason != "team_draft_saving" && record.statusReason != "team_draft_moved" &&
+            ((record.ownerUserID ?? record.updatedBy) == actorID ||
+                (record.statusReason == "team_draft_ready" && record.ownerUserID != nil)) &&
             ownerDeviceID != deviceID
     }
 }

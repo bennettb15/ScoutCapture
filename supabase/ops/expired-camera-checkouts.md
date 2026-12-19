@@ -20,11 +20,13 @@ If recovery stops, keep the app installed and the phone signed in. Refresh Sessi
 
 Deploy the migration and portal before distributing the new mobile builds. Check the earlier visit in Gallery by capture date, test its ZIP download, and confirm that the later exported session still supplies the current report. Include the recovered bucket and manifests in future backup planning.
 
-## Saved drafts
+## Partially uploaded visits and shared drafts
 
-A saved draft must have its original owner and device, the same active and draft session, and a current checkpoint matching every uploaded original. A recent snapshot or session lock prevents automatic recovery.
+An expired camera can have a complete checkpoint and still have newer offline photos. The scheduled pass preserves the visit separately. It leaves an active lease, recent uploads, export work, conflicting ownership and manual holds alone. The original phone may resume online while the property is free. An empty second visit has no effect on this right.
 
-For a match, the next Session View refresh shows the owner’s draft. A second phone on that account can use **Move Draft**. The destination must acquire the camera and verify the same complete checkpoint. Missing photos, extra uploads or a changed checkpoint block that move. The original session ID and photo history stay intact.
+The service-only Gallery view includes uploaded originals with matching property, session, shot, bucket, size and checksum metadata as soon as the visit is paused. Resuming removes this temporary listing. After a later export the original phone verifies matching bytes and uploads only missing photos. The view combines both sources by session and shot ID. No report package is created for a recovered visit.
+
+An explicit **Save Draft & Exit** registers the local photo IDs. The server checks the latest checkpoint and cloud objects before advertising **Move Draft**. The receiving app verifies the checkpoint and media, then the server repeats the checks under a row lock. A successful transfer records both editors and devices in `draft_handoff_history`. Older personal drafts retain the same-account path. A failed or interrupted exit from an updated client stays private and becomes eligible for a pause after inactivity.
 
 ## If the checkout stays occupied
 
@@ -59,4 +61,4 @@ select public.set_interrupted_checkout_aside(
 
 ## Validation
 
-Run `supabase/tests/20261218_recover_stale_camera_checkout.sql` with psql and `ON_ERROR_STOP=1` in an empty, isolated Supabase database with all migrations applied. It creates synthetic fixtures and rolls back. The scheduled job is named `recover-expired-camera-checkouts`. To pause automatic recovery while investigating a problem, a database operator can disable that job in Supabase Cron. Existing recovered or paused sessions retain their state.
+Run `supabase/tests/20261218_recover_stale_camera_checkout.sql` and `supabase/tests/20261219_org_draft_handoff.sql` separately with psql and `ON_ERROR_STOP=1` in an empty, isolated Supabase database with all migrations applied. It creates synthetic fixtures and rolls back. The scheduled job is named `recover-expired-camera-checkouts`. To pause automatic recovery while investigating a problem, a database operator can disable that job in Supabase Cron. Existing recovered or paused sessions retain their state.
