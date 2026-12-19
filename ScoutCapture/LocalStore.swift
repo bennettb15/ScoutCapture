@@ -2935,11 +2935,16 @@ final class LocalStore {
         sessionID: UUID,
         observations: [Observation]? = nil
     ) throws -> SessionMetadata {
-        try readOrRecoverSessionMetadata(
+        let metadata = try readOrRecoverSessionMetadata(
             propertyID: propertyID,
             sessionID: sessionID,
             observations: observations
         )
+        guard metadata.status == .draft else { return metadata }
+        return GalleryOnlyReferences.cached(propertyID).draft(metadata) { shot in
+            let folder = sessionFolderURL(propertyID: propertyID, sessionID: sessionID)
+            return fileManager.fileExists(atPath: folder.appendingPathComponent(shot.originalRelativePath).path)
+        }
     }
 
     /// Reads saved status and shot fields without running legacy recovery or
@@ -6593,7 +6598,8 @@ final class LocalStore {
         }
 
         let data = try Data(contentsOf: fileURL)
-        return try decoder.decode([GuidedShot].self, from: data)
+        let rows = try decoder.decode([GuidedShot].self, from: data)
+        return GalleryOnlyReferences.cached(propertyID).operationalRows(rows)
     }
 
     private func writeGuidedShots(_ guidedShots: [GuidedShot], propertyID: UUID) throws {

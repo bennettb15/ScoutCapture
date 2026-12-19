@@ -122,6 +122,31 @@ final class DraftCheckpointPolicyTests: XCTestCase {
         XCTAssertTrue(result.guidedShots.allSatisfy { $0.shot == nil && !$0.isCompleted })
     }
 
+    func testVerifiedGalleryVisitsStayOutOfGuidedAndDoNotBlockReturn() {
+        let visit = UUID(), recovered = UUID(), active = UUID()
+        let path = "/Properties/\(propertyID)/Sessions/\(visit)/Originals/\(recovered).jpg"
+        let row = GuidedShot(id: recovered, title: "Overview", angleIndex: 6, referenceImagePath: path)
+        let current = GuidedShot(id: active, title: "Overview", angleIndex: 6,
+                                 shot: Shot(id: active), isCompleted: true)
+        let stale = shot(id: recovered, bucket: nil, path: nil, checksum: nil, state: "pending")
+        let local = metadata(shots: [stale], guidedShots: [row, current])
+        let verified = GalleryOnlyReferences(propertyID: propertyID,
+            visits: [recovered.uuidString.lowercased(): visit])
+        XCTAssertEqual(verified.operationalRows([row, current]), [current])
+        let filtered = verified.draft(local) { _ in false }
+        XCTAssertTrue(filtered.shots.isEmpty)
+        XCTAssertEqual(filtered.guidedShots, [current])
+        XCTAssertEqual(verified.draft(local) { _ in true }.shots.map(\.shotID), [recovered])
+        var reused = row
+        reused.shot = Shot(id: active)
+        XCTAssertEqual(verified.operationalRows([reused]), [reused])
+        for receipt in [GalleryOnlyReferences(propertyID: propertyID, visits: [:]),
+                        GalleryOnlyReferences(propertyID: UUID(), visits: verified.visits),
+                        GalleryOnlyReferences(propertyID: propertyID, visits: [recovered.uuidString.lowercased(): UUID()])] {
+            XCTAssertEqual(receipt.draft(local) { _ in false }.shots.map(\.shotID), [recovered])
+        }
+    }
+
     func testPriorVisitPhotosStayOutOfCurrentDraftTransferCheckpoint() throws {
         let priorID = UUID()
         let currentID = UUID()

@@ -28,6 +28,12 @@ The service-only Gallery view includes uploaded originals with matching property
 
 An explicit **Save Draft & Exit** registers the local photo IDs. The server checks the latest checkpoint and cloud objects before advertising **Move Draft**. The receiving app verifies the checkpoint and media, then the server repeats the checks under a row lock. A successful transfer records both editors and devices in `draft_handoff_history`. Older personal drafts retain the same-account path. A failed or interrupted exit from an updated client stays private and becomes eligible for a pause after inactivity.
 
+## Recovered references in a Follow-Up
+
+The iPhone checks `verified_gallery_photo_ids` at property entry. A writer with property access receives only the recovered photo IDs and their source visit IDs. The lookup excludes pending recovery manifests and paused visits. The phone ignores a historical Guided reference only when the original property, source visit and photo ID match. An angle label alone cannot identify a recovered photo.
+
+When investigating a return move, compare the current session's uploaded photo IDs with the checkpoint. Local metadata can also include earlier visit references. Keep all current originals and preserve any unverified local work.
+
 ## If the checkout stays occupied
 
 An offline phone can take pictures after its last successful upload. The server cannot detect those files. When available, bring the original phone online, finish syncing and use **Save Draft & Exit** there. Avoid simultaneous work. Do not use **Clear draft and photos** to release a checkout.

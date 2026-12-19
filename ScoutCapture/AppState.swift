@@ -16197,6 +16197,9 @@ final class AppState: ObservableObject {
         }
         var recoveredMetadata = candidate.metadata
         recoveredMetadata.shots.removeAll { missingShotIDs.contains($0.shotID) }
+        // Filter only after validating the original snapshot bytes and counts.
+        recoveredMetadata.guidedShots = GalleryOnlyReferences.cached(propertyID)
+            .operationalRows(recoveredMetadata.guidedShots)
         recoveredMetadata.guidedShots = recoveredMetadata.guidedShots.map { guided in
             var row = guided
             if let captured = row.shot, missingShotIDs.contains(captured.id) {
@@ -39561,6 +39564,18 @@ final class AppState: ObservableObject {
     }
 
     @MainActor
+    private func refreshGalleryOnlyReferences(propertyID: UUID) async {
+        guard let reader = propertyStatusRepository as? GalleryReferenceReading,
+              let user = authenticatedSupabaseUser?.id, let org = activeOrganizationID,
+              isNetworkAvailable, canAccessProperty(propertyID) else { return }
+        let generation = authenticatedAccessContextGeneration
+        guard let verified = try? await reader.verifiedGalleryReferences(propertyID: propertyID),
+              verified.propertyID == propertyID,
+              isCurrentAuthenticatedAccessContext(userID: user, organizationID: org, generation: generation)
+        else { return }
+        verified.cache()
+    }
+
     func evaluateFreshPropertyTapEntryPreflight(
         propertyID: UUID,
         context: String
@@ -39575,8 +39590,11 @@ final class AppState: ObservableObject {
             propertyID: propertyID,
             targetSessionID: nil
         )
+        async let gallery: Void = refreshGalleryOnlyReferences(propertyID: propertyID)
         do {
-            guard let freshRecord = try await fetchPropertyStatusRecord(propertyID: propertyID) else {
+            let status = try await fetchPropertyStatusRecord(propertyID: propertyID)
+            await gallery
+            guard let freshRecord = status else {
                 if propertyStatusByPropertyID[propertyID] != nil {
                     var nextCache = propertyStatusByPropertyID
                     nextCache.removeValue(forKey: propertyID)
@@ -45501,6 +45519,7 @@ final class AppState: ObservableObject {
             clearOriginalUploadProgress(propertyID: pid, sessionID: sid)
             fastRuntimeDraftsByPropertyID = remaining
             galleryRecoveryWaiting.remove(sid)
+            await refreshGalleryOnlyReferences(propertyID: pid)
             showGalleryRecoveryNotice(sessionID: sid, propertyID: pid, photoCount: summary.photoCount)
         } catch {
             if galleryRecoveryWaiting.contains(sid), unchanged(), !Task.isCancelled {

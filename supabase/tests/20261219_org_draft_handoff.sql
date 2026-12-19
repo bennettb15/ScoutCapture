@@ -188,12 +188,22 @@ begin
         jsonb_build_object('id',missing,'sha256',repeat('b',64),'capturedAt',now(),'size',5,'originalPath','forged'));
     assert public.gallery_recovery(pid,sid,'ipad-test-device','stage',photos)='staged';
     assert public.gallery_recovery(pid,sid,'ipad-test-device','finish',photos)='incomplete';
+    assert public.verified_gallery_photo_ids(pid)='{}'::jsonb;
     insert into storage.objects(bucket_id,name,metadata)
     values('scoutcapture-recovered',sid||'/'||missing||'-'||repeat('b',64)||'.jpg','{"size":5}');
     assert public.gallery_recovery(pid,sid,'ipad-test-device','finish',photos)='stored';
     assert public.gallery_recovery(pid,sid,'ipad-test-device','finish',photos)='stored';
     assert (select jsonb_array_length(manifest)=2 and manifest::text not like '%forged%' and manifest::text like '%move.jpg%'
         from public.gallery_recovery_entries where session_id=sid);
+    assert public.verified_gallery_photo_ids(pid)=jsonb_build_object(photo::text,sid,missing::text,sid);
+    assert not has_function_privilege('anon','public.verified_gallery_photo_ids(uuid)','execute');
+    perform set_config('request.jwt.claim.sub','18120300-0000-0000-0000-000000000009',true);
+    assert public.verified_gallery_photo_ids(pid)='{}'::jsonb;
+    perform set_config('request.jwt.claim.sub','18120300-0000-0000-0000-000000000008',true);
+    assert public.verified_gallery_photo_ids(pid)='{}'::jsonb;
+    perform set_config('request.jwt.claim.sub',peer::text,true);
+    assert public.verified_gallery_photo_ids(pid)->>photo::text=sid::text;
+    perform set_config('request.jwt.claim.sub',actor::text,true);
     assert (public.rebuild_property_status(pid)).last_exported_session_id=b;
     select entry_state into result from public.get_or_claim_property_entry_status(pid,'ipad-test-device',gen_random_uuid());
     assert result='unlocked_and_claimed',result;
