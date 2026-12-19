@@ -450,4 +450,70 @@ begin
     raise notice 'PASS prior completed export retained';
 end;
 $$;
+rollback to restored;
+-- Synthetic fixtures from the checkout suite. Run in a disposable DB only.
+do $$
+declare
+    org uuid := '18120300-0000-0000-0000-000000000002';
+    pid uuid := gen_random_uuid();
+    a uuid := gen_random_uuid();
+    b uuid := gen_random_uuid();
+    c uuid := gen_random_uuid();
+    prior timestamptz := now()-interval '5 hours';
+    result text;
+    lease bigint;
+    photo uuid := gen_random_uuid();
+    path text := a||'/'||photo||'-'||repeat('a',64)||'.jpg';
+    photos jsonb := jsonb_build_array(jsonb_build_object('id',photo,'size',112,'sha256',repeat('a',64),'capturedAt',prior));
+begin
+    insert into public.properties(id,org_id,name,updated_by) values(pid,org,'QA interrupted return',auth.uid());
+    insert into public.property_status(property_id,org_id,status,active_session_id,owner_user_id,owner_device_id,
+        updated_by,heartbeat_at,updated_at)
+    values(pid,org,'occupied',a,auth.uid(),'phone-A',auth.uid(),prior,prior);
+    assert public.pause_expired_empty_checkout(pid);
+    assert public.gallery_recovery(pid,a,'phone-A','status')='paused';
+    assert public.gallery_recovery(pid,a,'phone-A','stage',photos)='denied';
+    select (public.claim_user_capture_lease(pid,'phone-B')->>'generation')::bigint into lease;
+    select entry_state into result from public.get_or_claim_property_entry_status(pid,'phone-B',b);
+    assert result='unlocked_and_claimed',result;
+    insert into public.sessions(id,org_id,property_id,title,status,started_at,completed_at,exported_at,updated_by)
+    values(b,org,pid,'Completed second visit','completed',now(),now(),now(),auth.uid());
+    perform public.set_property_status_exported(pid,b,'phone-B');
+    assert public.release_user_capture_lease('phone-B',lease);
+    assert public.gallery_recovery(pid,a,'phone-A','status')='history';
+    assert public.gallery_recovery(pid,a,'phone-B','status')='denied';
+    assert public.gallery_recovery(pid,b,'phone-A','status')='none';
+    assert not has_table_privilege('authenticated','public.gallery_recoveries','select');
+    assert not has_function_privilege('anon','public.gallery_recovery(uuid,uuid,text,text,jsonb)','execute');
+    begin
+        perform public.get_or_claim_property_entry_status(pid,'phone-A',a);
+        raise exception 'stale reclaim accepted';
+    exception when raise_exception then
+        if sqlerrm not like 'This earlier visit%' then raise; end if;
+    end;
+    assert public.gallery_recovery(pid,a,'phone-A','stage','[]')='invalid';
+    assert public.gallery_recovery(pid,a,'phone-A','stage',photos)='staged';
+    assert public.gallery_recovery(pid,a,'phone-A','stage',photos)='staged';
+    assert public.gallery_recovery(pid,a,'phone-A','stage',photos||photos)='invalid';
+    assert public.gallery_recovery(pid,a,'phone-A','finish',photos)='incomplete';
+    assert public.gallery_recovery_object_allowed(path,true);
+    assert not public.gallery_recovery_object_allowed(path||'.other',true);
+    insert into storage.objects(bucket_id,name,metadata) values('scoutcapture-recovered',path,'{"size":110}');
+    assert public.gallery_recovery(pid,a,'phone-A','finish',photos)='incomplete';
+    assert not exists(select from public.gallery_recoveries where session_id=a and verified_at is not null);
+    update storage.objects set metadata='{"size":112}' where bucket_id='scoutcapture-recovered' and name=path;
+    select entry_state into result from public.get_or_claim_property_entry_status(pid,'phone-C',c);
+    assert result='unlocked_and_claimed',result;
+    assert public.gallery_recovery(pid,a,'phone-A','finish',photos)='stored';
+    assert public.gallery_recovery(pid,a,'phone-A','finish',photos)='stored';
+    assert not public.gallery_recovery_object_allowed(path,true);
+    assert public.gallery_recovery_object_allowed(path,false);
+    assert exists(select from public.property_status where property_id=pid and active_session_id=c and last_exported_session_id=b);
+    assert not exists(select from public.sessions where id=a);
+    assert not exists(select from public.shots where session_id=a);
+    assert not exists(select from public.paused_capture_checkouts where session_id=a);
+    assert not exists(select from public.discarded_capture_drafts where session_id=a);
+    raise notice 'PASS Gallery-only recovery, retry, file sizes, concurrent visit, stale claim, unchanged export';
+end;
+$$;
 rollback;

@@ -8,7 +8,17 @@ If the checkout has an owner and device but no draft, session row, original, sna
 
 A recovery marker for the current session prevents this release. A marker for an earlier session also blocks release unless the server confirms a completed discard or an exported session for the same property. The old discard record or export remains intact.
 
-The phone may still have offline photos. The server keeps the original session ID separate from any new visit. The original account and device can claim that exact session or publish its draft again when the property is free. A competing camera lease or occupancy blocks the return. If another visit is underway, finish it before reconnecting the original phone. Separate visits are never merged automatically. Property deletion stays blocked while a checkout is preserved.
+The phone may still have offline photos. The server keeps the original session ID separate from any new visit. The original account and device can claim that exact session or publish its draft again when the property is free and there is no later completed visit. A competing camera lease or occupancy blocks the return. Separate visits are never merged automatically. Property deletion stays blocked while a checkout is preserved.
+
+## Gallery recovery in 2.0.7
+
+When a different visit completes and exports after the automatic pause, the database reserves the earlier ID for Gallery. It blocks late attempts to publish that ID as current work. An explicit Move Draft still follows the original ID through completion and never creates a historical copy.
+
+When the original account opens Session View online on the original device, the app checks its local draft IDs. The phone sends the capture dates and metadata and uploads JPEG originals to the private `scoutcapture-recovered` bucket. The phone downloads each original to verify its SHA-256 digest. The server checks the manifest and object sizes before making the visit visible. Only then can the app retire its local draft. A lost acknowledgement is safe to retry.
+
+If recovery stops, keep the app installed and the phone signed in. Refresh Session View online. A missing file, changed manifest or failed checksum keeps the local work in place. An operator can check `gallery_recoveries.verified_at` and the manifest count for the specific session. Do not restore a Gallery reservation as an operational checkout. Older app builds cannot upload a Gallery reservation. An offline original still requires its original device.
+
+Deploy the migration and portal before distributing the new mobile builds. Check the earlier visit in Gallery by capture date, test its ZIP download, and confirm that the later exported session still supplies the current report. Include the recovered bucket and manifests in future backup planning.
 
 ## Saved drafts
 

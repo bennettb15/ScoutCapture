@@ -41439,15 +41439,22 @@ final class AppState: ObservableObject {
                     photoCount: capturedPhotoCount,
                     lastMetadataContext: lastMetadataContext
                 )
-                // A transferred claim must never be republished as this device's
-                // draft. Keep the originals for manual recovery, outside normal
-                // draft resume and automatic status publishing.
-                try fastRuntimeClaimTransferMarkerStore.mark(
-                    at: URL(fileURLWithPath: summary.draftRootPath, isDirectory: true)
-                )
+                // A separate visit can occupy the property while this phone
+                // is offline. Only an exact server match can distinguish it
+                // from an explicit transfer of this same draft.
+                let key = DraftIdentity(propertyID: context.propertyID, sessionID: context.sessionID)
+                let server = propertyStatusRepository as? SupabasePropertyStatusRepository
+                let disposition = try? await server?.galleryRecovery(key, device: currentDeviceIdentifier(), action: "status")
                 var nextDrafts = fastRuntimeDraftsByPropertyID
-                if nextDrafts[context.propertyID]?.sessionID == context.sessionID {
-                    nextDrafts.removeValue(forKey: context.propertyID)
+                if disposition == "paused" || disposition == "history" {
+                    nextDrafts[context.propertyID] = summary
+                } else {
+                    try fastRuntimeClaimTransferMarkerStore.mark(
+                        at: URL(fileURLWithPath: summary.draftRootPath, isDirectory: true)
+                    )
+                    if nextDrafts[context.propertyID]?.sessionID == context.sessionID {
+                        nextDrafts.removeValue(forKey: context.propertyID)
+                    }
                 }
                 try fastRuntimeDraftIndexStore.save(Array(nextDrafts.values))
                 fastRuntimeDraftsByPropertyID = nextDrafts
@@ -41498,6 +41505,16 @@ final class AppState: ObservableObject {
         guard backendFeatureFlags.supabaseEnabled else { return true }
         guard let draftCheckpointRepository else { return false }
         do {
+            if let server = propertyStatusRepository as? SupabasePropertyStatusRepository,
+               let local = fastRuntimeDraftsByPropertyID[context.propertyID],
+               local.sessionID == context.sessionID,
+               propertyStatusByPropertyID[context.propertyID]?.draftSessionID != context.sessionID {
+                let identity = DraftIdentity(propertyID: context.propertyID, sessionID: context.sessionID)
+                let state = try await server.galleryRecovery(identity, device: currentDeviceIdentifier(), action: "status")
+                if state == "paused" {
+                    guard await publishSavedFastRuntimeDraftStatus(local) else { return false }
+                } else if state != "none" { return false }
+            }
             let result = try await draftCheckpointRepository.claimOpenSavedDraftCapture(
                 propertyID: context.propertyID,
                 sessionID: context.sessionID,
@@ -45371,6 +45388,67 @@ final class AppState: ObservableObject {
         return true
     }
 
+    var visibleFastCaptureID: UUID?
+    private var galleryRecoveryInFlight = Set<UUID>()
+    private var galleryRecoveryWaiting = Set<UUID>()
+
+    func waitingForGalleryRecovery(_ id: UUID) -> Bool {
+        galleryRecoveryWaiting.contains(id)
+    }
+
+    private func recoverGalleryDraft(_ summary: FastRuntimeSavedDraftSummary, root: URL,
+                                     user: UUID, org: UUID, generation: UInt64) async {
+        let pid = summary.propertyID, sid = summary.sessionID
+        let key = DraftIdentity(propertyID: pid, sessionID: sid)
+        let device = currentDeviceIdentifier()
+        guard let server = propertyStatusRepository as? SupabasePropertyStatusRepository,
+              let media = mediaTransferRepository, summary.photoCount > 0,
+              summary.ownerDeviceID == device, visibleFastCaptureID != sid,
+              propertyStatusByPropertyID[pid]?.activeSessionID != sid,
+              !activeFastRuntimeCompletionUploadSessionIDs.contains(sid),
+              galleryRecoveryInFlight.insert(sid).inserted else { return }
+        defer { galleryRecoveryInFlight.remove(sid) }
+        func unchanged() -> Bool {
+            isCurrentAuthenticatedAccessContext(userID: user, organizationID: org, generation: generation)
+                && fastRuntimeDraftsByPropertyID[pid] == summary && currentSession?.propertyID != pid
+                && canAccessProperty(pid) && discardingDraftID == nil && visibleFastCaptureID != sid
+                && !activeFastRuntimeCompletionUploadSessionIDs.contains(sid)
+        }
+        do {
+            guard try await server.galleryRecovery(key, device: device, action: "status") == "history",
+                  unchanged() else { return }
+            galleryRecoveryWaiting.insert(sid)
+            let folder = try Self.stableFastRuntimeDraftRoot(propertyID: pid, sessionID: sid)
+            try await GalleryRecovery.archive(folder: folder, key: key, count: summary.photoCount,
+                request: { action, photos in
+                    guard unchanged() else { throw CancellationError() }
+                    return try await server.galleryRecovery(key, device: device, action: action, photos: photos)
+                }, upload: { path, file in
+                    try await media.uploadFile(bucket: GalleryRecovery.bucket, path: path, fileURL: file,
+                                               contentType: "image/jpeg", upsert: false)
+                }, download: { path in
+                    try await media.download(bucket: GalleryRecovery.bucket, path: path)
+                })
+            guard unchanged(), !Task.isCancelled else { return }
+            var remaining = fastRuntimeDraftsByPropertyID
+            remaining.removeValue(forKey: pid)
+            try fastRuntimeDraftIndexStore.save(Array(remaining.values))
+            try RetiredDraftFiles.retire(root: root, identity: key, verified: true)
+            retiredDraftSessionIDs.insert(sid)
+            UserDefaults.standard.set(true, forKey: "gallery.recovered.\(sid.uuidString)")
+            draftCheckpointTasksBySessionID.removeValue(forKey: sid)?.cancel()
+            pendingDraftCheckpointSessionIDs.remove(sid)
+            clearOriginalUploadProgress(propertyID: pid, sessionID: sid)
+            fastRuntimeDraftsByPropertyID = remaining
+            galleryRecoveryWaiting.remove(sid)
+            showHubTransientStatusMessage("Previous session recovered. \(summary.photoCount) \(summary.photoCount == 1 ? "photo" : "photos") saved to Gallery.")
+        } catch {
+            if galleryRecoveryWaiting.contains(sid), unchanged(), !Task.isCancelled {
+                showHubTransientStatusMessage("Photos saved on this device. Refresh online to retry Gallery recovery.")
+            }
+        }
+    }
+
     // The property may already be idle or have a newer visit. Only a positive
     // result for the original session authorizes retiring this device's copy.
     @MainActor
@@ -45380,10 +45458,22 @@ final class AppState: ObservableObject {
               let root = try? Self.fastRuntimeDraftsRootURL() else { return }
         let requested = Set(propertyIDs)
         let generation = authenticatedAccessContextGeneration
+        // A swipe can interrupt the last index write after the files have
+        // already reached the stable directory. Inspect only existing folders.
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            atPath: root.appendingPathComponent("Drafts").path)) ?? []
+        for pid in folders.compactMap(UUID.init(uuidString:)) where requested.contains(pid)
+            && fastRuntimeDraftsByPropertyID[pid] == nil && canAccessProperty(pid)
+            && currentSession?.propertyID != pid && visibleFastCaptureID == nil {
+            _ = recoverUnindexedStableFastRuntimeDraft(propertyID: pid, orgID: org)
+        }
         let local = fastRuntimeDraftsByPropertyID.filter { id, summary in
             requested.contains(id) && id == summary.propertyID && summary.orgID == org &&
             summary.ownerUserID == user && canAccessProperty(id) && currentSession?.propertyID != id &&
             propertyStatusByPropertyID[id]?.draftSessionID != summary.sessionID
+        }
+        for summary in local.values {
+            await recoverGalleryDraft(summary, root: root, user: user, org: org, generation: generation)
         }
         let keys = local.values.map { DraftIdentity(propertyID: $0.propertyID, sessionID: $0.sessionID) }
         guard !keys.isEmpty,
@@ -45435,7 +45525,7 @@ final class AppState: ObservableObject {
     private var retiredDraftSessionIDs: Set<UUID> = []
 
     private func fastRuntimeDraftSessionWasFinalized(propertyID: UUID, sessionID: UUID) -> Bool {
-        if retiredDraftSessionIDs.contains(sessionID) { return true }
+        if retiredDraftSessionIDs.contains(sessionID) || UserDefaults.standard.bool(forKey: "gallery.recovered.\(sessionID.uuidString)") { return true }
         if Self.fastRuntimeCompletionWasRequested(
             propertyID: propertyID,
             sessionID: sessionID,

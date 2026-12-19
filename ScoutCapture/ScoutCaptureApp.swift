@@ -1381,6 +1381,7 @@ struct SessionHubView: View {
                     initialProfileLocked: request.initialProfileLocked,
                     isDebugMode: false,
                     onDismiss: { closeResult in
+                        appState.visibleFastCaptureID = nil
                         if closeResult.lockAction.hasPrefix("claim_transferred") {
                             transferredClaimPhotoCount = closeResult.photoCount
                             transferredClaimPropertyName = closeResult.propertyName
@@ -1402,6 +1403,7 @@ struct SessionHubView: View {
                 )
                 .environmentObject(appState)
                 .onAppear {
+                    appState.visibleFastCaptureID = request.context.sessionID
                     guard fastLaneOpeningProperty?.id == request.context.propertyID else { return }
                     fastLaneOpeningProperty = nil
                     isOpeningProperty = false
@@ -4513,6 +4515,14 @@ struct SessionHubView: View {
                 guard tapToken == propertyTapToken else { return }
                 await appState.reconcileSavedDrafts(propertyIDs: [property.id])
                 guard tapToken == propertyTapToken else { return }
+                if let draft = appState.fastRuntimeDraftsByPropertyID[property.id],
+                   appState.waitingForGalleryRecovery(draft.sessionID) {
+                    isOpeningProperty = false
+                    fastLaneOpeningProperty = nil
+                    pressedPropertyID = nil
+                    appState.showHubTransientStatusMessage("Gallery recovery pending. Your photos are saved on this device.")
+                    return
+                }
                 await repairFastDraftStartBeforeEntry(propertyID: property.id)
                 guard tapToken == propertyTapToken else { return }
                 if appState.hasTransferredFastRuntimeDraftMarker(propertyID: property.id),
