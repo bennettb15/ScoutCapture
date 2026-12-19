@@ -76,7 +76,23 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
         }
     }
 
+    func testLongPropertyNameKeepsRecoveryStatusAndCountVisible() async throws {
+        let name = "North Commons " + String(repeating: "Residential Apartment Building ", count: 6) + "Penthouse"
+        try await withRefreshingSessionView(propertyName: name) { appState, propertyID, window, finishRefresh in
+            await finishRefresh()
+            appState.showGalleryRecoveryNotice(sessionID: UUID(), propertyID: propertyID, photoCount: 12)
+            let text = try await waitForText("Session recovered", in: window).joined(separator: " ")
+            let heading = try XCTUnwrap(text.range(of: "Session recovered", options: .caseInsensitive))
+            let title = text[..<heading.lowerBound]
+            XCTAssertTrue(title.contains("North Commons"), text)
+            XCTAssertFalse(title.contains("Penthouse"), text)
+            XCTAssertTrue(text.localizedCaseInsensitiveContains("12 photos saved"), text)
+            XCTAssertTrue(text.localizedCaseInsensitiveContains("web portal Gallery"), text)
+        }
+    }
+
     private func withRefreshingSessionView(
+        propertyName: String = "Screen Test Property",
         _ check: @MainActor (AppState, UUID, UIWindow, @MainActor () async -> Void) async throws -> Void
     ) async throws {
         let organizationID = UUID()
@@ -84,7 +100,7 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
         let repository = EmptyThenPropertyScreenRepository(property: PropertyListRecord(
             id: UUID(), orgID: organizationID, folderID: nil, captureProfile: nil,
             clientName: nil, clientEmail: nil, clientPhone: nil,
-            name: "Screen Test Property", addressLine1: "123 Main St", city: "Columbus",
+            name: propertyName, addressLine1: "123 Main St", city: "Columbus",
             state: "OH", postalCode: "43215", baselineSessionID: nil,
             isArchived: false, deletedAt: nil, createdAt: timestamp,
             updatedAt: timestamp, updatedBy: nil, revision: 1

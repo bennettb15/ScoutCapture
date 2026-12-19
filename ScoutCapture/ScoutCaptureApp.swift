@@ -2532,8 +2532,18 @@ struct SessionHubView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         let name = appState.displayNameForProperty(id: notice.propertyID)
-                        Text(recovered ? "\(name) · Session recovered" : "\(name) · Gallery recovery pending")
-                            .font(.subheadline.bold())
+                        let status = recovered ? "Session recovered" : "Gallery recovery pending"
+                        ViewThatFits(in: .horizontal) {
+                            Text("\(name) · \(status)")
+                                .fixedSize(horizontal: true, vertical: true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(name)
+                                    .lineLimit(2)
+                                    .truncationMode(.tail)
+                                Text(status)
+                            }
+                        }
+                        .font(.subheadline.bold())
                         Text(notice.message)
                             .font(.footnote)
                     }
