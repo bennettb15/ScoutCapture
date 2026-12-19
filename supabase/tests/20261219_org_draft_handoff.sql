@@ -117,6 +117,73 @@ reset role;
 rollback to scope_check;
 
 savepoint initial;
+-- The previous phone reopened a draft and exported it, but a separate
+-- property occupancy row survived. The new phone force-quit before saving.
+do $$
+declare
+    pid uuid := '18120300-0000-0000-0000-000000000003';
+    org uuid := '18120300-0000-0000-0000-000000000002';
+    sid uuid := '18120300-0000-0000-0000-000000000004';
+    peer uuid := '18120300-0000-0000-0000-000000000007';
+    prior uuid := gen_random_uuid();
+    receipt uuid := gen_random_uuid();
+    old_time timestamptz := now()-interval '27 hours';
+    phone text := 'ipad-test-device';
+    result text;
+begin
+    insert into public.sessions(id,org_id,property_id,title,status,started_at,completed_at,exported_at,updated_by,is_sealed)
+        values(prior,org,pid,'Previous visit','completed',old_time-interval '1 day',
+               old_time+interval '5 seconds',old_time+interval '1 minute',peer,true);
+    update public.property_status set last_exported_session_id=prior, draft_session_id=null,
+        heartbeat_at=now() where property_id=pid;
+    delete from public.property_session_occupancy where property_id=pid;
+    insert into public.property_session_occupancy
+        (property_id,org_id,occupied_by_user_id,occupied_by_device_id,occupied_at,updated_at,updated_by)
+        values(pid,org,peer,'previous-phone',old_time,old_time,peer);
+    select reason into result from public.get_or_claim_property_entry_status(pid,phone,null);
+    assert result='current_user_occupied',result;
+    assert (public.claim_user_capture_lease(pid,phone)->>'granted')::boolean;
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='occupied_elsewhere';
+    insert into public.session_snapshots(id,org_id,property_id,session_id,snapshot_kind,snapshot_schema_version,
+        trigger,session_status,is_sealed,payload_storage_bucket,payload_storage_path,payload_byte_size,
+        raw_session_json_sha256,snapshot_payload_sha256,created_by,created_at)
+    values(receipt,org,pid,prior,'completed',1,'completed','completed',true,'scoutcapture-session-snapshots',
+        public.session_snapshot_expected_storage_path(org,pid,prior,'completed',receipt),555,
+        repeat('b',64),repeat('c',64),peer,old_time+interval '7 seconds');
+    insert into public.session_upload_intents(session_id,org_id,property_id,owner_user_id,session_type,
+        report_mode,expected_shot_count,completed_snapshot_id)
+        values(prior,org,pid,peer,'full_documentation','all',1,receipt);
+    insert into public.user_capture_leases(user_id,device_id,property_id,expires_at)
+        values(peer,'previous-phone',pid,now()+interval '1 minute');
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='occupied_elsewhere';
+    delete from public.user_capture_leases where user_id=peer;
+    -- An export by that same user is insufficient if the marker was
+    -- refreshed afterwards, or another visit still holds a lock.
+    update public.property_session_occupancy set occupied_at=now() where property_id=pid;
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='occupied_elsewhere';
+    delete from public.property_session_occupancy where property_id=pid;
+    insert into public.property_session_occupancy
+        (property_id,org_id,occupied_by_user_id,occupied_by_device_id,occupied_at,updated_at,updated_by)
+        values(pid,org,peer,'previous-phone',old_time,old_time,peer);
+    update public.sessions set locked_by_user_id=peer,locked_at=now() where id=prior;
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='occupied_elsewhere';
+    update public.sessions set locked_by_user_id=null,locked_at=null where id=prior;
+    assert not has_function_privilege('authenticated',
+        'public.occupancy_matches_prior_export(public.property_status,public.sessions,public.property_session_occupancy)','execute');
+    assert public.claim_open_saved_draft_capture(pid,sid,'other-phone')='not_owner';
+    result:=public.claim_open_saved_draft_capture(pid,sid,phone);
+    assert result='claimed',result;
+    assert (select status='occupied' and active_session_id=sid and draft_session_id is null
+        and last_exported_session_id=prior from public.property_status where property_id=pid);
+    assert (select occupied_by_device_id=phone and occupied_by_user_id=auth.uid()
+        from public.property_session_occupancy where property_id=pid);
+    assert (select count(*)=1 from public.shots where session_id=sid and deleted_at is null);
+    perform public.promote_local_property_status_draft(pid,sid,phone,'team_draft_saving');
+    assert public.release_saved_draft_capture_occupancy(pid,sid,phone)='released';
+    raise notice 'PASS original phone resumes over proven prior export occupancy and exits safely';
+end;
+$$;
+rollback to initial;
 -- Force-close before Save Draft & Exit. The first tap can renew the
 -- occupancy heartbeat while the draft pointer is still empty.
 do $$

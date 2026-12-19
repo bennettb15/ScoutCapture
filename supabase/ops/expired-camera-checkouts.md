@@ -6,6 +6,8 @@ Every minute the database checks occupied properties whose heartbeat and last st
 
 A force-closed camera can have an active session ID and no saved draft ID even when originals have uploaded. The originating account and device can resume that exact occupied session with a fresh camera lease. This renews occupancy without publishing a draft or registering an exit. Save Draft & Exit still requires a verified checkpoint before the team can move the work. Once the checkout expires, the existing paused visit rules apply.
 
+A different occupancy marker normally blocks resume. For an interrupted checkout only, the server can replace that marker during the original phone's successful claim if it belongs to the previous sealed export. Its owner and timestamps must match the completed session and upload receipt, and the current session must be newer. Recent markers, competing camera leases, locked sessions, incomplete uploads and pending cleanup block this exception. No photos, drafts or reports are removed.
+
 ## Before the first sync
 
 If the checkout has an owner and device but no draft, session row, original, snapshot or upload in progress, the job preserves the checkout in `paused_capture_checkouts` with `automatic=true`. The property returns to its previous exported state or to idle. A new visit gets its own session ID. Deleted properties are skipped.
