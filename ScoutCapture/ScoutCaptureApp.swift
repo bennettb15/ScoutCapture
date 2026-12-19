@@ -1305,7 +1305,7 @@ struct SessionHubView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top, spacing: 0) {
-                countersHeader
+                SessionHeader { countersHeader }
             }
             .navigationDestination(for: HubRoute.self) { route in
                 switch route {
@@ -2360,6 +2360,14 @@ struct SessionHubView: View {
         selectionHaptic.prepare()
     }
 
+    // Defer header construction until SwiftUI evaluates the child. Building it
+    // inside the large navigation stack can exhaust the device's main stack.
+    private struct SessionHeader<Content: View>: View {
+        let content: () -> Content
+
+        var body: some View { content() }
+    }
+
     private var countersHeader: some View {
         VStack(spacing: 12) {
             if isSearchExpanded {
@@ -2492,9 +2500,7 @@ struct SessionHubView: View {
                 }
             }
 
-            if let notice = appState.galleryRecoveryNotice {
-                galleryRecoveryBanner(notice)
-            }
+            GalleryRecoveryBanner()
 
             if !isSearchExpanded {
                 propertiesSearchRow
@@ -2513,36 +2519,42 @@ struct SessionHubView: View {
         .animation(.easeInOut(duration: 0.18), value: isCompactSearchMode)
     }
 
-    private func galleryRecoveryBanner(_ notice: AppState.GalleryRecoveryNotice) -> some View {
-        let recovered = notice.photoCount != nil
-        let tint: Color = recovered ? .green : .orange
-        return HStack(spacing: 10) {
-            Image(systemName: recovered ? "checkmark.circle.fill" : "icloud.and.arrow.up")
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(recovered ? "Previous session recovered" : "Gallery recovery pending")
-                    .font(.subheadline.bold())
-                Text(notice.message)
-                    .font(.footnote)
+    private struct GalleryRecoveryBanner: View {
+        @EnvironmentObject private var appState: AppState
+
+        var body: some View {
+            if let notice = appState.galleryRecoveryNotice {
+                let recovered = notice.photoCount != nil
+                let tint: Color = recovered ? .green : .orange
+                HStack(spacing: 10) {
+                    Image(systemName: recovered ? "checkmark.circle.fill" : "icloud.and.arrow.up")
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(recovered ? "Previous session recovered" : "Gallery recovery pending")
+                            .font(.subheadline.bold())
+                        Text(notice.message)
+                            .font(.footnote)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    Button {
+                        appState.dismissGalleryRecoveryNotice(notice)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.subheadline.bold())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss recovery notice")
+                }
+                .padding(.leading, 12)
+                .padding(.vertical, 8)
+                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            Button {
-                appState.dismissGalleryRecoveryNotice(notice)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.subheadline.bold())
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss recovery notice")
         }
-        .padding(.leading, 12)
-        .padding(.vertical, 8)
-        .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var networkUnavailableBanner: some View {
