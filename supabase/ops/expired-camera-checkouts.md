@@ -8,6 +8,12 @@ A force-closed camera can have an active session ID and no saved draft ID even w
 
 A different occupancy marker normally blocks resume. For an interrupted checkout only, the server can replace that marker during the original phone's successful claim if it belongs to the previous sealed export. Its owner and timestamps must match the completed session and upload receipt, and the current session must be newer. Recent markers, competing camera leases, locked sessions, incomplete uploads and pending cleanup block this exception. No photos, drafts or reports are removed.
 
+## Checkout after report delivery
+
+When a pending export becomes the matching exported session, the database checks for a leftover camera occupancy marker. It removes only a marker whose user, timestamps, sealed session, completed snapshot and upload receipt agree. Active leases, session locks, unfinished uploads and draft cleanup block the removal. A retry of a different report cannot clear a newer checkout. No timer or historical sweep runs.
+
+For a previously exported visit, verify the property, last export ID, occupancy timestamps and revision before any repair. The database owner can use `public.release_verified_export_occupancy(property_id, session_id)` inside a transaction after locking and rechecking that exact status and marker. A false result means nothing changed. Do not manually delete a conflicting checkout.
+
 ## Before the first sync
 
 If the checkout has an owner and device but no draft, session row, original, snapshot or upload in progress, the job preserves the checkout in `paused_capture_checkouts` with `automatic=true`. The property returns to its previous exported state or to idle. A new visit gets its own session ID. Deleted properties are skipped.

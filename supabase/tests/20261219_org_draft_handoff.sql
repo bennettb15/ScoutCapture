@@ -117,6 +117,74 @@ reset role;
 rollback to scope_check;
 
 savepoint initial;
+-- A resumed visit holds a separate occupancy marker until delivery.
+do $$
+declare
+    pid uuid := '18120300-0000-0000-0000-000000000003';
+    org uuid := '18120300-0000-0000-0000-000000000002';
+    sid uuid := '18120300-0000-0000-0000-000000000004';
+    peer uuid := '18120300-0000-0000-0000-000000000007';
+    receipt uuid := gen_random_uuid();
+    phone text := 'ipad-test-device';
+    lease bigint;
+    scenario text;
+begin
+    select (public.claim_user_capture_lease(pid,phone)->>'generation')::bigint into lease;
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='claimed';
+    assert public.release_user_capture_lease(phone,lease);
+    update public.sessions set status='completed',is_sealed=true,completed_at=now() where id=sid;
+    perform public.set_property_status_pending_export(pid,sid,phone);
+    insert into public.session_snapshots(id,org_id,property_id,session_id,snapshot_kind,snapshot_schema_version,
+        trigger,session_status,is_sealed,payload_storage_bucket,payload_storage_path,payload_byte_size,
+        raw_session_json_sha256,snapshot_payload_sha256,created_by,shot_count)
+    values(receipt,org,pid,sid,'completed',1,'completed','completed',true,'scoutcapture-session-snapshots',
+        public.session_snapshot_expected_storage_path(org,pid,sid,'completed',receipt),555,
+        repeat('b',64),repeat('c',64),auth.uid(),1);
+    insert into public.session_upload_intents(session_id,org_id,property_id,owner_user_id,session_type,
+        report_mode,expected_shot_count,completed_snapshot_id)
+        values(sid,org,pid,auth.uid(),'full_documentation','all',1,receipt);
+    update public.sessions set exported_at=now(),first_delivered_at=now() where id=sid;
+    assert public.property_has_active_occupancy(pid);
+    assert not public.release_verified_export_occupancy(pid,sid);
+    assert not has_function_privilege('authenticated','public.release_verified_export_occupancy(uuid,uuid)','execute');
+    assert not has_function_privilege('anon','public.release_verified_export_occupancy(uuid,uuid)','execute');
+    assert not has_function_privilege('service_role','public.release_verified_export_occupancy(uuid,uuid)','execute');
+    -- Mirror the report worker's final PATCH. Each negative case rolls back.
+    foreach scenario in array array['lease','later','actor','snapshot','unfinished','lock','other_export','normal'] loop
+        begin
+            case scenario
+              when 'lease' then perform public.claim_user_capture_lease(pid,phone);
+              when 'later' then update public.property_session_occupancy set occupied_at=now()+interval '1 second' where property_id=pid;
+              when 'actor' then update public.property_session_occupancy set occupied_by_user_id=peer,updated_by=peer where property_id=pid;
+              when 'snapshot' then update public.session_snapshots set is_sealed=false where id=receipt;
+              when 'unfinished' then update public.session_upload_intents set completed_snapshot_id=null where session_id=sid;
+              when 'lock' then update public.sessions set locked_by_user_id=peer where id=sid;
+              when 'other_export' then update public.property_status set pending_export_session_id=gen_random_uuid() where property_id=pid;
+              else null;
+            end case;
+            update public.property_status set status='exported',last_exported_session_id=sid,
+                pending_export_session_id=null,status_reason='report_package_ready_email_sent'
+                where property_id=pid;
+            if scenario='normal' then
+                assert not public.property_has_active_occupancy(pid),'export left a checkout behind';
+            else
+                assert exists(select from public.property_session_occupancy where property_id=pid),scenario;
+                raise exception 'rollback scenario' using errcode='ZX001';
+            end if;
+        exception when sqlstate 'ZX001' then null;
+        end;
+    end loop;
+    assert (select count(*)=1 from public.shots where session_id=sid and deleted_at is null);
+    assert not public.release_verified_export_occupancy(pid,sid);
+    assert (select count(*)=2 from public.session_snapshots where session_id=sid and deleted_at is null);
+    assert (select status='exported' and last_exported_session_id=sid from public.property_status where property_id=pid);
+    perform set_config('request.jwt.claim.sub',peer::text,true);
+    assert (public.claim_user_capture_lease(pid,'phone-B')->>'granted')::boolean;
+    assert (select entry_state='unlocked_and_claimed' from public.get_or_claim_property_entry_status(pid,'phone-B',gen_random_uuid()));
+    raise notice 'PASS verified export closes only the matching occupancy and another user can enter';
+end;
+$$;
+rollback to initial;
 -- The previous phone reopened a draft and exported it, but a separate
 -- property occupancy row survived. The new phone force-quit before saving.
 do $$
