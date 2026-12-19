@@ -40,7 +40,7 @@ private final class EmptyThenPropertyScreenRepository: PropertyListRepository {
 @MainActor
 final class SessionHubInitialEmptyPresentationTests: XCTestCase {
     func testSessionViewShowsLoadingThenPropertyAfterTransientVerifiedEmpty() async throws {
-        try await withRefreshingSessionView { _, window, finishRefresh in
+        try await withRefreshingSessionView { _, _, window, finishRefresh in
             // Capture the pending frame before releasing the request. Vision OCR can
             // block the main actor longer than the remote fetch timeout on CI.
             let pendingFrame = snapshot(in: window)
@@ -56,16 +56,18 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
     }
 
     func testGalleryRecoveryDuringRefreshRemainsVisibleUntilDismissed() async throws {
-        try await withRefreshingSessionView { appState, window, finishRefresh in
+        try await withRefreshingSessionView { appState, propertyID, window, finishRefresh in
             let sessionID = UUID()
-            appState.showGalleryRecoveryNotice(sessionID: sessionID)
+            appState.showGalleryRecoveryNotice(sessionID: sessionID, propertyID: propertyID)
             let pending = try XCTUnwrap(appState.galleryRecoveryNotice)
-            appState.showGalleryRecoveryNotice(sessionID: sessionID, photoCount: 2)
+            appState.showGalleryRecoveryNotice(sessionID: sessionID, propertyID: propertyID, photoCount: 2)
             appState.dismissGalleryRecoveryNotice(pending)
             await finishRefresh()
             _ = try await waitForText("Screen Test Property", in: window)
             try await Task.sleep(for: .milliseconds(2400))
-            let text = try await waitForText("Previous session recovered", in: window).joined(separator: " ")
+            let text = try recognizedTexts(in: window).joined(separator: " ")
+            let heading = try XCTUnwrap(text.range(of: "Session recovered", options: .caseInsensitive), text)
+            XCTAssertTrue(text[..<heading.lowerBound].contains("Screen Test Property"), text)
             XCTAssertTrue(text.localizedCaseInsensitiveContains("2 photos saved"), text)
             XCTAssertTrue(text.localizedCaseInsensitiveContains("web portal Gallery"), text)
             let result = try XCTUnwrap(appState.galleryRecoveryNotice)
@@ -75,7 +77,7 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
     }
 
     private func withRefreshingSessionView(
-        _ check: @MainActor (AppState, UIWindow, @MainActor () async -> Void) async throws -> Void
+        _ check: @MainActor (AppState, UUID, UIWindow, @MainActor () async -> Void) async throws -> Void
     ) async throws {
         let organizationID = UUID()
         let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
@@ -140,7 +142,7 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
 
-        try await check(appState, window) {
+        try await check(appState, repository.property.id, window) {
             repository.releaseConfirmation()
             await refresh.value
         }

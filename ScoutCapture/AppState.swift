@@ -45397,6 +45397,7 @@ final class AppState: ObservableObject {
     // Keep each result available until dismissed, superseding a retry with success.
     struct GalleryRecoveryNotice: Identifiable {
         let id: UUID
+        let propertyID: UUID
         let organizationID: UUID
         let photoCount: Int?
 
@@ -45414,9 +45415,10 @@ final class AppState: ObservableObject {
         galleryRecoveryNotices.first { $0.organizationID == activeOrganizationID }
     }
 
-    func showGalleryRecoveryNotice(sessionID: UUID, photoCount: Int? = nil) {
+    func showGalleryRecoveryNotice(sessionID: UUID, propertyID: UUID, photoCount: Int? = nil) {
         guard let organizationID = activeOrganizationID else { return }
-        let notice = GalleryRecoveryNotice(id: sessionID, organizationID: organizationID, photoCount: photoCount)
+        let notice = GalleryRecoveryNotice(id: sessionID, propertyID: propertyID,
+                                           organizationID: organizationID, photoCount: photoCount)
         if let index = galleryRecoveryNotices.firstIndex(where: { $0.id == sessionID }) {
             galleryRecoveryNotices[index] = notice
         } else {
@@ -45477,10 +45479,10 @@ final class AppState: ObservableObject {
             clearOriginalUploadProgress(propertyID: pid, sessionID: sid)
             fastRuntimeDraftsByPropertyID = remaining
             galleryRecoveryWaiting.remove(sid)
-            showGalleryRecoveryNotice(sessionID: sid, photoCount: summary.photoCount)
+            showGalleryRecoveryNotice(sessionID: sid, propertyID: pid, photoCount: summary.photoCount)
         } catch {
             if galleryRecoveryWaiting.contains(sid), unchanged(), !Task.isCancelled {
-                showGalleryRecoveryNotice(sessionID: sid)
+                showGalleryRecoveryNotice(sessionID: sid, propertyID: pid)
             }
         }
     }

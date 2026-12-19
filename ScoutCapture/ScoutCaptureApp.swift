@@ -2531,7 +2531,8 @@ struct SessionHubView: View {
                         .foregroundStyle(tint)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(recovered ? "Previous session recovered" : "Gallery recovery pending")
+                        let name = appState.displayNameForProperty(id: notice.propertyID)
+                        Text(recovered ? "\(name) · Session recovered" : "\(name) · Gallery recovery pending")
                             .font(.subheadline.bold())
                         Text(notice.message)
                             .font(.footnote)
@@ -4568,7 +4569,7 @@ struct SessionHubView: View {
                     isOpeningProperty = false
                     fastLaneOpeningProperty = nil
                     pressedPropertyID = nil
-                    appState.showGalleryRecoveryNotice(sessionID: draft.sessionID)
+                    appState.showGalleryRecoveryNotice(sessionID: draft.sessionID, propertyID: draft.propertyID)
                     return
                 }
                 await repairFastDraftStartBeforeEntry(propertyID: property.id)
