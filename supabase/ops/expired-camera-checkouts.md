@@ -1,6 +1,16 @@
 # Interrupted camera checkouts
 
-Every minute the database checks saved drafts whose checkout heartbeat and last status update are both over three minutes old. A recent camera lease, occupancy change, snapshot, session lock or unfinished upload prevents automatic recovery. A saved draft must have its original owner and device, the same active and draft session, and a current checkpoint matching every uploaded original. The check never opens an idle property for a different account.
+Every minute the database checks occupied properties whose heartbeat and last status update are both over three minutes old. A recent camera lease, occupancy change or unfinished upload prevents automatic recovery.
+
+## Before the first sync
+
+If the checkout has an owner and device but no draft, session row, original, snapshot or upload in progress, the job preserves the checkout in `paused_capture_checkouts` with `automatic=true`. The property returns to its previous exported state or to idle. A new visit gets its own session ID. Deleted properties are skipped.
+
+The phone may still have offline photos. The server keeps the original session ID separate from any new visit. The original account and device can claim that exact session or publish its draft again when the property is free. A competing camera lease or occupancy blocks the return. If another visit is underway, finish it before reconnecting the original phone. Separate visits are never merged automatically. Property deletion stays blocked while a checkout is preserved.
+
+## Saved drafts
+
+A saved draft must have its original owner and device, the same active and draft session, and a current checkpoint matching every uploaded original. A recent snapshot or session lock prevents automatic recovery.
 
 For a match, the next Session View refresh shows the owner’s draft. A second phone on that account can use **Move Draft**. The destination must acquire the camera and verify the same complete checkpoint. Missing photos, extra uploads or a changed checkpoint block that move. The original session ID and photo history stay intact.
 
@@ -8,7 +18,7 @@ For a match, the next Session View refresh shows the owner’s draft. A second p
 
 An offline phone can take pictures after its last successful upload. The server cannot detect those files. When available, bring the original phone online, finish syncing and use **Save Draft & Exit** there. Avoid simultaneous work. Do not use **Clear draft and photos** to release a checkout.
 
-If the phone is unavailable and access is necessary, a database operator can preserve a specific stale checkout and allow a separate session. This requires an explicit decision after checking for ongoing field work. The scheduled job never performs this action. The database stores the previous identifiers privately and leaves the session, original images, pending photo rows and snapshots alone. Delayed status writes cannot claim the paused session. The original photos on a disconnected phone still need that phone for recovery. There is no automatic merge of separate visits.
+For work that fails automatic recovery, a database operator can preserve a specific stale checkout after checking for ongoing field work. These manual holds require manual restoration. The database stores the previous identifiers privately and leaves the session, original images, pending photo rows and snapshots alone. The original photos on a disconnected phone still need that phone for recovery.
 
 Use the exact property and session from the incident. Review the current revision and capture state before acting. These are psql variables.
 

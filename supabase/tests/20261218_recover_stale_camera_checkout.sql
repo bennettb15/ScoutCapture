@@ -287,4 +287,129 @@ begin
     raise notice 'PASS verified recovery, explicit handoff and old-device rejection';
 end;
 $$;
+rollback to restored;
+-- Finish recovery of the saved draft, with no outstanding lease for this QA user.
+do $$
+begin
+    assert public.recover_expired_camera_checkouts()=1;
+end;
+$$;
+
+-- No saved draft, just the ID the phone received when entering the camera.
+do $$
+declare
+    org uuid := '18120300-0000-0000-0000-000000000002';
+    pid uuid := gen_random_uuid();
+    sid uuid := gen_random_uuid();
+    next_sid uuid := gen_random_uuid();
+    prev uuid := gen_random_uuid();
+    prior timestamptz := now()-interval '5 hours';
+    mutation text;
+    result text;
+    checks int := 0;
+begin
+    assert not has_function_privilege('authenticated','public.pause_expired_empty_checkout(uuid)','execute');
+    assert not has_function_privilege('service_role','public.pause_expired_empty_checkout(uuid)','execute');
+    assert not has_function_privilege('anon','public.pause_expired_empty_checkout(uuid)','execute');
+    insert into public.properties(id,org_id,name,updated_by) values(pid,org,'QA empty checkout',auth.uid());
+    insert into public.property_status(property_id,org_id,status,active_session_id,owner_user_id,owner_device_id,
+        updated_by,heartbeat_at,updated_at,last_exported_session_id,revision,status_reason)
+    values(pid,org,'occupied',sid,auth.uid(),'phone-A',auth.uid(),prior,prior,prev,587,'entry_gate_current_user_heartbeat');
+    foreach mutation in array array[
+        'select public.heartbeat_property_status($1,''phone-A'')',
+        'select public.claim_user_capture_lease($1,''phone-A'')',
+        'insert into public.property_session_occupancy
+           (property_id,org_id,occupied_by_user_id,occupied_by_device_id,occupied_at,updated_by)
+           values($1,$3,auth.uid(),''phone-A'',now(),auth.uid())',
+        'insert into public.property_session_occupancy
+           (property_id,org_id,occupied_by_user_id,occupied_by_device_id,occupied_at,updated_at,updated_by)
+           values($1,$3,auth.uid(),''phone-B'',$4,$4,auth.uid())',
+        'insert into public.sessions(id,org_id,property_id,title,status,started_at,updated_by,is_sealed,updated_at)
+           values($2,$3,$1,''QA unsaved'',''draft'',$4,auth.uid(),false,$4)',
+        'with uploading as (
+            insert into public.sessions(id,org_id,property_id,title,status,started_at,updated_by,is_sealed,updated_at)
+            values(gen_random_uuid(),$3,$1,''QA upload'',''draft'',$4,auth.uid(),false,$4) returning id)
+         insert into public.session_upload_intents(session_id,org_id,property_id,owner_user_id,session_type,report_mode,expected_shot_count)
+           select id,$3,$1,auth.uid(),''full_documentation'',''all'',1 from uploading',
+        'insert into storage.objects(bucket_id,name,created_at,updated_at)
+           values(''scoutcapture-originals'',''sessions/''||$2||''/shots/late.jpg'',$4,$4)',
+        'insert into storage.objects(bucket_id,name,created_at,updated_at)
+           values(''scoutcapture-session-snapshots'',public.session_snapshot_expected_storage_path($3,$1,$2,''draft'',gen_random_uuid()),$4,$4)',
+        'select public.promote_local_property_status_draft($1,$2,''phone-A'')'
+    ] loop
+        begin
+            execute mutation using pid,sid,org,prior;
+            assert public.recover_expired_camera_checkouts()=0,mutation;
+            assert not exists(select from public.paused_capture_checkouts where session_id=sid),mutation;
+            assert (select active_session_id=sid from public.property_status where property_id=pid),mutation;
+            raise exception using errcode='ZX001';
+        exception when sqlstate 'ZX001' then checks := checks+1;
+        end;
+    end loop;
+    raise notice 'PASS % active or material checkout exclusions',checks;
+    assert public.recover_expired_camera_checkouts()=1;
+    assert public.recover_expired_camera_checkouts()=0;
+    assert (select status='exported' and last_exported_session_id=prev and active_session_id is null
+             and draft_session_id is null and owner_device_id is null and revision=588
+             from public.property_status where property_id=pid);
+    assert exists(select from public.paused_capture_checkouts where session_id=sid and automatic
+                  and owner_user_id=auth.uid() and owner_device_id='phone-A');
+    assert not exists(select from public.terminal_capture_drafts(org,
+        jsonb_build_array(jsonb_build_object('property_id',pid,'session_id',sid))));
+    begin
+        perform public.claim_property_status(pid,sid,'phone-B');
+        raise exception 'wrong device took the paused checkout';
+    exception when raise_exception then
+        if sqlerrm not like 'This interrupted capture is preserved%' then raise; end if;
+    end;
+    select entry_state into result from public.get_or_claim_property_entry_status(pid,'phone-B',next_sid);
+    assert result='unlocked_and_claimed',result;
+    -- A delayed save cannot replace the other visit, even for the same account.
+    begin
+        perform public.claim_property_status(pid,sid,'phone-A');
+        raise exception 'old phone replaced new work';
+    exception when raise_exception then
+        if sqlerrm not like 'This interrupted capture is preserved%' then raise; end if;
+    end;
+    assert (select active_session_id=next_sid from public.property_status where property_id=pid);
+    perform public.release_property_status_if_owner(pid,'phone-B');
+    assert exists(select from public.paused_capture_checkouts where session_id=sid);
+    assert (public.promote_local_property_status_draft(pid,sid,'phone-A')).local_draft_session_id=sid;
+    assert not exists(select from public.paused_capture_checkouts where session_id=sid);
+    assert not exists(select from public.discarded_capture_drafts where session_id=sid);
+    raise notice 'PASS timed release, export history, second phone, late claim blocked, offline draft returned';
+end;
+$$;
+do $$
+declare
+    org uuid := '18120300-0000-0000-0000-000000000002';
+    pid uuid := gen_random_uuid();
+    sid uuid := gen_random_uuid();
+    prior timestamptz := now()-interval '4 minutes';
+    result text;
+begin
+    insert into public.properties(id,org_id,name,updated_by) values(pid,org,'QA no prior exports',auth.uid());
+    insert into public.property_status(property_id,org_id,status,active_session_id,owner_user_id,owner_device_id,
+        updated_by,heartbeat_at,updated_at)
+    values(pid,org,'occupied',sid,auth.uid(),'phone-A',auth.uid(),prior,prior);
+    assert public.recover_expired_camera_checkouts()=1;
+    assert exists(select from public.property_status where property_id=pid and status='idle');
+    assert (public.claim_user_capture_lease(pid,'phone-B')->>'granted')::boolean;
+    begin
+        perform public.promote_local_property_status_draft(pid,sid,'phone-A');
+        raise exception 'ignored new camera lease';
+    exception when raise_exception then
+        if sqlerrm not like 'This interrupted capture is preserved%' then raise; end if;
+    end;
+    assert public.release_user_capture_lease('phone-B',
+        (select generation from public.user_capture_leases where user_id=auth.uid()));
+    assert (public.claim_user_capture_lease(pid,'phone-A')->>'granted')::boolean;
+    select entry_state into result from public.get_or_claim_property_entry_status(pid,'phone-A',sid);
+    assert result='unlocked_and_claimed',result;
+    assert not exists(select from public.paused_capture_checkouts where session_id=sid);
+    assert exists(select from public.property_status where property_id=pid and status='occupied'
+                  and active_session_id=sid and owner_device_id='phone-A');
+    raise notice 'PASS first visit released, competing lease protected, original camera reclaimed';
+end;
+$$;
 rollback;
