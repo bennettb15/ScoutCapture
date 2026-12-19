@@ -50926,65 +50926,14 @@ final class AppState: ObservableObject {
 
     // Match Android's completed-history rule: each Guided slot has one latest
     // visible server photo. A current, unexported draft is overlaid separately.
-    static func completedGuidedRemoteShotIDs(
+    nonisolated static func completedGuidedRemoteShotIDs(
         _ remoteShots: [RemoteShotMetadataRecord],
         completedSessionIDs: Set<UUID>,
         includeRetired: Bool = true
     ) -> Set<UUID>? {
-        guard !completedSessionIDs.isEmpty else { return nil }
-        let rows = remoteShots.filter { row in
-            guard row.deletedAt == nil, row.sessionID != nil,
-                  row.isFlagged != true, row.issueID == nil, row.issueStatus == nil,
-                  row.isGuided == true || row.reason?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false
-            else { return false }
-            let kind = row.captureKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return !["resolved_capture", "follow_up_capture", "reference", "reclassified"].contains(kind)
-        }.sorted {
-            if ($0.createdAt ?? .distantPast) != ($1.createdAt ?? .distantPast) {
-                return ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast)
-            }
-            return $0.id.uuidString < $1.id.uuidString
-        }
-        var slotByCurrentKey: [String: String] = [:]
-        var slotByShotID: [UUID: String] = [:]
-        var establishedSlots = Set<String>()
-        var slotByRowID: [UUID: String] = [:]
-        for row in rows {
-            let fallback = LocalConflictRules.guidedShotIdentityKey(
-                building: row.building, elevation: row.elevation,
-                detailType: row.detailType, angleIndex: row.angleIndex
-            )
-            let rawCurrent = row.shotKey?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard let current = (rawCurrent?.isEmpty == false ? rawCurrent : nil) ?? fallback else { continue }
-            let identity = row.logicalShotIdentity?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let original = identity.flatMap { value -> String? in
-                for marker in ["|flagged|no-issue|", "|normal|"] {
-                    if let range = value.range(of: marker) {
-                        let key = String(value[range.upperBound...])
-                        if !key.isEmpty { return key }
-                    }
-                }
-                return nil
-            } ?? current
-            let stable = row.supersedesShotID.flatMap { slotByShotID[$0] }
-                ?? (establishedSlots.contains(original) ? original : nil)
-                ?? slotByCurrentKey[original]
-                ?? slotByCurrentKey[current]
-                ?? original
-            establishedSlots.insert(stable)
-            slotByCurrentKey[current] = stable
-            slotByShotID[row.id] = stable
-            slotByRowID[row.id] = stable
-        }
-        var latestBySlot: [String: UUID] = [:]
-        for row in rows {
-            guard let slot = slotByRowID[row.id],
-                  row.sessionID.map(completedSessionIDs.contains) == true,
-                  row.lifecycleState == .active || (includeRetired && row.lifecycleState == .retired),
-                  row.hiddenFromGallery != true || (includeRetired && row.lifecycleState == .retired) else { continue }
-            latestBySlot[slot] = row.id
-        }
-        return Set(latestBySlot.values)
+        CompletedGuidedHistory.selectedIDs(
+            remoteShots, completedSessionIDs: completedSessionIDs, includeRetired: includeRetired
+        )
     }
 
     private static func canonicalGuidedRemoteSelection(

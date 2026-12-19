@@ -79,6 +79,83 @@ final class Phase2C28AutomaticSnapshotMetadataRecallTests: XCTestCase {
         )
     }
 
+    func testFlaggedPromotionConsumesOnlyItsGuidedAngleAcrossVisits() throws {
+        let baseline = UUID(), promoted = UUID(), later = UUID()
+        let first = UUID(), second = UUID(), replacement = UUID()
+        func history(guided: Bool = true, status: String = "active", deleted: Bool = false,
+                     link: Bool = true, fresh: Bool = false) throws -> [RemoteShotMetadataRecord] {
+            let rows = """
+            [
+              {"id":"\(first)","session_id":"\(baseline)","created_at":"2026-12-01T10:00:00Z",
+               "shot_key":"b1|north|pool|1","is_guided":true,"is_flagged":false},
+              {"id":"\(second)","session_id":"\(baseline)","created_at":"2026-12-01T10:01:00Z",
+               "shot_key":"b1|north|pool|2","is_guided":true,"is_flagged":false},
+              {"id":"\(UUID())","session_id":"\(promoted)","created_at":"2026-12-02T10:00:00Z",
+               "shot_key":"b1|north|pool|2","logical_shot_identity":"visit|flagged|issue|b1|north|pool|1",
+               "is_guided":\(guided),"is_flagged":true,"issue_id":"\(UUID())","issue_status":"\(status)",
+               "supersedes_shot_id":\(link ? "\"\(first)\"" : "null"),
+               "deleted_at":\(deleted ? "\"2026-12-03T10:00:00Z\"" : "null")},
+              {"id":"\(replacement)","session_id":"\(later)","created_at":"2026-12-04T10:00:00Z",
+               "shot_key":"b1|north|pool|1","is_guided":true,"is_flagged":false}
+            ]
+            """
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let result = try decoder.decode([RemoteShotMetadataRecord].self, from: Data(rows.utf8))
+            return fresh ? result : Array(result.dropLast())
+        }
+        func selected(_ rows: [RemoteShotMetadataRecord], _ completed: Set<UUID>) -> Set<UUID>? {
+            AppState.completedGuidedRemoteShotIDs(rows.reversed(), completedSessionIDs: completed)
+        }
+        for status in ["active", "pending_review", "resolved"] {
+            XCTAssertEqual(selected(try history(status: status), [baseline, promoted]), [second])
+        }
+        XCTAssertEqual(selected(try history(link: false), [baseline, promoted]), [second])
+        XCTAssertEqual(selected(try history(guided: false), [baseline, promoted]), [first, second])
+        XCTAssertEqual(selected(try history(deleted: true), [baseline, promoted]), [first, second])
+        XCTAssertEqual(selected(try history(), [baseline]), [first, second])
+        XCTAssertEqual(selected(try history(fresh: true), [baseline, promoted, later]), [replacement, second])
+    }
+
+    func testCompletedPromotionDoesNotReappearInGuidedOrRestoreOnAnotherPhone() async throws {
+        let fixture = try makeFixture()
+        let property = fixture.property.id, org = fixture.orgID
+        let baseline = UUID(), promoted = UUID(), original = UUID(), manual = UUID()
+        let rows = """
+        [
+          {"id":"\(original)","property_id":"\(property)","org_id":"\(org)","session_id":"\(baseline)",
+           "building":"B1","elevation":"North","detail_type":"Pool","angle_index":1,"is_guided":true,
+           "created_at":"2026-12-01T10:00:00Z","logical_shot_identity":"visit|normal|b1|north|overview|1"},
+          {"id":"\(manual)","property_id":"\(property)","org_id":"\(org)","session_id":"\(baseline)",
+           "building":"B1","elevation":"North","detail_type":"Pool","angle_index":2,"is_guided":true,
+           "created_at":"2026-12-01T10:01:00Z","lifecycle_state":"retired","hidden_from_gallery":true},
+          {"id":"\(UUID())","property_id":"\(property)","org_id":"\(org)","session_id":"\(promoted)",
+           "building":"B1","elevation":"North","detail_type":"Pool","angle_index":1,"is_guided":true,
+           "is_flagged":true,"issue_id":"\(UUID())","issue_status":"active","supersedes_shot_id":"\(original)",
+           "created_at":"2026-12-02T10:00:00Z"}
+        ]
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let history = try decoder.decode([RemoteShotMetadataRecord].self, from: Data(rows.utf8))
+        for status in [GuidedCheckpointStatus.active, .retired, nil] {
+            let seed = status.map {
+                GuidedShot(id: original, status: $0, title: "B1 North Pool", building: "B1",
+                           targetElevation: "North", detailType: "Pool", angleIndex: 1,
+                           shot: Shot(id: original), isCompleted: true, isRetired: $0 == .retired)
+            }
+            try fixture.deviceBStore.saveGuidedShots(seed.map { [$0] } ?? [], propertyID: property)
+            for _ in 0..<2 {
+                _ = await fixture.appState.mergeRemoteOrdinaryGuidedReferences(
+                    history, propertyID: property, activeOrganizationID: org,
+                    completedServerSessionIDs: [baseline, promoted])
+                let saved = try fixture.deviceBStore.fetchGuidedShotsForFastCapture(propertyID: property)
+                XCTAssertEqual(saved.map(\.id), [manual])
+                XCTAssertTrue(saved.first?.isRetired == true)
+            }
+        }
+    }
+
     func testRetakePredecessorUsesPersistedGuidedPhotoAcrossScopedCameraView() throws {
         let fixture = try makeFixture()
         let previousShotID = UUID()

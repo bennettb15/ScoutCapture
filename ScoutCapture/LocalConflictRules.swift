@@ -163,7 +163,7 @@ enum LocalConflictRules {
         )
     }
 
-    static func guidedShotIdentityKey(
+    nonisolated static func guidedShotIdentityKey(
         building: String?,
         elevation: String?,
         detailType: String?,
@@ -516,7 +516,7 @@ enum LocalConflictRules {
         .max() ?? .distantPast
     }
 
-    private static func normalizedGuidedPart(_ value: String?) -> String {
+    private nonisolated static func normalizedGuidedPart(_ value: String?) -> String {
         value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
     }
 
