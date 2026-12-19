@@ -117,6 +117,63 @@ reset role;
 rollback to scope_check;
 
 savepoint initial;
+-- Force-close before Save Draft & Exit. The first tap can renew the
+-- occupancy heartbeat while the draft pointer is still empty.
+do $$
+declare
+    pid uuid := '18120300-0000-0000-0000-000000000003';
+    sid uuid := '18120300-0000-0000-0000-000000000004';
+    snap uuid := '18120300-0000-0000-0000-000000000005';
+    photo uuid := '18120300-0000-0000-0000-000000000006';
+    peer uuid := '18120300-0000-0000-0000-000000000007';
+    actor uuid := auth.uid();
+    phone text := 'ipad-test-device';
+    result text;
+    offline_id uuid := gen_random_uuid();
+begin
+    update public.property_status set draft_session_id=null,heartbeat_at=now() where property_id=pid;
+    select reason into result from public.get_or_claim_property_entry_status(pid,phone,null);
+    assert result='current_user_occupied',result;
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='not_owner';
+    assert (public.claim_user_capture_lease(pid,phone)->>'granted')::boolean;
+    perform set_config('request.jwt.claim.sub',peer::text,true);
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='not_owner';
+    perform set_config('request.jwt.claim.sub',actor::text,true);
+    assert public.claim_open_saved_draft_capture(pid,sid,'phone-B')='not_owner';
+    assert public.claim_open_saved_draft_capture(pid,gen_random_uuid(),phone)='not_saved_draft';
+    assert public.claim_open_saved_draft_capture(pid,null,phone)='not_saved_draft';
+    update public.property_session_occupancy set occupied_by_device_id='phone-B' where property_id=pid;
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='occupied_elsewhere';
+    update public.property_session_occupancy set occupied_by_device_id=phone where property_id=pid;
+    update public.sessions set is_sealed=true where id=sid;
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='session_not_draft';
+    update public.sessions set is_sealed=false where id=sid;
+    update public.property_status set active_session_id=offline_id where property_id=pid;
+    assert public.claim_open_saved_draft_capture(pid,offline_id,phone)='claimed';
+    assert not exists(select from public.sessions where id=offline_id);
+    update public.property_status set active_session_id=sid where property_id=pid;
+    result:=public.claim_open_saved_draft_capture(pid,sid,phone);
+    assert result='claimed',result;
+    select reason into result from public.get_or_claim_property_entry_status(pid,phone,sid);
+    assert result='current_user_occupied',result;
+    assert public.claim_open_saved_draft_capture(pid,sid,phone)='claimed';
+    assert (select status='occupied' and active_session_id=sid and draft_session_id is null
+        and local_draft_session_id is null from public.property_status where property_id=pid);
+    assert not exists(select from public.draft_handoff_exits where session_id=sid);
+    assert not exists(select from public.gallery_recovery_entries where session_id=sid);
+    assert (select count(*)=1 from public.shots where session_id=sid and deleted_at is null);
+    perform public.promote_local_property_status_draft(pid,sid,phone,'team_draft_saving');
+    assert public.release_saved_draft_capture_occupancy(pid,sid,phone)='released';
+    assert public.register_draft_exit(pid,sid,phone,array[photo]);
+    -- Changing the seal above advanced the session timestamp. Only a fresh
+    -- checkpoint from the explicit exit can make this visit transferable.
+    assert not public.confirm_draft_exit(pid,sid,phone,snap);
+    update public.session_snapshots set created_at=clock_timestamp() where id=snap;
+    assert public.confirm_draft_exit(pid,sid,phone,snap);
+    raise notice 'PASS interrupted owner resume before exit, offline-only, retry and subsequent verified exit';
+end;
+$$;
+rollback to initial;
 do $$
 declare
     actor uuid := '18120300-0000-0000-0000-000000000001';
@@ -151,6 +208,8 @@ begin
     assert (public.promote_local_property_status_draft(pid,sid,'ipad-test-device')).local_draft_session_id=sid;
     assert not exists(select from public.paused_capture_checkouts where session_id=sid);
     assert not exists(select from public.gallery_recovery_entries where session_id=sid);
+    assert public.claim_open_saved_draft_capture(pid,sid,'ipad-test-device')='claimed';
+    assert (select status='occupied' and active_session_id=sid from public.property_status where property_id=pid);
     raise notice 'PASS incomplete visit stays private and resumable after empty second visit';
 end;
 $$;
