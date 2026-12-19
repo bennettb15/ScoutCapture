@@ -40,6 +40,43 @@ private final class EmptyThenPropertyScreenRepository: PropertyListRepository {
 @MainActor
 final class SessionHubInitialEmptyPresentationTests: XCTestCase {
     func testSessionViewShowsLoadingThenPropertyAfterTransientVerifiedEmpty() async throws {
+        try await withRefreshingSessionView { _, window, finishRefresh in
+            // Capture the pending frame before releasing the request. Vision OCR can
+            // block the main actor longer than the remote fetch timeout on CI.
+            let pendingFrame = snapshot(in: window)
+            await finishRefresh()
+            let settledTexts = try recognizedTexts(in: pendingFrame)
+            XCTAssertFalse(
+                settledTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") },
+                "An unconfirmed empty response must not become No Properties. OCR: \(settledTexts)"
+            )
+            let finalTexts = try await waitForText("Screen Test Property", in: window)
+            XCTAssertFalse(finalTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") })
+        }
+    }
+
+    func testGalleryRecoveryDuringRefreshRemainsVisibleUntilDismissed() async throws {
+        try await withRefreshingSessionView { appState, window, finishRefresh in
+            let sessionID = UUID()
+            appState.showGalleryRecoveryNotice(sessionID: sessionID)
+            let pending = try XCTUnwrap(appState.galleryRecoveryNotice)
+            appState.showGalleryRecoveryNotice(sessionID: sessionID, photoCount: 2)
+            appState.dismissGalleryRecoveryNotice(pending)
+            await finishRefresh()
+            _ = try await waitForText("Screen Test Property", in: window)
+            try await Task.sleep(for: .milliseconds(2400))
+            let text = try await waitForText("Previous session recovered", in: window).joined(separator: " ")
+            XCTAssertTrue(text.localizedCaseInsensitiveContains("2 photos saved"), text)
+            XCTAssertTrue(text.localizedCaseInsensitiveContains("web portal Gallery"), text)
+            let result = try XCTUnwrap(appState.galleryRecoveryNotice)
+            appState.dismissGalleryRecoveryNotice(result)
+            XCTAssertNil(appState.galleryRecoveryNotice)
+        }
+    }
+
+    private func withRefreshingSessionView(
+        _ check: @MainActor (AppState, UIWindow, @MainActor () async -> Void) async throws -> Void
+    ) async throws {
         let organizationID = UUID()
         let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
         let repository = EmptyThenPropertyScreenRepository(property: PropertyListRecord(
@@ -103,18 +140,10 @@ final class SessionHubInitialEmptyPresentationTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
 
-        // Capture the pending frame before releasing the request. Vision OCR can
-        // block the main actor longer than the remote fetch timeout on CI.
-        let pendingFrame = snapshot(in: window)
-        repository.releaseConfirmation()
-        await refresh.value
-        let settledTexts = try recognizedTexts(in: pendingFrame)
-        XCTAssertFalse(
-            settledTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") },
-            "An unconfirmed empty response must not become No Properties. OCR: \(settledTexts)"
-        )
-        let finalTexts = try await waitForText("Screen Test Property", in: window)
-        XCTAssertFalse(finalTexts.contains { $0.localizedCaseInsensitiveContains("No Properties") })
+        try await check(appState, window) {
+            repository.releaseConfirmation()
+            await refresh.value
+        }
     }
 
     private func waitForText(_ expected: String, in window: UIWindow) async throws -> [String] {

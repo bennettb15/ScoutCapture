@@ -7222,6 +7222,7 @@ final class AppState: ObservableObject {
         persistActiveSelection: Bool
     ) {
         authenticatedAccessContextGeneration &+= 1
+        galleryRecoveryNotices.removeAll()
         resetOrganizationAccessState(
             ready: ready,
             persistActiveSelection: persistActiveSelection
@@ -45392,6 +45393,41 @@ final class AppState: ObservableObject {
     private var galleryRecoveryInFlight = Set<UUID>()
     private var galleryRecoveryWaiting = Set<UUID>()
 
+    // Recovery can finish during reconnect, before Session View is visible.
+    // Keep each result available until dismissed, superseding a retry with success.
+    struct GalleryRecoveryNotice: Identifiable {
+        let id: UUID
+        let organizationID: UUID
+        let photoCount: Int?
+
+        var message: String {
+            guard let photoCount else {
+                return "Photos saved on this device. Refresh online to retry Gallery recovery."
+            }
+            return "\(photoCount) \(photoCount == 1 ? "photo" : "photos") saved to the web portal Gallery."
+        }
+    }
+
+    @Published private var galleryRecoveryNotices: [GalleryRecoveryNotice] = []
+
+    var galleryRecoveryNotice: GalleryRecoveryNotice? {
+        galleryRecoveryNotices.first { $0.organizationID == activeOrganizationID }
+    }
+
+    func showGalleryRecoveryNotice(sessionID: UUID, photoCount: Int? = nil) {
+        guard let organizationID = activeOrganizationID else { return }
+        let notice = GalleryRecoveryNotice(id: sessionID, organizationID: organizationID, photoCount: photoCount)
+        if let index = galleryRecoveryNotices.firstIndex(where: { $0.id == sessionID }) {
+            galleryRecoveryNotices[index] = notice
+        } else {
+            galleryRecoveryNotices.append(notice)
+        }
+    }
+
+    func dismissGalleryRecoveryNotice(_ notice: GalleryRecoveryNotice) {
+        galleryRecoveryNotices.removeAll { $0.id == notice.id && $0.photoCount == notice.photoCount }
+    }
+
     func waitingForGalleryRecovery(_ id: UUID) -> Bool {
         galleryRecoveryWaiting.contains(id)
     }
@@ -45441,10 +45477,10 @@ final class AppState: ObservableObject {
             clearOriginalUploadProgress(propertyID: pid, sessionID: sid)
             fastRuntimeDraftsByPropertyID = remaining
             galleryRecoveryWaiting.remove(sid)
-            showHubTransientStatusMessage("Previous session recovered. \(summary.photoCount) \(summary.photoCount == 1 ? "photo" : "photos") saved to the web portal Gallery.")
+            showGalleryRecoveryNotice(sessionID: sid, photoCount: summary.photoCount)
         } catch {
             if galleryRecoveryWaiting.contains(sid), unchanged(), !Task.isCancelled {
-                showHubTransientStatusMessage("Photos saved on this device. Refresh online to retry Gallery recovery.")
+                showGalleryRecoveryNotice(sessionID: sid)
             }
         }
     }

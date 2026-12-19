@@ -2492,6 +2492,10 @@ struct SessionHubView: View {
                 }
             }
 
+            if let notice = appState.galleryRecoveryNotice {
+                galleryRecoveryBanner(notice)
+            }
+
             if !isSearchExpanded {
                 propertiesSearchRow
                     .disabled(isLoadingInitialProperties)
@@ -2507,6 +2511,38 @@ struct SessionHubView: View {
         .background(Color(uiColor: .systemBackground))
         .animation(.easeInOut(duration: 0.18), value: isSearchExpanded)
         .animation(.easeInOut(duration: 0.18), value: isCompactSearchMode)
+    }
+
+    private func galleryRecoveryBanner(_ notice: AppState.GalleryRecoveryNotice) -> some View {
+        let recovered = notice.photoCount != nil
+        let tint: Color = recovered ? .green : .orange
+        return HStack(spacing: 10) {
+            Image(systemName: recovered ? "checkmark.circle.fill" : "icloud.and.arrow.up")
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(recovered ? "Previous session recovered" : "Gallery recovery pending")
+                    .font(.subheadline.bold())
+                Text(notice.message)
+                    .font(.footnote)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button {
+                appState.dismissGalleryRecoveryNotice(notice)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.subheadline.bold())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss recovery notice")
+        }
+        .padding(.leading, 12)
+        .padding(.vertical, 8)
+        .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var networkUnavailableBanner: some View {
@@ -4520,7 +4556,7 @@ struct SessionHubView: View {
                     isOpeningProperty = false
                     fastLaneOpeningProperty = nil
                     pressedPropertyID = nil
-                    appState.showHubTransientStatusMessage("Gallery recovery pending. Your photos are saved on this device.")
+                    appState.showGalleryRecoveryNotice(sessionID: draft.sessionID)
                     return
                 }
                 await repairFastDraftStartBeforeEntry(propertyID: property.id)
