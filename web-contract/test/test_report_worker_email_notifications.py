@@ -1293,7 +1293,7 @@ class ReportWorkerEmailNotificationTests(unittest.TestCase):
         self.assertIn("Open Reports Portal</a>", captured["payload"]["html"])
         self.assertIn('style="display:inline-block;background:#1C2742;', captured["payload"]["html"])
         self.assertIn(worker.REPORT_READY_EMAIL_LOGO_URL, captured["payload"]["html"])
-        self.assertIn('alt="ScoutClear"', captured["payload"]["html"])
+        self.assertIn('alt="Scout Capture"', captured["payload"]["html"])
         self.assertIn("Sep 7, 2026 at 6:14 PM ET", captured["payload"]["html"])
         self.assertNotIn("UTC", captured["payload"]["html"])
 
