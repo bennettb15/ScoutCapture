@@ -49,8 +49,8 @@ REPORT_READY_NOTIFICATION_ROLES = ("owner", "manager", "field", "viewer")
 REPORT_READY_NOTIFICATION_TABLE = "report_package_email_notifications"
 REPORT_EMAIL_ORG_SETTINGS_TABLE = "report_email_org_settings"
 REPORT_EMAIL_USER_PREFERENCES_TABLE = "report_email_user_preferences"
-REPORT_READY_RESEND_USER_AGENT = "ScoutCaptureReportWorker/1.0 (+https://scoutclear.com)"
-REPORT_READY_EMAIL_LOGO_URL = "https://www.scoutclear.com/scout-logo-email.png"
+REPORT_READY_RESEND_USER_AGENT = "ScoutCaptureReportWorker/1.0 (+https://scoutcapture.com)"
+REPORT_READY_EMAIL_LOGO_URL = "https://scoutcapture.com/scout-logo-email.png"
 REPORT_DELIVERED_STATUS_REASON = "report_package_ready_email_sent"
 PACKAGED_LOGO_SVG = pathlib.Path("web-contract/report-production/assets/ScoutOnlyLogo.svg")
 DISABLED_LOGO_PDF = pathlib.Path("web-contract/report-production/assets/ScoutLogoBlue.pdf")
@@ -1057,7 +1057,7 @@ class ResendEmailClient:
         html_lines = [
             '<div style="margin:0;padding:0;background:#f8fafc;font-family:Arial,Helvetica,sans-serif;color:#1c2742;">',
             '<div style="max-width:560px;margin:0 auto;padding:24px 16px;">',
-            f'<img src="{html_escape(REPORT_READY_EMAIL_LOGO_URL)}" alt="ScoutClear" width="150" style="display:block;width:150px;max-width:100%;height:auto;margin:0 0 20px;" />',
+            f'<img src="{html_escape(REPORT_READY_EMAIL_LOGO_URL)}" alt="Scout Capture" width="150" style="display:block;width:150px;max-width:100%;height:auto;margin:0 0 20px;" />',
             '<div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:24px;">',
             f'<p style="margin:0 0 16px;font-size:16px;line-height:1.55;">New Scout {html_escape(portal_label.lower())} are ready for <strong>{html_escape(property_name)}</strong>.</p>',
         ]
