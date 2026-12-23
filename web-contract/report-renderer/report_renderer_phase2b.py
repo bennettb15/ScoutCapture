@@ -2584,15 +2584,6 @@ def draw_comparison_page(c: canvas.Canvas, plan: dict[str, Any], page: dict[str,
         c.setFont("Helvetica-Bold", 9)
         c.drawString(73, 657, badge_label)
         c.restoreState()
-    priority = trim(current.get("normalized_priority") or current.get("priority"))
-    if priority:
-        level = priority_level(priority)
-        draw_text(c, "PRIORITY", {"x": 462, "y": 662, "width": 108, "height": 12}, size=8, fill=Color(0.4, 0.47, 0.57, 1))
-        c.saveState()
-        c.setFillColor(color_tuple(PRIORITY_COLORS[level]))
-        c.circle(470, 651, 3.5, stroke=0, fill=1)
-        c.restoreState()
-        draw_text(c, PRIORITY_LABELS[level], {"x": 480, "y": 643, "width": 90, "height": 15}, size=10)
     for role, label in (("previous", "Original flagged photo"), ("current", "Latest submitted photo")):
         x = 42 if role == "previous" else 315
         draw_text(c, label, {"x": x, "y": 621, "width": 255, "height": 17}, "Helvetica-Bold", 11, align="center")
