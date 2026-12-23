@@ -554,6 +554,7 @@ class ReportRendererResolvedParityTests(unittest.TestCase):
     def test_comparison_draw_keeps_previous_red_and_current_resolved_green(self) -> None:
         image_calls = []
         notes = []
+        text_calls = []
         original_draw_image_slot = renderer.draw_image_slot
         original_draw_note = renderer.draw_note
         original_draw_logo = renderer.draw_logo
@@ -568,7 +569,7 @@ class ReportRendererResolvedParityTests(unittest.TestCase):
             )
             renderer.draw_logo = lambda *_args, **_kwargs: None
             renderer.draw_footer = lambda *_args, **_kwargs: None
-            renderer.draw_text = lambda *_args, **_kwargs: None
+            renderer.draw_text = lambda _c, text, *_args, **_kwargs: text_calls.append(text)
             base_slot = {
                 "image_rect": {"x": 1, "y": 2, "width": 3, "height": 4},
                 "caption_rect": {"x": 1, "y": 2, "width": 255, "height": 80},
@@ -587,6 +588,7 @@ class ReportRendererResolvedParityTests(unittest.TestCase):
                             "captureKind": "resolvedCapture",
                             "isFlagged": True,
                             "flagged_reason": "Paint touched up",
+                            "normalized_priority": "high",
                             "media_path": str(RENDERER_PATH),
                         },
                     },
@@ -632,6 +634,9 @@ class ReportRendererResolvedParityTests(unittest.TestCase):
             ],
             notes,
         )
+        self.assertIn("Flagged Comparison Report", text_calls)
+        self.assertNotIn("PRIORITY", text_calls)
+        self.assertNotIn("High", text_calls)
 
 
 if __name__ == "__main__":
