@@ -1216,6 +1216,44 @@ class ReportWorkerEmailNotificationTests(unittest.TestCase):
         self.assertEqual("sent", notification["status"])
         self.assertEqual("message-1", notification["provider_message_id"])
         self.assertEqual(1, len(sender.sent))
+        self.assertEqual("marked_exported", summary["packages"][0]["delivery_status"]["action"])
+        self.assertIsNotNone(client.tables["sessions"][0]["first_delivered_at"])
+        self.assertEqual("exported", client.tables["property_status"][0]["status"])
+
+    def test_drain_keeps_report_pending_when_retry_email_fails(self) -> None:
+        client = FakeSupabaseClient()
+        client.add_profile("field-user", "field@example.test")
+        client.add_membership("field-user", "field")
+        client.tables["report_packages"].append(package())
+        client.tables[worker.REPORT_READY_NOTIFICATION_TABLE].append(
+            {
+                "id": "notification-1",
+                "org_id": ORG_ID,
+                "property_id": PROPERTY_ID,
+                "session_id": SESSION_ID,
+                "snapshot_id": SNAPSHOT_ID,
+                "package_id": PACKAGE_ID,
+                "notification_type": worker.REPORT_READY_NOTIFICATION_TYPE,
+                "recipient_user_id": "field-user",
+                "recipient_email": "field@example.test",
+                "recipient_name": None,
+                "recipient_role": "field",
+                "status": "failed",
+                "provider": "resend",
+                "provider_message_id": None,
+                "idempotency_key": worker.report_ready_idempotency_key(PACKAGE_ID, "field-user"),
+                "attempt_count": 1,
+                "last_error": "previous provider error",
+                "created_at": "2026-09-07T22:14:11Z",
+            }
+        )
+
+        summary = worker.drain_report_ready_notifications(client, FakeEmailClient(fail=True))
+
+        self.assertEqual("failed", client.tables[worker.REPORT_READY_NOTIFICATION_TABLE][0]["status"])
+        self.assertEqual("skipped_email_not_complete", summary["packages"][0]["delivery_status"]["action"])
+        self.assertIsNone(client.tables["sessions"][0]["first_delivered_at"])
+        self.assertEqual("pending_export", client.tables["property_status"][0]["status"])
 
     def test_reports_portal_link_uses_reports_path(self) -> None:
         self.assertEqual(

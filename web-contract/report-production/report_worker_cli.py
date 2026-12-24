@@ -1322,7 +1322,12 @@ def drain_report_ready_notifications(
             summary["packages"].append({"package_id": package_id, "skipped": "package_not_ready"})
             continue
         email_summary = send_report_ready_notifications(client, rows[0], {"inputs": {"session": {}}}, email_client)
-        summary["packages"].append({"package_id": package_id, "email_notifications": email_summary})
+        delivery_status = mark_fast_lane_report_delivered(client, rows[0], email_summary)
+        summary["packages"].append({
+            "package_id": package_id,
+            "email_notifications": email_summary,
+            "delivery_status": delivery_status,
+        })
     return summary
 
 
